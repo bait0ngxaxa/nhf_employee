@@ -9,6 +9,11 @@ export {
 export { leaveApproverAssignmentsSchema } from "./schemas/approvers";
 export { LEAVE_APPROVER_ASSIGNMENTS_MAX } from "./domain/constants";
 export { leaveReportScopeSchema } from "./schemas/report";
+export {
+    LEAVE_CARRY_CREDIT_LIMITS,
+    leaveCarryCreditGrantSchema,
+    leaveCarryCreditUpdateSchema,
+} from "./schemas/carry-credit";
 
 // Route-facing application use cases, queries, and errors.
 export { assertLeaveRequestBodySize } from "./application/requests/request-input";
@@ -93,6 +98,12 @@ export {
     createLeaveRequestErrorResponse,
     handleLeaveRequestSubmission,
 } from "./server/request-api";
+export {
+    handleLeaveCarryCreditGrant,
+    handleLeaveCarryCreditOverview,
+    handleLeaveCarryCreditPreview,
+    handleLeaveCarryCreditUpdate,
+} from "./server/carry-credit-api";
 export {
     handleLeaveNotTakenConfirmation,
     handleLeaveNotTakenRequest,

@@ -35,6 +35,7 @@ vi.mock("@/lib/db/prisma", () => ({
             upsert: vi.fn(),
             update: vi.fn(),
         },
+        leaveCarryCredit: { findMany: vi.fn() },
         leaveRequest: {
             findMany: vi.fn(),
             count: vi.fn(),
@@ -81,6 +82,7 @@ describe("GET /api/leave/me", () => {
         });
         vi.mocked(prisma.leaveQuota.findFirst).mockResolvedValue(null);
         vi.mocked(prisma.leaveQuota.findMany).mockResolvedValue([]);
+        vi.mocked(prisma.leaveCarryCredit.findMany).mockResolvedValue([]);
         vi.mocked(prisma.leaveQuota.upsert)
             .mockResolvedValueOnce({
                 id: "quota-SICK",

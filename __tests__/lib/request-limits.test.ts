@@ -9,6 +9,7 @@ import {
     EMPLOYEE_IMPORT_LIMIT_BASIS_ROWS,
     EMPLOYEE_IMPORT_ROW_JSON_OVERHEAD_BYTES,
     LEAVE_APPROVERS_JSON_MAX_REQUEST_BYTES,
+    LEAVE_CARRY_CREDIT_JSON_MAX_REQUEST_BYTES,
     STOCK_ITEM_JSON_MAX_REQUEST_BYTES,
 } from "@/lib/ssot/request-limits";
 import {
@@ -38,7 +39,10 @@ import {
 } from "@/modules/stock";
 import {
     LEAVE_APPROVER_ASSIGNMENTS_MAX,
+    LEAVE_CARRY_CREDIT_LIMITS,
     leaveApproverAssignmentsSchema,
+    leaveCarryCreditGrantSchema,
+    leaveCarryCreditUpdateSchema,
 } from "@/modules/leave";
 import {
     buildMaximalCreateItemPayload,
@@ -191,5 +195,27 @@ describe("request body limit derivations", () => {
         );
         expect(leaveApproverAssignmentsSchema.safeParse(build(LEAVE_APPROVER_ASSIGNMENTS_MAX + 1)).success)
             .toBe(false);
+    });
+
+    it.each([
+        ["Thai text (3 bytes per char)", THAI],
+        ["control characters (6-byte JSON escapes)", (length: number): string => "\u0001".repeat(length)],
+    ])("fits the maximal Leave carry credit grant and update payloads with %s", (_label, text) => {
+        const limits = LEAVE_CARRY_CREDIT_LIMITS;
+        const shared = {
+            days: limits.maxDays - 0.5,
+            referenceNo: text(limits.referenceNoMaxLength),
+            reason: text(limits.reasonMaxLength),
+        };
+        expectFits(leaveCarryCreditGrantSchema, {
+            employeeId: 2147483647,
+            leaveType: "VACATION",
+            ...shared,
+        }, LEAVE_CARRY_CREDIT_JSON_MAX_REQUEST_BYTES);
+        expectFits(leaveCarryCreditUpdateSchema, {
+            carryCreditId: "c".repeat(limits.carryCreditIdMaxLength),
+            correctionReason: text(limits.correctionReasonMaxLength),
+            ...shared,
+        }, LEAVE_CARRY_CREDIT_JSON_MAX_REQUEST_BYTES);
     });
 });
