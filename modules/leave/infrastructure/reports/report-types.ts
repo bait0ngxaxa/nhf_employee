@@ -22,6 +22,16 @@ export type LeaveReportRequest = {
     createdAt: Date;
 };
 
+export type LeaveReportCarryCredit = {
+    leaveType: LeaveType;
+    year: number;
+    days: number;
+    referenceNo: string;
+    createdByName: string | null;
+    createdAt: Date;
+    isSelfGrant: boolean;
+};
+
 export type LeaveReportEmployee = {
     id: number;
     firstName: string;
@@ -30,6 +40,7 @@ export type LeaveReportEmployee = {
     position: string;
     dept: { name: string } | null;
     leaveQuotas: LeaveReportQuota[];
+    carryCredits: LeaveReportCarryCredit[];
     leaveRequests: LeaveReportRequest[];
 };
 
@@ -77,7 +88,20 @@ export type LeaveDetailRow = {
     createdAt: Date;
 };
 
+export type LeaveCarryCreditRow = {
+    employeeName: string;
+    department: string;
+    leaveType: string;
+    days: number;
+    year: number;
+    referenceNo: string;
+    createdByName: string;
+    createdAt: Date;
+    selfGrant: string;
+};
+
 export type LeaveReportRows = {
     summaryRows: LeaveSummaryRow[];
     detailRows: LeaveDetailRow[];
+    carryCreditRows: LeaveCarryCreditRow[];
 };

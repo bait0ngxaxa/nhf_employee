@@ -3,11 +3,14 @@ import type { LeaveStatus, LeaveType } from "@prisma/client";
 import { getEmployeeDisplayName } from "@/modules/employee";
 import { ALL_LEAVE_TYPES, DEFAULT_LEAVE_QUOTAS } from "@/modules/leave/domain/constants";
 import {
+    LEAVE_CARRY_CREDIT_SELF_GRANT_TH,
+    LEAVE_CARRY_CREDIT_UNKNOWN_CREATOR_TH,
     LEAVE_PERIOD_TH,
     LEAVE_STATUS_TH,
     LEAVE_TYPE_TH,
 } from "./csv-labels";
 import type {
+    LeaveCarryCreditRow,
     LeaveDetailRow,
     LeaveReportEmployee,
     LeaveReportQuota,
@@ -26,7 +29,24 @@ export function buildLeaveReportRows(employees: LeaveReportEmployee[]): LeaveRep
     return {
         summaryRows: [...summaryRows, buildTeamTotalRow(summaryRows)],
         detailRows,
+        carryCreditRows: sortedEmployees.flatMap(buildCarryCreditRows),
     };
+}
+
+function buildCarryCreditRows(employee: LeaveReportEmployee): LeaveCarryCreditRow[] {
+    return employee.carryCredits.map((credit) => ({
+        employeeName: getEmployeeDisplayName(employee),
+        department: employee.dept?.name ?? "-",
+        leaveType: LEAVE_TYPE_TH[credit.leaveType] ?? credit.leaveType,
+        days: credit.days,
+        year: credit.year,
+        referenceNo: credit.referenceNo,
+        createdByName: credit.createdByName ?? LEAVE_CARRY_CREDIT_UNKNOWN_CREATOR_TH,
+        createdAt: credit.createdAt,
+        selfGrant: credit.isSelfGrant
+            ? LEAVE_CARRY_CREDIT_SELF_GRANT_TH.yes
+            : LEAVE_CARRY_CREDIT_SELF_GRANT_TH.no,
+    }));
 }
 
 function buildSummaryRow(employee: LeaveReportEmployee): LeaveSummaryRow {

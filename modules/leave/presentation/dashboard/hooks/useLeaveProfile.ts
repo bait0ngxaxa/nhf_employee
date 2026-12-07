@@ -21,6 +21,7 @@ export type LeaveQuotaBalance = Pick<
     LeaveQuota,
     | "totalDays"
     | "carryBalanceDays"
+    | "carryCreditDays"
     | "effectiveTotalDays"
     | "usedDays"
     | "remainingDays"

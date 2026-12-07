@@ -4,6 +4,13 @@ export const LEAVE_TYPE_TH: Readonly<Record<string, string>> = {
     VACATION: "ลาพักร้อน",
 };
 
+export const LEAVE_CARRY_CREDIT_SELF_GRANT_TH = {
+    yes: "ใช่",
+    no: "ไม่ใช่",
+} as const;
+
+export const LEAVE_CARRY_CREDIT_UNKNOWN_CREATOR_TH = "ไม่พบผู้ใช้";
+
 export const LEAVE_PERIOD_TH: Readonly<Record<string, string>> = {
     FULL_DAY: "เต็มวัน",
     MORNING: "ครึ่งวันเช้า",

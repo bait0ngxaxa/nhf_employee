@@ -16,6 +16,7 @@ import { getEmployeeLeaveActions } from "../../../domain/action-availability";
 const EMPTY_LEAVE_QUOTA: LeaveQuotaBalance = {
     totalDays: 0,
     carryBalanceDays: 0,
+    carryCreditDays: 0,
     effectiveTotalDays: 0,
     usedDays: 0,
     remainingDays: 0,

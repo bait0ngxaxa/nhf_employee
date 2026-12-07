@@ -621,5 +621,17 @@ describe("dashboard menu", () => {
         } as const;
         expect(normalizeLeaveDashboardTab("recovery", settingsAvailability))
             .toBe("approver-settings");
+
+        const carryCreditAvailability = {
+            leaveCapabilities: {
+                ...noLeaveCapabilities,
+                canManageCarryCredits: true,
+            },
+        } as const;
+        expect(canAccessLeaveDashboard(carryCreditAvailability)).toBe(true);
+        expect(getLeaveDashboardTabVisibility(carryCreditAvailability)["carry-credits"]).toBe(true);
+        expect(getLeaveDashboardTabVisibility(settingsAvailability)["carry-credits"]).toBe(false);
+        expect(normalizeLeaveDashboardTab("carry-credits", carryCreditAvailability)).toBe("carry-credits");
+        expect(normalizeLeaveDashboardTab("carry-credits", settingsAvailability)).toBe("approver-settings");
     });
 });

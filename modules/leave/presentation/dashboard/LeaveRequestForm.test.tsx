@@ -33,6 +33,7 @@ function createQuota(totalDays: number, usedDays: number): LeaveQuota {
         leaveType: "SICK",
         totalDays,
         carryBalanceDays: 0,
+        carryCreditDays: 0,
         effectiveTotalDays: totalDays,
         usedDays,
         remainingDays: totalDays - usedDays,

@@ -16,6 +16,7 @@ const QUOTAS: LiffLeaveQuotaSummary[] = [
         leaveType: "SICK",
         totalDays: 30,
         carryBalanceDays: 0,
+        carryCreditDays: 0,
         effectiveTotalDays: 30,
         usedDays: 2,
         remainingDays: 28,
@@ -25,6 +26,7 @@ const QUOTAS: LiffLeaveQuotaSummary[] = [
         leaveType: "PERSONAL",
         totalDays: 6,
         carryBalanceDays: 0,
+        carryCreditDays: 0,
         effectiveTotalDays: 6,
         usedDays: 1,
         remainingDays: 5,
@@ -34,6 +36,7 @@ const QUOTAS: LiffLeaveQuotaSummary[] = [
         leaveType: "VACATION",
         totalDays: 8,
         carryBalanceDays: 2,
+        carryCreditDays: 0,
         effectiveTotalDays: 10,
         usedDays: 3,
         remainingDays: 7,
@@ -114,6 +117,16 @@ describe("LIFF Leave mobile components", () => {
         expect(screen.getByText("ลากิจ")).toBeInTheDocument();
         expect(screen.getByText("ลาพักร้อน")).toBeInTheDocument();
         expect(screen.getByLabelText("ใช้แล้ว 3 จาก 10 วัน")).toBeInTheDocument();
+        expect(screen.queryByText(/ยอดสะสมเดิม/)).not.toBeInTheDocument();
+    });
+
+    it("shows the legacy carry credit line with Dashboard parity", () => {
+        render(<LiffLeaveQuotaCards quotas={QUOTAS.map((quota) => quota.leaveType === "VACATION"
+            ? { ...quota, carryBalanceDays: 5, carryCreditDays: 5, effectiveTotalDays: 13, remainingDays: 10 }
+            : quota)}
+        />);
+
+        expect(screen.getByText("รวมยอดสะสมเดิม +5 วัน")).toBeInTheDocument();
     });
 
     it("renders history cards and only server-authorized employee actions", () => {

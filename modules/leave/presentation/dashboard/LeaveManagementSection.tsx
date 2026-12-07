@@ -8,6 +8,7 @@ import { EmployeeLeaveDashboard } from "./EmployeeLeaveDashboard";
 import { ManagerApprovalDashboard } from "./ManagerApprovalDashboard";
 import { AdminLeaveRecoveryDashboard } from "./AdminLeaveRecoveryDashboard";
 import { ApproverManagement } from "./ApproverManagement";
+import { LeaveCarryCreditManagement } from "./LeaveCarryCreditManagement";
 import { LeaveReportsDashboard } from "./LeaveReportsDashboard";
 import { LEAVE_THEME_COLOR } from "./leaveTheme";
 import {
@@ -138,6 +139,13 @@ function getLeaveTabs({
             group: "tools",
             content: <ApproverManagement />,
             visible: tabVisibility["approver-settings"],
+        },
+        {
+            value: "carry-credits",
+            label: "ยอดลาสะสมเดิม",
+            group: "tools",
+            content: <LeaveCarryCreditManagement />,
+            visible: tabVisibility["carry-credits"],
         },
     ];
 }

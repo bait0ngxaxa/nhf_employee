@@ -1,10 +1,28 @@
-import { apiGet, apiPost, apiPut, type ApiResponse } from "@/lib/client/api-client";
+import { apiGet, apiPatch, apiPost, apiPut, type ApiResponse } from "@/lib/client/api-client";
 import { fetchWithRefresh } from "@/modules/auth/client";
 import { createIdempotencyKey } from "@/lib/client/idempotency-key";
 import { downloadXlsx } from "@/lib/client/xlsx-download";
 import { API_ROUTES } from "@/lib/ssot/routes";
 import type { LeaveCancellationDecisionValues, LeaveRequestValues } from "../../schemas/leave";
 import { DEFAULT_LEAVE_REPORT_SCOPE, type LeaveReportScope } from "../../schemas/report";
+import type {
+    LeaveCarryCreditGrantInput,
+    LeaveCarryCreditPreviewQuery,
+    LeaveCarryCreditUpdateInput,
+} from "../../schemas/carry-credit";
+import type {
+    LeaveCarryCreditOverview,
+    LeaveCarryCreditPreview,
+} from "../../application/carry-credit/queries";
+import type { LeaveCarryCreditMutationResult } from "../../application/carry-credit/shared";
+
+export type {
+    LeaveCarryCreditEmployeeOption,
+    LeaveCarryCreditListItem,
+    LeaveCarryCreditOverview,
+    LeaveCarryCreditPreview,
+} from "../../application/carry-credit/queries";
+export type { LeaveCarryCreditMutationResult } from "../../application/carry-credit/shared";
 
 export interface LeaveExportYearsResponse {
     years: number[];
@@ -82,6 +100,50 @@ export const fetchApproverEmployees = async (): Promise<ApproverEmployeeItem[]> 
     const response = await apiGet<{ employees: ApproverEmployeeItem[] }>(API_ROUTES.leave.approvers);
     const data = ensureSuccess(response);
     return data.employees;
+};
+
+export const fetchLeaveCarryCreditOverview = async (): Promise<LeaveCarryCreditOverview> => {
+    const response = await apiGet<{ success: true; data: LeaveCarryCreditOverview }>(
+        API_ROUTES.leave.carryCredits,
+        { cache: "no-store" },
+    );
+    return ensureSuccess(response).data;
+};
+
+export const fetchLeaveCarryCreditPreview = async (
+    query: LeaveCarryCreditPreviewQuery,
+    signal?: AbortSignal,
+): Promise<LeaveCarryCreditPreview> => {
+    const params = new URLSearchParams({
+        employeeId: String(query.employeeId),
+        leaveType: query.leaveType,
+        days: String(query.days),
+    });
+    const response = await apiGet<{ success: true; data: LeaveCarryCreditPreview }>(
+        `${API_ROUTES.leave.carryCreditPreview}?${params.toString()}`,
+        { cache: "no-store", retryCount: 0, signal },
+    );
+    return ensureSuccess(response).data;
+};
+
+export const grantLeaveCarryCredit = async (
+    payload: LeaveCarryCreditGrantInput,
+): Promise<LeaveCarryCreditMutationResult> => {
+    const response = await apiPost<{ success: true; data: LeaveCarryCreditMutationResult }>(
+        API_ROUTES.leave.carryCredits,
+        payload,
+    );
+    return ensureSuccess(response).data;
+};
+
+export const updateLeaveCarryCredit = async (
+    payload: LeaveCarryCreditUpdateInput,
+): Promise<LeaveCarryCreditMutationResult> => {
+    const response = await apiPatch<{ success: true; data: LeaveCarryCreditMutationResult }>(
+        API_ROUTES.leave.carryCredits,
+        payload,
+    );
+    return ensureSuccess(response).data;
 };
 
 export const fetchLeaveExportMeta = async (

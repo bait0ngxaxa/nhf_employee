@@ -67,6 +67,7 @@ function createEmployee(): LeaveReportEmployee {
         position: "เจ้าหน้าที่",
         dept: { name: "งานบุคคล" },
         leaveQuotas: [{ leaveType: "PERSONAL", effectiveTotalDays: 8 }],
+        carryCredits: [],
         leaveRequests: [
             createRequest("leave-1", "SICK", "APPROVED", 1, 0),
             createRequest("leave-2", "VACATION", "APPROVED", 1.5, 1),
