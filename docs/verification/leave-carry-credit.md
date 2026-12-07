@@ -74,8 +74,10 @@ Branch: `feat/leave-carry-credit` · Draft PR: [#36](https://github.com/bait0ngx
 | Run | SHA | Code Quality | Unit Tests | Full MySQL Integration | Production Build |
 | --- | --- | --- | --- | --- | --- |
 | [47784890420](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/47784890420) | `32d92bb6` (commit 2) | success | success (479 ไฟล์) | success (27 ไฟล์ รวม `leave-carry-credit.integration.test.ts` 4 tests; cleanup verified) | success |
+| [47787971482](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/47787971482) | `a802e20d` (commit 3) | success | success | success | success |
+| [47788313167](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/47788313167) | `5493ee17` (commit 4) | success | success (480 ไฟล์ / 5,707 tests) | success (27 ไฟล์ / 245 tests รวม carry credit 4 tests; disposable cleanup verified) | success |
 
-ผล CI ของ HEAD ล่าสุดบันทึกในหัวข้อนี้หลัง run เสร็จ
+Commit ที่อัปเดตตารางนี้เป็นเอกสารอย่างเดียว ผล CI ของ commit นั้นตรวจใน PR checks ของ HEAD ล่าสุด
 
 ## ข้อจำกัดและสิ่งที่ไม่ได้ทดสอบ
 
