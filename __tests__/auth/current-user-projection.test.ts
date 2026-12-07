@@ -177,6 +177,7 @@ const LEAVE_CAPABILITIES: LeavePresentationCapabilities = {
     canRequestOwnNotTaken: true,
     canConfirmAssignedNotTaken: true,
     canManageApprovers: true,
+    canManageCarryCredits: false,
     canManageRecovery: false,
 };
 

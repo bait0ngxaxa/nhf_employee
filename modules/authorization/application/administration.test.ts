@@ -463,6 +463,7 @@ describe("Authorization Administration capability catalog", () => {
             });
         }
         for (const key of [
+            "leave.carry_credit.manage",
             "leave.recovery.manage",
             "email.request.read",
             "email.request.update",
@@ -490,6 +491,7 @@ describe("Authorization Administration capability catalog", () => {
             "stock.report.export",
             "stock.report.read",
             "leave.approver.manage",
+            "leave.carry_credit.manage",
             "leave.recovery.manage",
             "audit.read",
             "email.request.read",
@@ -533,10 +535,10 @@ describe("Authorization Administration capability catalog", () => {
             "it.ticket.create",
             "it.ticket.comment",
         ]);
-        expect(first).toHaveLength(47);
+        expect(first).toHaveLength(48);
         expect(first.filter(({ runtimeAuthorizationMode }) =>
             runtimeAuthorizationMode === "CENTRAL_ONLY",
-        )).toHaveLength(20);
+        )).toHaveLength(21);
         expect(first.filter(({ runtimeAuthorizationMode }) =>
             runtimeAuthorizationMode === "CENTRAL_WITH_DEFAULT_POLICY",
         )).toHaveLength(27);
@@ -548,7 +550,7 @@ describe("Authorization Administration capability catalog", () => {
         )).toHaveLength(0);
         expect(first.filter(({ administrativeStatus }) =>
             administrativeStatus === "GRANTABLE",
-        )).toHaveLength(47);
+        )).toHaveLength(48);
         expect(first.filter(({ administrativeStatus }) =>
             administrativeStatus === "POLICY_ACTIVATION_REQUIRED",
         )).toHaveLength(0);

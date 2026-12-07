@@ -12,5 +12,6 @@ export interface LeavePresentationCapabilities {
     readonly canConfirmAssignedNotTaken: boolean;
 
     readonly canManageApprovers: boolean;
+    readonly canManageCarryCredits: boolean;
     readonly canManageRecovery: boolean;
 }

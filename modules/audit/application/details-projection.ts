@@ -91,8 +91,67 @@ function projectLeaveSpecialReasonUpdate(details: AuditDetailsRecord): AuditDeta
     };
 }
 
+const CARRY_CREDIT_LEAVE_TYPES = new Set(["PERSONAL", "VACATION"]);
+const MAX_CARRY_CREDIT_TEXT_LENGTH = 1000;
+const MAX_REFERENCE_NO_LENGTH = 100;
+
+function boundedLongText(value: unknown, maxLength: number): string | undefined {
+    return typeof value === "string" && value.length <= maxLength ? value : undefined;
+}
+
+function booleanValue(value: unknown): boolean | undefined {
+    return typeof value === "boolean" ? value : undefined;
+}
+
+function projectCarryCreditValues(section: AuditDetailsRecord): AuditDetailsRecord {
+    return withoutUndefined({
+        effectiveEntitlementDays: finiteNumber(section.effectiveEntitlementDays),
+        creditDays: finiteNumber(section.creditDays),
+        referenceNo: boundedLongText(section.referenceNo, MAX_REFERENCE_NO_LENGTH),
+        reason: boundedLongText(section.reason, MAX_CARRY_CREDIT_TEXT_LENGTH),
+    });
+}
+
+function projectCarryCreditContext(metadata: AuditDetailsRecord): AuditDetailsRecord {
+    return withoutUndefined({
+        carryCreditId: matchingText(metadata.carryCreditId, IDENTIFIER_PATTERN),
+        employeeId: finiteNumber(metadata.employeeId),
+        employeeName: boundedText(metadata.employeeName),
+        leaveType: memberText(metadata.leaveType, CARRY_CREDIT_LEAVE_TYPES),
+        year: finiteNumber(metadata.year),
+        isSelfGrant: booleanValue(metadata.isSelfGrant),
+    });
+}
+
+/** Carry credit records are HR administrative data; keep an explicit allowlist. */
+function projectLeaveCarryCreditGrant(details: AuditDetailsRecord): AuditDetailsRecord {
+    return {
+        before: projectCarryCreditValues(getSection(details, "before")),
+        after: projectCarryCreditValues(getSection(details, "after")),
+        metadata: projectCarryCreditContext(getSection(details, "metadata")),
+    };
+}
+
+function projectLeaveCarryCreditUpdate(details: AuditDetailsRecord): AuditDetailsRecord {
+    const metadata = getSection(details, "metadata");
+    return {
+        before: projectCarryCreditValues(getSection(details, "before")),
+        after: projectCarryCreditValues(getSection(details, "after")),
+        metadata: withoutUndefined({
+            ...projectCarryCreditContext(metadata),
+            correctionReason: boundedLongText(
+                metadata.correctionReason,
+                MAX_CARRY_CREDIT_TEXT_LENGTH,
+            ),
+            isSelfCorrection: booleanValue(metadata.isSelfCorrection),
+        }),
+    };
+}
+
 const AUDIT_DETAILS_PROJECTORS: Partial<Record<AuditAction, AuditDetailsProjector>> = {
     LEAVE_REQUEST_SPECIAL_REASON_UPDATE: projectLeaveSpecialReasonUpdate,
+    LEAVE_CARRY_CREDIT_GRANT: projectLeaveCarryCreditGrant,
+    LEAVE_CARRY_CREDIT_UPDATE: projectLeaveCarryCreditUpdate,
 };
 
 /** Project parsed details for a generic audit read response. */

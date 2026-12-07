@@ -34,6 +34,7 @@ const noLeaveCapabilities = {
     canRequestOwnNotTaken: false,
     canConfirmAssignedNotTaken: false,
     canManageApprovers: false,
+    canManageCarryCredits: false,
     canManageRecovery: false,
 } as const;
 
@@ -173,6 +174,7 @@ describe("Leave Dashboard route access", () => {
             role: "USER",
             leaveCapabilities: {
                 ...noLeaveCapabilities,
+                canManageCarryCredits: false,
                 canManageRecovery: true,
             },
             canApproveLeave: false,

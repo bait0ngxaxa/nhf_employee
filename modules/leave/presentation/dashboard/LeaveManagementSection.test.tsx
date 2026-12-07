@@ -85,6 +85,7 @@ const DEFAULT_LEAVE_CAPABILITIES: LeavePresentationCapabilities = {
     canRequestOwnNotTaken: true,
     canConfirmAssignedNotTaken: true,
     canManageApprovers: false,
+    canManageCarryCredits: false,
     canManageRecovery: false,
 };
 
@@ -137,6 +138,7 @@ describe("LeaveManagementSection permissions", () => {
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
                 canReadOwnRequests: false,
+                canManageCarryCredits: false,
                 canManageRecovery: true,
             },
         });
@@ -329,6 +331,7 @@ describe("LeaveManagementSection permissions", () => {
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
                 canReadOwnRequests: false,
+                canManageCarryCredits: false,
                 canManageRecovery: true,
             },
         });
@@ -352,6 +355,7 @@ describe("LeaveManagementSection permissions", () => {
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
                 canReadOwnRequests: false,
+                canManageCarryCredits: false,
                 canManageRecovery: true,
             },
         });
@@ -374,6 +378,7 @@ describe("LeaveManagementSection permissions", () => {
             canViewLeaveReports: false,
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
+                canManageCarryCredits: false,
                 canManageRecovery: true,
             },
         });
@@ -422,6 +427,7 @@ describe("LeaveManagementSection permissions", () => {
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
                 canManageApprovers: true,
+                canManageCarryCredits: false,
                 canManageRecovery: false,
             },
         });
@@ -440,6 +446,7 @@ describe("LeaveManagementSection permissions", () => {
             canApproveLeave: false,
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
+                canManageCarryCredits: false,
                 canManageRecovery: true,
             },
         });
@@ -454,6 +461,7 @@ describe("LeaveManagementSection permissions", () => {
             canApproveLeave: false,
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
+                canManageCarryCredits: false,
                 canManageRecovery: false,
             },
         });

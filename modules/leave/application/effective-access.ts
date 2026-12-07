@@ -77,6 +77,12 @@ const LIMITATIONS: Readonly<
             label: "การจัดการ approver ยังผ่าน assignment และ lifecycle checks ของ Leave",
         }),
     ]),
+    "leave.carry_credit.manage": Object.freeze([
+        Object.freeze({
+            code: "leave.carry_credit.workflow",
+            label: "เพิ่มยอดลาสะสมเดิมได้หนึ่งรายการต่อพนักงานต่อประเภทการลา เฉพาะปีการลาปัจจุบัน และต้องระบุเลขที่อ้างอิงทุกครั้ง",
+        }),
+    ]),
     "leave.recovery.manage": Object.freeze([
         Object.freeze({
             code: "leave.recovery.workflow",

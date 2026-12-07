@@ -666,6 +666,44 @@ describe("role-neutral configured authorization evaluator", () => {
     });
 });
 
+describe("leave.carry_credit.manage registered authority", () => {
+    const CARRY_CREDIT = "leave.carry_credit.manage";
+    const grant = resolution({ userGrants: [userGrant("ALL", CARRY_CREDIT)] });
+
+    it("denies ADMIN and USER without a configured grant", () => {
+        for (const systemRole of ["ADMIN", "USER"] as const) {
+            expect(evaluateConfiguredAuthorization(
+                actor({ systemRole }),
+                CARRY_CREDIT,
+            )).toMatchObject({
+                allowed: false,
+                scopes: [],
+                reason: "NO_APPLICABLE_GRANT",
+            });
+        }
+    });
+
+    it("allows a USER with a direct ALL grant on the Dashboard", () => {
+        expect(evaluateConfiguredAuthorization(
+            actor({ systemRole: "USER" }),
+            CARRY_CREDIT,
+            grant,
+        )).toMatchObject({ allowed: true, scopes: ["ALL"] });
+    });
+
+    it("denies the LIFF channel even when a grant exists", () => {
+        expect(evaluateConfiguredAuthorization(
+            actor({ systemRole: "ADMIN", channel: "LIFF_SELF_SERVICE" }),
+            CARRY_CREDIT,
+            grant,
+        )).toMatchObject({
+            allowed: false,
+            scopes: [],
+            reason: "CHANNEL_NOT_SUPPORTED",
+        });
+    });
+});
+
 describe("authorization public resolver API", () => {
     it("backs can, require, and getScopes with the same detailed resolver", async () => {
         const load = vi.fn<AuthorizationResolutionRepository["load"]>(

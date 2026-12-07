@@ -139,3 +139,63 @@ describe("projectSerializedAuditDetails", () => {
         expect(projectSerializedAuditDetails("ROUTINE_OCCURRENCE_REASSIGN", "not-json")).toBe("not-json");
     });
 });
+
+describe("leave carry credit audit projection", () => {
+    const grantDetails = {
+        before: { effectiveEntitlementDays: 6 },
+        after: {
+            effectiveEntitlementDays: 11,
+            creditDays: 5,
+            referenceNo: "HR-2027-001",
+            reason: "ยืนยันจากสมุดลาเดิม",
+        },
+        metadata: {
+            carryCreditId: "cm0credit0001",
+            employeeId: 41,
+            employeeName: "สมชาย ใจดี",
+            leaveType: "VACATION",
+            year: 2027,
+            isSelfGrant: true,
+            password: "must-not-leak",
+        },
+        unexpected: { secret: "must-not-leak" },
+    };
+
+    it("keeps the allowlisted HR trail and drops unexpected fields", () => {
+        const projected = projectAuditDetails("LEAVE_CARRY_CREDIT_GRANT", grantDetails);
+
+        expect(JSON.stringify(projected)).not.toContain("must-not-leak");
+        expect(projected).toEqual({
+            before: { effectiveEntitlementDays: 6 },
+            after: grantDetails.after,
+            metadata: {
+                carryCreditId: "cm0credit0001",
+                employeeId: 41,
+                employeeName: "สมชาย ใจดี",
+                leaveType: "VACATION",
+                year: 2027,
+                isSelfGrant: true,
+            },
+        });
+    });
+
+    it("keeps old and new values plus the correction reason for updates", () => {
+        const projected = projectAuditDetails("LEAVE_CARRY_CREDIT_UPDATE", {
+            before: { ...grantDetails.after },
+            after: { ...grantDetails.after, creditDays: 4, effectiveEntitlementDays: 10 },
+            metadata: {
+                ...grantDetails.metadata,
+                correctionReason: "บันทึกจำนวนวันผิด",
+                isSelfCorrection: false,
+                leaveType: "SICK",
+            },
+        });
+
+        expect(projected).toMatchObject({
+            before: { creditDays: 5, effectiveEntitlementDays: 11 },
+            after: { creditDays: 4, effectiveEntitlementDays: 10 },
+            metadata: { correctionReason: "บันทึกจำนวนวันผิด", isSelfCorrection: false },
+        });
+        expect(projected?.metadata).not.toHaveProperty("leaveType");
+    });
+});

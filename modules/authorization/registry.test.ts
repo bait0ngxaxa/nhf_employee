@@ -105,6 +105,11 @@ describe("authorization contracts", () => {
             scopes: ["ALL"],
             channels: ["DASHBOARD"],
         }));
+        expect(CAPABILITY_REGISTRY.get("leave.carry_credit.manage")).toEqual(expect.objectContaining({
+            domain: "leave",
+            scopes: ["ALL"],
+            channels: ["DASHBOARD"],
+        }));
         expect(CAPABILITY_REGISTRY.get("email.request.read")).toEqual(expect.objectContaining({
             scopes: ["OWN", "ALL"],
             channels: ["DASHBOARD"],

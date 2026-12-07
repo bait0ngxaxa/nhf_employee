@@ -598,6 +598,67 @@ function formatLeaveAction(
     return `ยืนยันไม่ได้ใช้${leaveDescription}`;
 }
 
+const CARRY_CREDIT_ACTIONS = new Set([
+    "LEAVE_CARRY_CREDIT_GRANT",
+    "LEAVE_CARRY_CREDIT_UPDATE",
+]);
+
+function formatCarryCreditDays(value: unknown): string | null {
+    return typeof value === "number" && Number.isFinite(value)
+        ? formatLeaveDurationDays(value)
+        : null;
+}
+
+function formatLeaveCarryCreditAction(
+    action: string,
+    before: Record<string, unknown>,
+    after: Record<string, unknown>,
+    metadata: Record<string, unknown>,
+): string {
+    const leaveType = getText(metadata, "leaveType");
+    const leaveTypeLabel = leaveType === "PERSONAL" || leaveType === "VACATION"
+        ? ` (${getLeaveTypeLabel(leaveType)})`
+        : "";
+    const employeeName = getText(metadata, "employeeName");
+    const employee = employeeName ? ` ให้ ${employeeName}` : "";
+    const referenceNo = getText(after, "referenceNo");
+    const reference = referenceNo ? ` (อ้างอิง ${referenceNo})` : "";
+    const selfGrant = metadata.isSelfGrant === true ? " · เพิ่มให้ตนเอง" : "";
+    const days = formatCarryCreditDays(after.creditDays);
+    if (action === "LEAVE_CARRY_CREDIT_GRANT") {
+        return `เพิ่มยอดลาสะสมเดิม${leaveTypeLabel}${employee}${days ? ` ${days} วัน` : ""}${reference}${selfGrant}`;
+    }
+    const previousDays = formatCarryCreditDays(before.creditDays);
+    const change = previousDays && days ? ` ${previousDays} → ${days} วัน` : "";
+    return `แก้ไขยอดลาสะสมเดิม${leaveTypeLabel}${employee}${change}${reference}${selfGrant}`;
+}
+
+function getCarryCreditChangedFields(
+    before: Record<string, unknown>,
+    after: Record<string, unknown>,
+    metadata: Record<string, unknown>,
+): string[] {
+    const fields: string[] = [];
+    const beforeTotal = formatCarryCreditDays(before.effectiveEntitlementDays);
+    const afterTotal = formatCarryCreditDays(after.effectiveEntitlementDays);
+    if (beforeTotal && afterTotal) {
+        fields.push(`สิทธิรวมปีนี้: ${beforeTotal} → ${afterTotal} วัน`);
+    }
+    const beforeReference = getText(before, "referenceNo");
+    const afterReference = getText(after, "referenceNo");
+    if (beforeReference && afterReference && beforeReference !== afterReference) {
+        fields.push(`เลขที่อ้างอิง: ${beforeReference} → ${afterReference}`);
+    }
+    const correctionReason = getText(metadata, "correctionReason");
+    if (correctionReason) {
+        fields.push(`เหตุผลการแก้ไข: ${truncateText(correctionReason)}`);
+    }
+    if (metadata.isSelfGrant === true) {
+        fields.push("พนักงานเป้าหมายเป็นผู้บันทึกเอง");
+    }
+    return fields;
+}
+
 function formatEmployeeApproverChange(
     before: Record<string, unknown>,
     after: Record<string, unknown>,
@@ -737,6 +798,9 @@ function buildActionSummary(input: AuditLogDisplayInput): string {
     if (LEAVE_ACTIONS.has(input.action)) {
         return formatLeaveAction(input.action, after, metadata);
     }
+    if (CARRY_CREDIT_ACTIONS.has(input.action)) {
+        return formatLeaveCarryCreditAction(input.action, before, after, metadata);
+    }
     if (input.action === "EMPLOYEE_UPDATE" && input.entityType === "EmployeeApprover") {
         return formatEmployeeApproverChange(before, after, metadata);
     }
@@ -779,6 +843,9 @@ function getActionChangedFields(
         return input.entityType === "StockVariant"
             ? getChangedFields(before, after, STOCK_VARIANT_CHANGE_FIELDS)
             : getStockItemChangedFields(before, after);
+    }
+    if (CARRY_CREDIT_ACTIONS.has(input.action)) {
+        return getCarryCreditChangedFields(before, after, metadata);
     }
     if (input.action === "LEAVE_REQUEST_SPECIAL_REASON_UPDATE") {
         // A fixed marker instead of a generic diff, which would print values.

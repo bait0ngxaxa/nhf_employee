@@ -71,6 +71,50 @@ export interface EmployeeApproverAuditDetails extends AuditDetails {
     };
 }
 
+/**
+ * Legacy carry credit audit records keep the HR verification trail (days,
+ * reference number, reason and self-grant flag) because a correction
+ * overwrites the stored record. Day values are signed where they describe an
+ * effective entitlement, which may already be negative.
+ */
+export type LeaveCarryCreditLeaveType = "PERSONAL" | "VACATION";
+
+export interface LeaveCarryCreditAuditContext extends Record<string, unknown> {
+    carryCreditId: string;
+    employeeId: number;
+    employeeName: string;
+    leaveType: LeaveCarryCreditLeaveType;
+    year: number;
+    isSelfGrant: boolean;
+}
+
+export interface LeaveCarryCreditGrantAuditDetails extends AuditDetails {
+    before: { effectiveEntitlementDays: number };
+    after: {
+        effectiveEntitlementDays: number;
+        creditDays: number;
+        referenceNo: string;
+        reason: string;
+    };
+    metadata: LeaveCarryCreditAuditContext;
+}
+
+export interface LeaveCarryCreditValueSnapshot extends Record<string, unknown> {
+    effectiveEntitlementDays: number;
+    creditDays: number;
+    referenceNo: string;
+    reason: string;
+}
+
+export interface LeaveCarryCreditUpdateAuditDetails extends AuditDetails {
+    before: LeaveCarryCreditValueSnapshot;
+    after: LeaveCarryCreditValueSnapshot;
+    metadata: LeaveCarryCreditAuditContext & {
+        correctionReason: string;
+        isSelfCorrection: boolean;
+    };
+}
+
 interface LeaveAuditDetailsByAction {
     LEAVE_REQUEST_CREATE: LeaveCreateAuditDetails;
     LEAVE_REQUEST_SPECIAL_REASON_UPDATE: LeaveSpecialReasonAuditDetails;
@@ -82,6 +126,8 @@ interface LeaveAuditDetailsByAction {
     LEAVE_REQUEST_NOT_TAKEN_REQUEST: LeaveMutationAuditDetails;
     LEAVE_REQUEST_NOT_TAKEN_CONFIRM: LeaveMutationAuditDetails;
     EMPLOYEE_UPDATE: EmployeeApproverAuditDetails;
+    LEAVE_CARRY_CREDIT_GRANT: LeaveCarryCreditGrantAuditDetails;
+    LEAVE_CARRY_CREDIT_UPDATE: LeaveCarryCreditUpdateAuditDetails;
 }
 
 export type LeaveContractedAuditAction = keyof LeaveAuditDetailsByAction & AuditAction;

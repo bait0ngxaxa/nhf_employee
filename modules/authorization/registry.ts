@@ -271,6 +271,13 @@ export const CAPABILITY_DEFINITIONS = Object.freeze([
         channels: ["DASHBOARD"] as const,
     }),
     defineCapability({
+        key: "leave.carry_credit.manage",
+        domain: "leave",
+        description: "Grant or correct a per-employee legacy carry credit within an authorized resource scope.",
+        scopes: ["ALL"] as const,
+        channels: ["DASHBOARD"] as const,
+    }),
+    defineCapability({
         key: "leave.recovery.manage",
         domain: "leave",
         description: "Enter Leave recovery workflows within an authorized resource scope.",

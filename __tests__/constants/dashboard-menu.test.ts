@@ -85,6 +85,7 @@ const noLeaveCapabilities = {
     canRequestOwnNotTaken: false,
     canConfirmAssignedNotTaken: false,
     canManageApprovers: false,
+    canManageCarryCredits: false,
     canManageRecovery: false,
 } satisfies LeavePresentationCapabilities;
 
@@ -586,6 +587,7 @@ describe("dashboard menu", () => {
         const recoveryVisibility = getLeaveDashboardTabVisibility({
             leaveCapabilities: {
                 ...noLeaveCapabilities,
+                canManageCarryCredits: false,
                 canManageRecovery: true,
             },
         });

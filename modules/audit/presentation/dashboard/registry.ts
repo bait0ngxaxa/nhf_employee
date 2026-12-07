@@ -182,6 +182,14 @@ export const AUDIT_ACTION_META = {
         label: "แก้ไขเหตุผลพิเศษคำขอลา",
         badgeClassName: AUDIT_BADGE_TONES.update,
     },
+    LEAVE_CARRY_CREDIT_GRANT: {
+        label: "เพิ่มยอดลาสะสมเดิม",
+        badgeClassName: AUDIT_BADGE_TONES.create,
+    },
+    LEAVE_CARRY_CREDIT_UPDATE: {
+        label: "แก้ไขยอดลาสะสมเดิม",
+        badgeClassName: AUDIT_BADGE_TONES.update,
+    },
     LEAVE_REQUEST_APPROVE: {
         label: "อนุมัติคำขอลา",
         badgeClassName: AUDIT_BADGE_TONES.approved,
@@ -320,6 +328,7 @@ export const AUDIT_ENTITY_LABELS = {
     StockCategory: "หมวดหมู่วัสดุ",
     LeaveRequest: "คำขอลา",
     Leave: "คำขอลา",
+    LeaveCarryCredit: "ยอดลาสะสมเดิม",
     RoutineTask: "แม่แบบงานประจำ",
     RoutineOccurrence: "รอบงานประจำ",
     RoutineImportBatch: "ชุดนำเข้างานประจำ",

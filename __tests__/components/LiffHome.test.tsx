@@ -64,6 +64,7 @@ const HOME = {
             canRequestOwnNotTaken: false,
             canConfirmAssignedNotTaken: false,
             canManageApprovers: false,
+            canManageCarryCredits: false,
             canManageRecovery: false,
         },
         canCreateOwnRoutine: true,
