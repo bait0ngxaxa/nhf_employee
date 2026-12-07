@@ -15,6 +15,7 @@
 - [Leave special-reason audit remediation](./operations/leave-special-reason-audit-remediation.md): แผน (ต้องอนุมัติก่อนรัน) สำหรับลบข้อความเหตุผลพิเศษดิบออกจาก audit record เก่า
 - [Notification architecture](./integrations/notifications.md): channel matrix, outbox และการเชื่อมต่อ LINE/Email
 - [Leave notification specification](./features/leave-notifications.md): กฎ workflow การแจ้งเตือนการลา
+- [Leave legacy carry credit specification](./features/leave-carry-credit.md): ยอดลาสะสมเดิมรายบุคคล สิทธิ์ `leave.carry_credit.manage` สูตรยอดยกมา UI และรายงาน
 
 **นโยบาย source of truth:** New production commands and operational deployment procedures must be added to `docs/operations/production-deployment.md`. Feature/integration documents should link to the canonical runbook instead of creating another deployment procedure. เอกสาร storage และ Cloudflare อธิบายรายละเอียดเฉพาะทางโดยมี runbook หลักกำหนดลำดับ release
 
@@ -23,6 +24,7 @@
 - [Architecture](./architecture/): contracts, migration records, phase closure และ security regression evidence; บันทึก phase เป็นหลักฐานตามเวลาที่เขียน **ไม่ใช่ production runbook หรือผลตรวจรับ production ปัจจุบัน**
 - [Current authorization state](./architecture/authorization-current-state.md), [module boundaries](./architecture/module-boundaries.md) และ [dependency rules](./architecture/dependency-rules.md)
 - [ADRs](./adr/): เหตุผลและการตัดสินใจด้านสถาปัตยกรรม
+- [Verification records](./verification/): บันทึกส่งมอบและผลตรวจของงานแต่ละชุด เช่น [Leave legacy carry credit](./verification/leave-carry-credit.md) และ [Leave corrective engineering](./verification/leave-corrective-engineering.md); เป็นหลักฐานตามเวลาที่เขียน ไม่ใช่ผลตรวจรับ production
 - [Implementation plans](./implementation-plan/): แผนและลำดับงานย้อนหลัง
 - [Agent/domain notes](./agents/): บริบทสำหรับงานพัฒนา
 - [Reference files](./reference/): input artifacts รวม [Routine spreadsheet](./reference/NHF%20Routine%20list_cost_update270625.xls)
