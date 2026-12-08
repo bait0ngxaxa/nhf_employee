@@ -287,6 +287,35 @@ describe.sequential("legacy carry credit with real MySQL", () => {
         expect((await prisma.leaveRequest.findUniqueOrThrow({ where: { id: leave.id } })).status).toBe("APPROVED");
     });
 
+    it("survives repeated concurrent grant and approval rounds without an unhandled failure", async () => {
+        const rounds = 5;
+        for (let round = 0; round < rounds; round += 1) {
+            if (round > 0) {
+                await cleanFixture();
+                fixture = await createFixture();
+                configureRequesterSession(fixture);
+            }
+            const response = await submitLeaveRequest(
+                // Monday 9 to Friday 13 June: one working day per round.
+                vacationRequest(`carry-approve-round-${round}`, `${LEAVE_YEAR}-06-${String(9 + round).padStart(2, "0")}`),
+            );
+            expect(response.status).toBe(201);
+            const leave = await prisma.leaveRequest.findFirstOrThrow({ where: { employeeId: fixture.employeeId } });
+
+            const results = await Promise.allSettled([
+                decideLeaveRequest(approverActor(), { leaveId: leave.id, action: "APPROVE" }),
+                grantLeaveCarryCredit(hrActor(), grantInput(), GRANT_NOW),
+            ]);
+
+            const failures = results.flatMap((result) => result.status === "rejected" ? [result.reason] : []);
+            expect(failures).toEqual([]);
+            expect(await vacationQuota()).toMatchObject({ carryBalanceHalfDays: 10, usedHalfDays: 2 });
+            expect(await prisma.leaveCarryCreditRevision.count({
+                where: { carryCredit: { employeeId: fixture.employeeId } },
+            })).toBe(1);
+        }
+    });
+
     it("keeps the credit when a grant races a new leave request for the same employee", async () => {
         const [response] = await Promise.all([
             submitLeaveRequest(vacationRequest("carry-create-race", `${LEAVE_YEAR}-05-13`)),

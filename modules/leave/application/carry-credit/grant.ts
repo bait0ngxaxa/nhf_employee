@@ -22,6 +22,7 @@ import {
     LeaveCarryCreditError,
     appendLeaveCarryCreditRevision,
     lockTargetEmployee,
+    projectEffectiveEntitlementDaysInTransaction,
     toEffectiveEntitlementDays,
     toLeaveCarryCreditView,
     type LeaveCarryCreditActor,
@@ -82,8 +83,12 @@ export async function grantLeaveCarryCredit(
             throw new LeaveCarryCreditError(LEAVE_CARRY_CREDIT_ERROR_MESSAGES.duplicate, 409);
         }
 
-        const quotaKey = { employeeId: data.employeeId, year, leaveType: data.leaveType };
-        const quotaBefore = await ensureLeaveQuotaForYear(tx, quotaKey);
+        // Lock order (ADR 0004): employee row, then the credit (and revision)
+        // insert, and only then any quota row. Under SERIALIZABLE even a plain
+        // quota read takes a shared lock, so the quota rows are not touched
+        // before the insert: a concurrent approval that holds a shared gap lock
+        // on leave_carry_credits and waits for the quota row can always finish
+        // first instead of forming a lock cycle with this insert.
         const isSelfGrant = actorEmployeeId === data.employeeId;
         const credit = await tx.leaveCarryCredit.create({
             data: {
@@ -111,10 +116,21 @@ export async function grantLeaveCarryCredit(
             changedById: userId,
         });
 
-        const quotaAfter = await ensureLeaveQuotaForYear(tx, quotaKey);
+        // The insert does not change quota rows, so projecting them without
+        // the new credit gives the entitlement before this grant.
+        const effectiveEntitlementBeforeDays = await projectEffectiveEntitlementDaysInTransaction(tx, {
+            employeeId: data.employeeId,
+            year,
+            leaveType: data.leaveType,
+            creditHalfDays: null,
+        });
+        const quotaAfter = await ensureLeaveQuotaForYear(tx, {
+            employeeId: data.employeeId,
+            year,
+            leaveType: data.leaveType,
+        });
         await reconcileLeaveQuotaForward(tx, quotaAfter);
 
-        const effectiveEntitlementBeforeDays = toEffectiveEntitlementDays(quotaBefore);
         const effectiveEntitlementAfterDays = toEffectiveEntitlementDays(quotaAfter);
         await createLeaveCarryCreditAuditInTransaction(
             tx,

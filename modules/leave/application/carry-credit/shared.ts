@@ -2,6 +2,7 @@ import type { LeaveCarryCredit, LeaveQuota, Prisma } from "@prisma/client";
 
 import { getEmployeeDisplayName } from "@/modules/employee";
 import type { LeaveAuthorizationContext } from "@/modules/leave/application/authorization";
+import { projectLeaveQuotas } from "@/modules/leave/application/queries/quota-projection";
 import { signedHalfDaysToDays, halfDaysToDays } from "@/modules/leave/domain/half-days";
 import { calculateEffectiveEntitlementHalfDays } from "@/modules/leave/domain/quota-accounting";
 import type { CarryCreditLeaveType } from "@/modules/leave/domain/carry-credit";
@@ -85,6 +86,40 @@ export function toLeaveCarryCreditView(credit: LeaveCarryCredit): LeaveCarryCred
         createdAt: credit.createdAt.toISOString(),
         updatedAt: credit.updatedAt.toISOString(),
     };
+}
+
+/**
+ * Effective entitlement of the credit's leave type in `year`, computed
+ * read-only from persisted quota rows and the given credit of that type with
+ * the same inputs ensureLeaveQuotaForYear uses (projectLeaveQuotas).
+ *
+ * Writes nothing and takes no lock on the current-year quota row beyond the
+ * shared read lock, so callers can write the credit before touching quotas.
+ * One credit exists per employee and leave type, so `creditHalfDays` (or none)
+ * is the complete credit input for that type.
+ */
+export async function projectEffectiveEntitlementDaysInTransaction(
+    tx: Prisma.TransactionClient,
+    input: {
+        employeeId: number;
+        year: number;
+        leaveType: CarryCreditLeaveType;
+        creditHalfDays: number | null;
+    },
+): Promise<number> {
+    const { employeeId, year, leaveType, creditHalfDays } = input;
+    const records = await tx.leaveQuota.findMany({
+        where: { employeeId, leaveType, year: { lte: year } },
+    });
+    const credits = creditHalfDays === null
+        ? []
+        : [{ leaveType, year, halfDays: creditHalfDays }];
+    const quota = projectLeaveQuotas(employeeId, year, records, credits)
+        .find((projected) => projected.leaveType === leaveType);
+    if (!quota) {
+        throw new RangeError("ไม่พบประเภทการลาที่ต้องการคำนวณ");
+    }
+    return quota.effectiveTotalDays;
 }
 
 /**

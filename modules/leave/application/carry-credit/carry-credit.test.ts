@@ -114,10 +114,15 @@ beforeEach(() => {
     tx.leaveCarryCredit.findUnique.mockResolvedValue(null);
     tx.leaveCarryCredit.create.mockImplementation((async (args: { data: Partial<LeaveCarryCredit> }) =>
         storedCredit({ ...args.data })) as never);
-    vi.mocked(ensureLeaveQuotaForYear)
-        .mockResolvedValueOnce(quota(0))
-        .mockResolvedValueOnce(quota(10));
+    tx.leaveQuota.findMany.mockResolvedValue([]);
+    vi.mocked(ensureLeaveQuotaForYear).mockResolvedValue(quota(10));
 });
+
+function callOrder(mock: { mock: { invocationCallOrder: number[] } }): number {
+    const [order] = mock.mock.invocationCallOrder;
+    if (order === undefined) throw new Error("mock was not called");
+    return order;
+}
 
 describe("grantLeaveCarryCredit", () => {
     it("adds 5 days to the 6-day entitlement (11) with a revision and a text-free audit", async () => {
@@ -181,6 +186,27 @@ describe("grantLeaveCarryCredit", () => {
                 },
             },
         );
+    });
+
+    it("writes the credit and revision before touching any quota row", async () => {
+        tx.leaveQuota.findMany.mockResolvedValue([{ ...quota(4, 2), year: 2026 }]);
+
+        const result = await grantLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), grantInput, NOW);
+
+        const insertedAt = callOrder(tx.leaveCarryCredit.create);
+        expect(callOrder(tx.leaveCarryCreditRevision.create)).toBeGreaterThan(insertedAt);
+        expect(callOrder(tx.leaveQuota.findMany)).toBeGreaterThan(insertedAt);
+        expect(callOrder(vi.mocked(ensureLeaveQuotaForYear))).toBeGreaterThan(insertedAt);
+        expect(callOrder(vi.mocked(lockEmployeeRows))).toBeLessThan(insertedAt);
+        expect(ensureLeaveQuotaForYear).toHaveBeenCalledTimes(1);
+        expect(tx.leaveQuota.findMany).toHaveBeenCalledWith({
+            where: { employeeId: TARGET_EMPLOYEE_ID, leaveType: "VACATION", year: { lte: 2027 } },
+        });
+        // "before" is projected read-only without the new credit: 2026 closes at
+        // 12 + 4 - 2 = 14 half days, so 2027 opens at 12 + 14 = 26 half days (13 days).
+        expect(result.effectiveEntitlementBeforeDays).toBe(13);
+        // "after" still comes from the ensured quota row.
+        expect(result.effectiveEntitlementAfterDays).toBe(11);
     });
 
     it("allows a self-grant and records isSelfGrant = true", async () => {
@@ -288,9 +314,7 @@ describe("updateLeaveCarryCredit", () => {
         tx.leaveCarryCredit.findUnique.mockResolvedValue(storedCredit());
         tx.leaveCarryCredit.update.mockImplementation((async (args: { data: Partial<LeaveCarryCredit> }) =>
             storedCredit({ ...args.data })) as never);
-        vi.mocked(ensureLeaveQuotaForYear).mockReset()
-            .mockResolvedValueOnce(quota(10))
-            .mockResolvedValueOnce(quota(9));
+        vi.mocked(ensureLeaveQuotaForYear).mockReset().mockResolvedValue(quota(9));
     });
 
     it("corrects the current-year credit, appends a revision and audits non-text values", async () => {
@@ -342,16 +366,33 @@ describe("updateLeaveCarryCredit", () => {
     });
 
     it("treats an identical retry as a no-op without writes or audit", async () => {
-        vi.mocked(ensureLeaveQuotaForYear).mockReset().mockResolvedValue(quota(10));
-
         const result = await updateLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), {
             ...updateInput, days: 5, referenceNo: "HR-2027-001", reason: "ยืนยันจากสมุดลาเดิม",
         }, NOW);
 
-        expect(result.changed).toBe(false);
+        expect(result).toMatchObject({
+            changed: false,
+            effectiveEntitlementBeforeDays: 11,
+            effectiveEntitlementAfterDays: 11,
+        });
         expect(tx.leaveCarryCredit.update).not.toHaveBeenCalled();
         expect(tx.leaveCarryCreditRevision.create).not.toHaveBeenCalled();
         expect(createLeaveCarryCreditAuditInTransaction).not.toHaveBeenCalled();
+        expect(ensureLeaveQuotaForYear).not.toHaveBeenCalled();
+        expect(reconcileLeaveQuotaForward).not.toHaveBeenCalled();
+        expect(tx.leaveQuota.upsert).not.toHaveBeenCalled();
+        expect(tx.leaveQuota.update).not.toHaveBeenCalled();
+        expect(tx.leaveQuota.create).not.toHaveBeenCalled();
+    });
+
+    it("updates the credit row before touching any quota row", async () => {
+        await updateLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), updateInput, NOW);
+
+        const updatedAt = callOrder(tx.leaveCarryCredit.update);
+        expect(callOrder(tx.leaveCarryCreditRevision.create)).toBeGreaterThan(updatedAt);
+        expect(callOrder(tx.leaveQuota.findMany)).toBeGreaterThan(updatedAt);
+        expect(callOrder(vi.mocked(ensureLeaveQuotaForYear))).toBeGreaterThan(updatedAt);
+        expect(ensureLeaveQuotaForYear).toHaveBeenCalledTimes(1);
     });
 
     it("records only the fields that changed", async () => {

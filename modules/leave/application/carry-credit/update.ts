@@ -27,6 +27,7 @@ import {
     LeaveCarryCreditError,
     appendLeaveCarryCreditRevision,
     lockTargetEmployee,
+    projectEffectiveEntitlementDaysInTransaction,
     toCarryCreditLeaveType,
     toEffectiveEntitlementDays,
     toLeaveCarryCreditView,
@@ -100,15 +101,20 @@ export async function updateLeaveCarryCredit(
             throw new LeaveCarryCreditError(LEAVE_CARRY_CREDIT_ERROR_MESSAGES.pastYearReadOnly, 400);
         }
 
-        const quotaKey = { employeeId: credit.employeeId, year, leaveType: credit.leaveType };
+        const leaveType = toCarryCreditLeaveType(credit.leaveType);
         const changedFields = getChangedFields(credit, {
             halfDays,
             referenceNo: data.referenceNo,
             reason: data.reason,
         });
         if (changedFields.length === 0) {
-            const quota = await ensureLeaveQuotaForYear(tx, quotaKey);
-            const effectiveDays = toEffectiveEntitlementDays(quota);
+            // Read-only: an identical retry writes no quota, revision or audit row.
+            const effectiveDays = await projectEffectiveEntitlementDaysInTransaction(tx, {
+                employeeId: credit.employeeId,
+                year,
+                leaveType,
+                creditHalfDays: credit.halfDays,
+            });
             return {
                 credit: toLeaveCarryCreditView(credit),
                 changed: false,
@@ -117,7 +123,8 @@ export async function updateLeaveCarryCredit(
             };
         }
 
-        const quotaBefore = await ensureLeaveQuotaForYear(tx, quotaKey);
+        // Same lock order as the grant (ADR 0004): employee row, credit row
+        // (and revision), and only then quota rows.
         const updated = await tx.leaveCarryCredit.update({
             where: { id: credit.id },
             data: {
@@ -135,10 +142,19 @@ export async function updateLeaveCarryCredit(
             correctionReason: data.correctionReason,
             changedById: userId,
         });
-        const quotaAfter = await ensureLeaveQuotaForYear(tx, quotaKey);
+        const effectiveEntitlementBeforeDays = await projectEffectiveEntitlementDaysInTransaction(tx, {
+            employeeId: credit.employeeId,
+            year,
+            leaveType,
+            creditHalfDays: credit.halfDays,
+        });
+        const quotaAfter = await ensureLeaveQuotaForYear(tx, {
+            employeeId: credit.employeeId,
+            year,
+            leaveType,
+        });
         await reconcileLeaveQuotaForward(tx, quotaAfter);
 
-        const effectiveEntitlementBeforeDays = toEffectiveEntitlementDays(quotaBefore);
         const effectiveEntitlementAfterDays = toEffectiveEntitlementDays(quotaAfter);
         await createLeaveCarryCreditAuditInTransaction(
             tx,
@@ -159,7 +175,7 @@ export async function updateLeaveCarryCredit(
                     carryCreditId: credit.id,
                     employeeId: employee.id,
                     employeeName: employee.displayName,
-                    leaveType: toCarryCreditLeaveType(credit.leaveType),
+                    leaveType,
                     year,
                     isSelfGrant: credit.isSelfGrant,
                     changedFields,
