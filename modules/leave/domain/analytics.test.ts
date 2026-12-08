@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
     aggregateLeaveAnalytics,
     allocateLeaveHalfDaysByMonth,
-    averageHalfDaysPerEmployee,
+    averageDaysPerEmployee,
     classifyLeaveStatusForReport,
     computeLeaveBalances,
     doesLeaveOverlapRange,
@@ -246,8 +246,11 @@ describe("balances and averages", () => {
         });
     });
 
-    it("divides by current headcount and returns zero without headcount", () => {
-        expect(averageHalfDaysPerEmployee(9, 3)).toBe(3);
-        expect(averageHalfDaysPerEmployee(9, 0)).toBe(0);
+    it("divides used days by current headcount, keeps fractions and returns zero without headcount", () => {
+        expect(averageDaysPerEmployee(12, 3)).toBe(2);
+        // 15 half-days = 7.5 days over 2 people: a fractional half-day count.
+        expect(averageDaysPerEmployee(15, 2)).toBe(3.75);
+        expect(averageDaysPerEmployee(10, 3)).toBe(1.67);
+        expect(averageDaysPerEmployee(9, 0)).toBe(0);
     });
 });

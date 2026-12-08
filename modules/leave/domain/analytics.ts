@@ -2,6 +2,7 @@ import type { LeavePeriod, LeaveStatus, LeaveType } from "@prisma/client";
 
 import { ALL_LEAVE_TYPES } from "./constants";
 import { getBusinessDate, type BusinessDate } from "./business-date";
+import { HALF_DAYS_PER_DAY } from "./half-days";
 import { getWorkingDays } from "./utils";
 
 /**
@@ -323,7 +324,12 @@ export function computeLeaveBalances(
     return Object.fromEntries(entries) as Record<LeaveType, LeaveBalanceByType>;
 }
 
-/** Average per current headcount; zero headcount yields zero. */
-export function averageHalfDaysPerEmployee(usedHalfDays: number, headcount: number): number {
-    return headcount > 0 ? usedHalfDays / headcount : 0;
+/**
+ * Average used days per current headcount, rounded to two decimals. The
+ * result is a fractional number of days, not a half-day count. Zero
+ * headcount yields zero.
+ */
+export function averageDaysPerEmployee(usedHalfDays: number, headcount: number): number {
+    if (headcount <= 0) return 0;
+    return Math.round((usedHalfDays / HALF_DAYS_PER_DAY / headcount) * 100) / 100;
 }

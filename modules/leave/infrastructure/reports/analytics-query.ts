@@ -5,7 +5,7 @@ import { EXPORT_LIMITS } from "@/lib/ssot/exports";
 import { ALL_LEAVE_TYPES } from "@/modules/leave/domain/constants";
 import {
     aggregateLeaveAnalytics,
-    averageHalfDaysPerEmployee,
+    averageDaysPerEmployee,
     rankTopLeaveEmployees,
     type LeaveAnalyticsEmployee,
     type LeaveAnalyticsRequest,
@@ -181,9 +181,7 @@ export async function readLeaveAnalytics(
                 usedDays: days(usedTotal),
                 employeesOnLeave: aggregation.kpis.employeesOnLeave,
                 headcount: population.length,
-                averageDaysPerEmployee: Math.round(
-                    days(averageHalfDaysPerEmployee(usedTotal, population.length)) * 100,
-                ) / 100,
+                averageDaysPerEmployee: averageDaysPerEmployee(usedTotal, population.length),
                 pendingCount: aggregation.kpis.pendingCount,
                 pendingDays: days(aggregation.kpis.pendingHalfDays),
                 inactiveCount: aggregation.kpis.inactiveCount,

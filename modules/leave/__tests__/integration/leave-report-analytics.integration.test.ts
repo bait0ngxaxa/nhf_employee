@@ -183,6 +183,8 @@ describe.sequential("Leave report analytics with real MySQL", () => {
             usedDays: 7.5,
             employeesOnLeave: 3,
             headcount: 2,
+            // 7.5 days over the two current team members.
+            averageDaysPerEmployee: 3.75,
             pendingCount: 1,
             pendingDays: 1,
             inactiveCount: 1,
