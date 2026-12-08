@@ -15,12 +15,12 @@ import {
     fetchLeaveExportMeta,
     fetchLeaveExportYears,
     type LeaveExportMetaResponse,
-} from "./api";
-import { getCurrentLeaveYear } from "../../domain/quota-year";
-import { DEFAULT_LEAVE_REPORT_SCOPE, type LeaveReportScope } from "../../schemas/report";
-import { LEAVE_THEME_BUTTON_CLASS } from "./leaveTheme";
+} from "../api";
+import { getCurrentLeaveYear } from "../../../domain/quota-year";
+import { DEFAULT_LEAVE_REPORT_SCOPE, type LeaveReportScope } from "../../../schemas/report";
+import { LEAVE_THEME_BUTTON_CLASS } from "../leaveTheme";
 
-export function LeaveReportsDashboard() {
+export function LeaveReportExportPanel() {
     const currentYear = getCurrentLeaveYear();
     const [scope, setScope] = useState<LeaveReportScope>(DEFAULT_LEAVE_REPORT_SCOPE);
     const [availableYears, setAvailableYears] = useState<number[]>([currentYear]);

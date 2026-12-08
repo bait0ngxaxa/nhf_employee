@@ -1,14 +1,14 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
-import { LeaveReportsDashboard } from "./LeaveReportsDashboard";
+import { LeaveReportExportPanel } from "./LeaveReportExportPanel";
 import {
     downloadLeaveExportFile,
     fetchLeaveExportMeta,
     fetchLeaveExportYears,
-} from "./api";
+} from "../api";
 
-vi.mock("./api", () => ({
+vi.mock("../api", () => ({
     fetchLeaveExportYears: vi.fn(),
     fetchLeaveExportMeta: vi.fn(),
     downloadLeaveExportFile: vi.fn(),
@@ -22,7 +22,7 @@ vi.mock("sonner", () => ({
     },
 }));
 
-describe("LeaveReportsDashboard", () => {
+describe("LeaveReportExportPanel", () => {
     beforeEach(() => {
         vi.resetAllMocks();
         vi.mocked(downloadLeaveExportFile).mockResolvedValue(undefined);
@@ -33,7 +33,7 @@ describe("LeaveReportsDashboard", () => {
         vi.mocked(fetchLeaveExportMeta).mockResolvedValue({ year: 2031, scope: "approver-history", employeeCount: 2, requestCount: 5, maxRows: 3000 });
         let finish: (() => void) | undefined;
         vi.mocked(downloadLeaveExportFile).mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
-        render(<LeaveReportsDashboard />);
+        render(<LeaveReportExportPanel />);
         const button = screen.getByRole("button", { name: "ดาวน์โหลด Excel" });
         await waitFor(() => expect(button).toBeEnabled());
         fireEvent.click(button);
@@ -51,7 +51,7 @@ describe("LeaveReportsDashboard", () => {
         vi.mocked(fetchLeaveExportYears).mockResolvedValue({ years: [2031] });
         vi.mocked(fetchLeaveExportMeta).mockResolvedValue({ year: 2031, scope: "approver-history", employeeCount: 2, requestCount: 5, maxRows: 3000 });
         vi.mocked(downloadLeaveExportFile).mockRejectedValueOnce(new Error("ไม่มีสิทธิ์ดาวน์โหลด"));
-        render(<LeaveReportsDashboard />);
+        render(<LeaveReportExportPanel />);
         const button = screen.getByRole("button", { name: "ดาวน์โหลด Excel" });
         await waitFor(() => expect(button).toBeEnabled());
         fireEvent.click(button);
@@ -63,7 +63,7 @@ describe("LeaveReportsDashboard", () => {
     it.each([0, 3001])("retains metadata validation for request count %i", async (count) => {
         vi.mocked(fetchLeaveExportYears).mockResolvedValue({ years: [2031] });
         vi.mocked(fetchLeaveExportMeta).mockResolvedValue({ year: 2031, scope: "approver-history", employeeCount: count === 0 ? 0 : 2, requestCount: count, maxRows: 3000 });
-        render(<LeaveReportsDashboard />);
+        render(<LeaveReportExportPanel />);
         await waitFor(() => expect(fetchLeaveExportMeta).toHaveBeenCalledWith(2031, "approver-history"));
         expect(screen.getByRole("button", { name: "ดาวน์โหลด Excel" })).toBeDisabled();
         expect(downloadLeaveExportFile).not.toHaveBeenCalled();
@@ -81,7 +81,7 @@ describe("LeaveReportsDashboard", () => {
             maxRows: 3000,
         });
 
-        render(<LeaveReportsDashboard />);
+        render(<LeaveReportExportPanel />);
 
         await waitFor(() => {
             expect(fetchLeaveExportYears).toHaveBeenCalledTimes(1);
