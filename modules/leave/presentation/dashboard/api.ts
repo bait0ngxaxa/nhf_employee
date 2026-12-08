@@ -4,7 +4,7 @@ import { createIdempotencyKey } from "@/lib/client/idempotency-key";
 import { downloadXlsx } from "@/lib/client/xlsx-download";
 import { API_ROUTES } from "@/lib/ssot/routes";
 import type { LeaveCancellationDecisionValues, LeaveRequestValues } from "../../schemas/leave";
-import { DEFAULT_LEAVE_REPORT_SCOPE, type LeaveReportScope } from "../../schemas/report";
+import type { LeaveReportView } from "../../domain/analytics-response";
 import type {
     LeaveCarryCreditGrantInput,
     LeaveCarryCreditPreviewQuery,
@@ -25,16 +25,19 @@ export type {
 } from "../../application/carry-credit/queries";
 export type { LeaveCarryCreditMutationResult } from "../../application/carry-credit/shared";
 
-export interface LeaveExportYearsResponse {
-    years: number[];
-}
-
+/** Mirrors the server's LeaveReportExportMeta for GET /api/leave/reports/export?metaOnly=1. */
 export interface LeaveExportMetaResponse {
+    view: LeaveReportView;
     year: number;
-    scope: LeaveReportScope;
+    fromMonth: number;
+    toMonth: number;
     employeeCount: number;
     requestCount: number;
     maxRows: number;
+    options: {
+        years: number[];
+        departments: { id: number; name: string }[];
+    };
 }
 
 export interface ApproverEmployeeItem {
@@ -88,15 +91,6 @@ const ensureSuccess = <T>(response: ApiResponse<T>): T => {
     return response.data;
 };
 
-export const fetchLeaveExportYears = async (
-    scope: LeaveReportScope = DEFAULT_LEAVE_REPORT_SCOPE,
-): Promise<LeaveExportYearsResponse> => {
-    const response = await apiGet<LeaveExportYearsResponse>(
-        `${API_ROUTES.leave.export}?yearsOnly=1&scope=${scope}`,
-    );
-    return ensureSuccess(response);
-};
-
 export const fetchApproverEmployees = async (): Promise<ApproverEmployeeItem[]> => {
     const response = await apiGet<{ employees: ApproverEmployeeItem[] }>(API_ROUTES.leave.approvers);
     const data = ensureSuccess(response);
@@ -147,21 +141,22 @@ export const updateLeaveCarryCredit = async (
     return ensureSuccess(response).data;
 };
 
+/** `filters` carries the view and report filters only; the server resolves the scope. */
 export const fetchLeaveExportMeta = async (
-    year: number,
-    scope: LeaveReportScope = DEFAULT_LEAVE_REPORT_SCOPE,
+    filters: URLSearchParams,
 ): Promise<LeaveExportMetaResponse> => {
+    const params = new URLSearchParams(filters);
+    params.set("metaOnly", "1");
     const response = await apiGet<LeaveExportMetaResponse>(
-        `${API_ROUTES.leave.export}?year=${year}&metaOnly=1&scope=${scope}`,
+        `${API_ROUTES.leave.reportsExport}?${params.toString()}`,
     );
     return ensureSuccess(response);
 };
 
-export const downloadLeaveExportFile = async (
-    year: number,
-    scope: LeaveReportScope = DEFAULT_LEAVE_REPORT_SCOPE,
-): Promise<void> => {
-    await downloadXlsx(`${API_ROUTES.leave.export}?year=${year}&format=xlsx&scope=${scope}`);
+export const downloadLeaveExportFile = async (filters: URLSearchParams): Promise<void> => {
+    const params = new URLSearchParams(filters);
+    params.set("format", "xlsx");
+    await downloadXlsx(`${API_ROUTES.leave.reportsExport}?${params.toString()}`);
 };
 
 export const saveApproverAssignments = async (

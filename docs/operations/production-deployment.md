@@ -585,6 +585,16 @@ Release นี้เพิ่มตาราง `leave_carry_credits` และ 
 
 Rollback: ตารางและ enum values เป็นการเพิ่มเท่านั้น application รุ่นก่อนไม่อ่านตารางนี้ จึง rollback application ได้โดยไม่ย้อน schema (forward-only ตามหัวข้อนี้) ยอดยกมาที่ถูกบันทึกลง `leave_quotas` แล้วจะคงอยู่จนมีการคำนวณโควต้าครั้งถัดไปด้วยรุ่นก่อน ซึ่งจะคำนวณโดยไม่รวมยอดลาสะสมเดิม ถ้าต้องหยุดใช้ฟีเจอร์โดยไม่ rollback application ให้ถอนสิทธิ์ `leave.carry_credit.manage`; ห้ามลบแถวใน `leave_carry_credits` หรือ `leave_carry_credit_revisions` โดยตรง (FK ของ revision เป็น `RESTRICT`)
 
+### Leave reports — ทำใน release ที่เปลี่ยนรายงานการลาเป็นแดชบอร์ดและ Excel ตามขอบเขตสิทธิ์
+
+Release นี้เพิ่มความสามารถ `leave.report.read` และ `leave.report.export` (ADR 0005) ไม่มี migration, backfill หรือการเปลี่ยน grant อัตโนมัติ route เดิม `GET /api/leave/export` ถูกลบ รายละเอียดอยู่ใน [สเปกรายงานการลา](../features/leave-reports.md)
+
+1. ผู้อนุมัติไม่ต้องตั้งค่าใด ๆ: ได้ขอบเขต `ASSIGNED` บน Dashboard โดยค่าเริ่มต้นของโดเมน (เห็นคำขอที่ยื่นถึงตนและยอดคงเหลือของทีมปัจจุบัน)
+2. หลัง application รุ่นใหม่ผ่าน smoke test แล้ว ผู้ดูแลระบบ (ADMIN) มอบ **ดูรายงานการลา** (`leave.report.read`) และ/หรือ **ส่งออกรายงานการลา** (`leave.report.export`) ขอบเขต `ALL` แก่ผู้บริหารหรือ HR ที่ต้องเห็นทั้งองค์กร ผ่าน Authorization Administration ADMIN ไม่ได้ `ALL` โดยปริยาย
+3. แจ้งผู้ใช้ว่ารายงาน "ทีมปัจจุบัน" และ "ประวัติการอนุมัติ" รวมเป็นมุมมอง **ทีมที่ฉันอนุมัติ** และไฟล์ทั้งองค์กรไม่มีข้อความเหตุผลการลา (แสดงเป็น ใช่/ไม่ใช่)
+
+Rollback: ไม่มีการเปลี่ยน schema จึง rollback application ได้ตรง ๆ grant `leave.report.*` ที่มอบไว้จะไม่ถูกใช้โดยรุ่นก่อน (ถอนได้ภายหลังผ่าน Authorization Administration)
+
 ## 10. Rich Menu rollback
 
 ### 10.1 Evidence ที่ต้อง capture ก่อน launch

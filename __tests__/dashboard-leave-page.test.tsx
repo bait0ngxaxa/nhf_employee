@@ -35,6 +35,8 @@ const noLeaveCapabilities = {
     canConfirmAssignedNotTaken: false,
     canManageApprovers: false,
     canManageCarryCredits: false,
+    canReadLeaveReports: { assigned: false, organization: false },
+    canExportLeaveReports: { assigned: false, organization: false },
     canManageRecovery: false,
 } as const;
 
@@ -175,6 +177,8 @@ describe("Leave Dashboard route access", () => {
             leaveCapabilities: {
                 ...noLeaveCapabilities,
                 canManageCarryCredits: false,
+                canReadLeaveReports: { assigned: false, organization: false },
+                canExportLeaveReports: { assigned: false, organization: false },
                 canManageRecovery: true,
             },
             canApproveLeave: false,

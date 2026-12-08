@@ -83,6 +83,26 @@ const LIMITATIONS: Readonly<
             label: "เพิ่มยอดลาสะสมเดิมได้หนึ่งรายการต่อพนักงานต่อประเภทการลา เฉพาะปีการลาปัจจุบัน และต้องระบุเลขที่อ้างอิงทุกครั้ง",
         }),
     ]),
+    "leave.report.read": Object.freeze([
+        Object.freeze({
+            code: "leave.report.relationship",
+            label: "ASSIGNED เห็นคำขอลาที่ผู้ใช้นี้เป็นผู้อนุมัติตอนยื่น (ไม่รวมผู้อนุมัติแทน) และยอดคงเหลือเฉพาะสมาชิกทีมปัจจุบันที่ยังทำงานอยู่ ส่วน ALL เห็นทั้งองค์กร",
+        }),
+        Object.freeze({
+            code: "leave.report.free_text",
+            label: "แดชบอร์ดไม่แสดงข้อความเหตุผลการลาในทุกขอบเขต",
+        }),
+    ]),
+    "leave.report.export": Object.freeze([
+        Object.freeze({
+            code: "leave.report.relationship",
+            label: "ASSIGNED ส่งออกคำขอลาที่ผู้ใช้นี้เป็นผู้อนุมัติตอนยื่น (ไม่รวมผู้อนุมัติแทน) และยอดคงเหลือเฉพาะสมาชิกทีมปัจจุบันที่ยังทำงานอยู่ ส่วน ALL ส่งออกทั้งองค์กร",
+        }),
+        Object.freeze({
+            code: "leave.report.free_text",
+            label: "ไฟล์ ALL ไม่มีข้อความเหตุผล แสดงเป็นเครื่องหมายมี/ไม่มีเท่านั้น ส่วนไฟล์ ASSIGNED ยังมีข้อความเหตุผลเดิม",
+        }),
+    ]),
     "leave.recovery.manage": Object.freeze([
         Object.freeze({
             code: "leave.recovery.workflow",

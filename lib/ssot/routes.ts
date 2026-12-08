@@ -392,7 +392,8 @@ export const API_ROUTES = {
         carryCredits: "/api/leave/carry-credits",
         carryCreditPreview: "/api/leave/carry-credits/preview",
         decision: "/api/leave/decision",
-        export: "/api/leave/export",
+        reportsAnalytics: "/api/leave/reports/analytics",
+        reportsExport: "/api/leave/reports/export",
         attachmentById: (id: string): string =>
             `/api/leave/attachments/${id}`,
     },

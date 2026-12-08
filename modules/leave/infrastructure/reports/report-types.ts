@@ -1,25 +1,11 @@
 import type { LeavePeriod, LeaveStatus, LeaveType } from "@prisma/client";
 
+import type { LeaveReportView } from "@/modules/leave/domain/analytics-response";
+import type { LeaveBalanceByType } from "@/modules/leave/domain/analytics";
+
 export type LeaveReportQuota = {
     leaveType: LeaveType;
     effectiveTotalDays: number;
-};
-
-export type LeaveReportRequest = {
-    id: string;
-    leaveType: LeaveType;
-    startDate: Date;
-    endDate: Date;
-    period: LeavePeriod;
-    durationDays: number;
-    reason: string;
-    emergencyReason: string | null;
-    specialReason: string | null;
-    overQuotaDays: number;
-    status: LeaveStatus;
-    rejectReason: string | null;
-    notTakenReason: string | null;
-    createdAt: Date;
 };
 
 export type LeaveReportCarryCredit = {
@@ -32,16 +18,64 @@ export type LeaveReportCarryCredit = {
     isSelfGrant: boolean;
 };
 
-export type LeaveReportEmployee = {
+/**
+ * Request columns kept in the export. ASSIGNED keeps the stored free text;
+ * ALL (ADR 0005) never carries text, only presence flags computed on the server.
+ */
+export type LeaveExportRequestContent =
+    | {
+        kind: "text";
+        reason: string;
+        emergencyReason: string | null;
+        specialReason: string | null;
+        rejectReason: string | null;
+        notTakenReason: string | null;
+    }
+    | {
+        kind: "flags";
+        isBackdated: boolean;
+        hasSpecialReason: boolean;
+        hasRejectReason: boolean;
+        hasNotTakenReason: boolean;
+    };
+
+export type LeaveExportRequest = {
+    id: string;
+    employeeId: number;
+    leaveType: LeaveType;
+    status: LeaveStatus;
+    startDate: Date;
+    endDate: Date;
+    period: LeavePeriod;
+    durationHalfDays: number;
+    overQuotaHalfDays: number;
+    createdAt: Date;
+    content: LeaveExportRequestContent;
+};
+
+export type LeaveExportEmployee = {
     id: number;
-    firstName: string;
-    lastName: string;
-    nickname: string | null;
+    name: string;
     position: string;
-    dept: { name: string } | null;
-    leaveQuotas: LeaveReportQuota[];
-    carryCredits: LeaveReportCarryCredit[];
-    leaveRequests: LeaveReportRequest[];
+    departmentName: string;
+};
+
+export type LeaveExportBalanceEmployee = LeaveExportEmployee & {
+    balances: Record<LeaveType, LeaveBalanceByType>;
+    carryCredits: readonly LeaveReportCarryCredit[];
+};
+
+export type LeaveReportWorkbookInput = {
+    view: LeaveReportView;
+    year: number;
+    fromMonth: number;
+    toMonth: number;
+    /** The view's balance population (ASSIGNED: current active team; ALL: active employees). */
+    balancePopulation: readonly LeaveExportBalanceEmployee[];
+    /** The view's request population in the period. */
+    requests: readonly LeaveExportRequest[];
+    /** Identities of every employee referenced by `requests` or the population. */
+    employees: ReadonlyMap<number, LeaveExportEmployee>;
 };
 
 export type LeaveSummaryRow = {
@@ -68,6 +102,15 @@ export type LeaveSummaryRow = {
     latestApprovedDate: Date | null;
 };
 
+export type LeaveMonthlyRow = {
+    employeeName: string;
+    department: string;
+    leaveType: string;
+    /** Used days per month of the selected range, keyed by month number. */
+    months: Record<number, number>;
+    total: number;
+};
+
 export type LeaveDetailRow = {
     employeeName: string;
     department: string;
@@ -80,11 +123,7 @@ export type LeaveDetailRow = {
     requestedDays: number;
     effectiveDays: number;
     overQuotaDays: number;
-    reason: string;
-    emergencyReason: string;
-    specialReason: string;
-    rejectReason: string;
-    notTakenReason: string;
+    content: LeaveExportRequestContent;
     createdAt: Date;
 };
 
@@ -102,6 +141,7 @@ export type LeaveCarryCreditRow = {
 
 export type LeaveReportRows = {
     summaryRows: LeaveSummaryRow[];
+    monthlyRows: LeaveMonthlyRow[];
     detailRows: LeaveDetailRow[];
     carryCreditRows: LeaveCarryCreditRow[];
 };

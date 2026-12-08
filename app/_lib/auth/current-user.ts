@@ -9,7 +9,9 @@ import {
     getEmployeePresentationCapabilities,
 } from "@/modules/employee";
 import {
+    applyLeaveReportRelationship,
     buildLeaveAuthorizationContext,
+    canViewLeaveReports,
     getCurrentEmployeeLeaveProjection,
     getLeavePresentationCapabilities,
 } from "@/modules/leave";
@@ -65,7 +67,7 @@ async function projectCurrentUser(): Promise<CurrentUserProjection | null> {
 
     const [
         leave,
-        leaveCapabilities,
+        authorizedLeaveCapabilities,
         employeeCapabilities,
         routineCapabilities,
         stockCapabilities,
@@ -149,6 +151,11 @@ async function projectCurrentUser(): Promise<CurrentUserProjection | null> {
         ),
     ]);
 
+    const leaveCapabilities = applyLeaveReportRelationship(
+        authorizedLeaveCapabilities,
+        leave.hasAssignedReportRelationship,
+    );
+
     return {
         id: String(account.userId),
         employeeId: employee.id,
@@ -169,7 +176,7 @@ async function projectCurrentUser(): Promise<CurrentUserProjection | null> {
         canApproveLeave:
             leaveCapabilities.canReadAssignedApprovals
             && leave.canApproveLeave,
-        canViewLeaveReports: leave.canViewLeaveReports,
+        canViewLeaveReports: canViewLeaveReports(leaveCapabilities),
         leaveCapabilities,
         routineCapabilities,
         stockCapabilities,

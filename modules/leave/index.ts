@@ -8,7 +8,6 @@ export {
 } from "./schemas/leave";
 export { leaveApproverAssignmentsSchema } from "./schemas/approvers";
 export { LEAVE_APPROVER_ASSIGNMENTS_MAX } from "./domain/constants";
-export { leaveReportScopeSchema } from "./schemas/report";
 export {
     LEAVE_CARRY_CREDIT_LIMITS,
     leaveCarryCreditGrantSchema,
@@ -78,6 +77,10 @@ export {
     resolveLeaveCapabilityInTransaction,
 } from "./application/authorization";
 export { inspectLeaveEffectiveAccess } from "./application/effective-access";
+export {
+    applyLeaveReportRelationship,
+    canViewLeaveReports,
+} from "./application/report-visibility";
 export type {
     LeaveAuthorizationActor,
     LeaveAuthorizationChannel,
@@ -86,7 +89,10 @@ export type {
     LeaveCapability,
 } from "./application/authorization";
 export { LeaveCapabilityDeniedError } from "./application/authorization";
-export type { LeavePresentationCapabilities } from "./application/types";
+export type {
+    LeavePresentationCapabilities,
+    LeaveReportScopeAvailability,
+} from "./application/types";
 
 // HTTP adapters and response serializers used by the existing route families.
 export { getHolidayReferenceResponse } from "./server/holiday-reference-api";
@@ -105,6 +111,11 @@ export {
     handleLeaveCarryCreditUpdate,
 } from "./server/carry-credit-api";
 export {
+    handleLeaveReportAnalytics,
+    handleLeaveReportExport,
+} from "./server/report-api";
+export type { LeaveReportExportAuditEvent } from "./server/report-api";
+export {
     handleLeaveNotTakenConfirmation,
     handleLeaveNotTakenRequest,
 } from "./server/not-taken-api";
@@ -117,11 +128,6 @@ export {
 } from "./server/liff-serialization";
 
 // Report and attachment delivery contracts. Implementations remain private.
-export {
-    createLeaveReportXlsxResponse,
-    getLeaveReportMeta,
-    getLeaveReportYears,
-} from "./infrastructure/reports/report-export";
 export { cleanupOrphanedLeaveAttachments } from "./infrastructure/attachments/cleanup-orphans";
 export { readLeaveAttachment } from "./infrastructure/attachments/storage";
 

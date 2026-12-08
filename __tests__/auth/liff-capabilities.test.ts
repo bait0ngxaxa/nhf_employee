@@ -102,6 +102,8 @@ const LEAVE_CAPABILITIES = {
     canConfirmAssignedNotTaken: true,
     canManageApprovers: false,
     canManageCarryCredits: false,
+    canReadLeaveReports: { assigned: false, organization: false },
+    canExportLeaveReports: { assigned: false, organization: false },
     canManageRecovery: false,
 } as const;
 
@@ -258,6 +260,8 @@ describe("LIFF capability derivation", () => {
             canConfirmAssignedNotTaken: false,
             canManageApprovers: false,
             canManageCarryCredits: false,
+            canReadLeaveReports: { assigned: false, organization: false },
+            canExportLeaveReports: { assigned: false, organization: false },
             canManageRecovery: false,
         });
         expect(leaveRequestFindFirstMock).not.toHaveBeenCalled();

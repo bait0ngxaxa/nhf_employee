@@ -34,7 +34,8 @@ export function getActionableLeaveApprovalWhere(): Prisma.LeaveRequestWhereInput
 }
 
 /**
- * Matches the original approver ownership exposed by the approver-history report.
+ * Matches the original approver ownership (approverId at submission). Used as
+ * the cheap existence check for report-tab visibility (ADR 0005).
  */
 export function getApproverHistoryReportWhere(
     employeeId: number,
@@ -47,7 +48,12 @@ export function getApproverHistoryReportWhere(
 
 export interface CurrentEmployeeLeaveProjection {
     canApproveLeave: boolean;
-    canViewLeaveReports: boolean;
+    /**
+     * At least one request was submitted to this employee as approver, or
+     * the employee currently has a subordinate. Report-tab visibility for
+     * ASSIGNED-only actors also needs this relationship (ADR 0005).
+     */
+    hasAssignedReportRelationship: boolean;
 }
 
 export interface LiffLeaveRelationshipProjection {
@@ -102,7 +108,7 @@ export async function getCurrentEmployeeLeaveProjection(
 
     return {
         canApproveLeave: isManager || hasActionableApproval,
-        canViewLeaveReports: isManager || approvalHistory !== null,
+        hasAssignedReportRelationship: isManager || approvalHistory !== null,
     };
 }
 

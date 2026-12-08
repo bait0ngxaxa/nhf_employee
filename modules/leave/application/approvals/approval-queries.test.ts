@@ -24,7 +24,7 @@ describe("current Employee Leave projection", () => {
 
         await expect(getCurrentEmployeeLeaveProjection(101, false)).resolves.toEqual({
             canApproveLeave: true,
-            canViewLeaveReports: true,
+            hasAssignedReportRelationship: true,
         });
 
         const actionable = getActionableLeaveApprovalWhere();
@@ -51,7 +51,7 @@ describe("current Employee Leave projection", () => {
 
         await expect(getCurrentEmployeeLeaveProjection(101, true)).resolves.toEqual({
             canApproveLeave: true,
-            canViewLeaveReports: true,
+            hasAssignedReportRelationship: true,
         });
     });
 
@@ -60,7 +60,7 @@ describe("current Employee Leave projection", () => {
 
         await expect(getCurrentEmployeeLeaveProjection(101, false)).resolves.toEqual({
             canApproveLeave: false,
-            canViewLeaveReports: false,
+            hasAssignedReportRelationship: false,
         });
     });
 });

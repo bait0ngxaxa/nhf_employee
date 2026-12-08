@@ -248,6 +248,8 @@ const LEAVE_CAPABILITIES: LeavePresentationCapabilities = {
     canConfirmAssignedNotTaken: true,
     canManageApprovers: false,
     canManageCarryCredits: false,
+    canReadLeaveReports: { assigned: false, organization: false },
+    canExportLeaveReports: { assigned: false, organization: false },
     canManageRecovery: false,
 };
 

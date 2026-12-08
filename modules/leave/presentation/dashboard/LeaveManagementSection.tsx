@@ -130,7 +130,7 @@ function getLeaveTabs({
             value: "reports",
             label: "รีพอร์ต",
             group: "tools",
-            content: <LeaveReportsDashboard />,
+            content: <LeaveReportsDashboard capabilities={leaveCapabilities} />,
             visible: tabVisibility.reports,
         },
         {

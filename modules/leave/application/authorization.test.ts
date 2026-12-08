@@ -136,6 +136,8 @@ describe("Leave authorization adapter", () => {
             "leave.request.not_taken",
             "leave.approver.manage",
             "leave.carry_credit.manage",
+            "leave.report.read",
+            "leave.report.export",
             "leave.recovery.manage",
         ]);
         expect(context().authorizationActor).toEqual({
@@ -156,6 +158,8 @@ describe("Leave authorization adapter", () => {
         ["leave.request.not_taken", ["OWN", "ASSIGNED"]],
         ["leave.approver.manage", []],
         ["leave.carry_credit.manage", []],
+        ["leave.report.read", ["ASSIGNED"]],
+        ["leave.report.export", ["ASSIGNED"]],
     ] as const)(
         "applies the same role-neutral default policy for %s",
         async (capability, expectedScopes) => {
@@ -400,6 +404,58 @@ describe("Leave authorization adapter", () => {
             resolveLeaveCapability(context(), "leave.request.read"),
         ).rejects.toBe(configurationError);
     });
+
+    it.each(["leave.report.read", "leave.report.export"] as const)(
+        "gives %s only the ASSIGNED default to an ADMIN without a grant",
+        async (capability) => {
+            mocks.resolve.mockResolvedValue(
+                decision(capability, false, [], "NO_APPLICABLE_GRANT"),
+            );
+
+            const report = await resolveLeaveCapability(context("ADMIN"), capability);
+
+            expect(report.scopes).toEqual(["ASSIGNED"]);
+            expect(report.defaultScopes).toEqual(["ASSIGNED"]);
+            expect(() => assertLeaveCapabilityScope(report, "ALL")).toThrow();
+        },
+    );
+
+    it.each(["leave.report.read", "leave.report.export"] as const)(
+        "composes a central ALL grant for %s with the ASSIGNED default",
+        async (capability) => {
+            mocks.resolve.mockResolvedValue(
+                decision(capability, true, ["ALL"], undefined, [userGrant(capability, "ALL")]),
+            );
+
+            const report = await resolveLeaveCapability(context("USER"), capability);
+
+            // ALL subsumes the ASSIGNED default after scope normalization.
+            expect(report.scopes).toEqual(["ALL"]);
+            expect(report.defaultScopes).toEqual(["ASSIGNED"]);
+            expect(report.actor.systemRole).toBe("USER");
+            expect(assertLeaveCapabilityScope(report, "ALL")).toBe(report);
+        },
+    );
+
+    it.each(["leave.report.read", "leave.report.export"] as const)(
+        "denies %s on LIFF even with a central ALL grant",
+        async (capability) => {
+            expect(defaultLeaveScopes(
+                context("USER", "LIFF_SELF_SERVICE").authorizationActor,
+                capability,
+            )).toEqual([]);
+            mocks.resolve.mockResolvedValue(
+                decision(capability, false, [], "CHANNEL_NOT_SUPPORTED"),
+            );
+
+            await expect(
+                resolveLeaveCapability(context("ADMIN", "LIFF_SELF_SERVICE"), capability),
+            ).rejects.toMatchObject({
+                authorizationReason: "CHANNEL_NOT_SUPPORTED",
+                statusCode: 403,
+            });
+        },
+    );
 
     it("keeps the recovery override Dashboard-only after central authorization", async () => {
         mocks.resolve.mockResolvedValue(
