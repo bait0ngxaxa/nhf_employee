@@ -69,9 +69,10 @@ function getNormalizedQuotaData(
 }
 
 /**
- * Locking read (FOR SHARE) so a concurrent grant and a quota write serialize
- * on the (employeeId, leaveType) index: the final persisted carry always
- * includes every committed credit (ADR 0004).
+ * Explicit locking read (FOR SHARE). Leave mutations run SERIALIZABLE, where
+ * InnoDB already turns plain SELECTs into shared locking reads; the explicit
+ * clause is defense-in-depth should a caller's isolation level change, so the
+ * persisted carry always includes every committed credit (ADR 0004).
  */
 export async function loadLeaveCarryCreditsForShare(
     tx: Prisma.TransactionClient,

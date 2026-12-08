@@ -43,11 +43,11 @@ Branch: `feat/leave-carry-credit` · Draft PR: [#36](https://github.com/bait0ngx
 
 - **ที่เก็บ:** ตารางแยก หนึ่งรายการต่อพนักงานต่อประเภทการลา ผูกปีการลาปัจจุบันที่ server คำนวณ (Asia/Bangkok)
 - **สูตร:** ยอดยกมา(N) = ยอดยกมาจากปีก่อน + ยอดลาสะสมเดิมในช่วง `(ปีแถวก่อนหน้า, N]` ทุกเส้นทางเรียก `resolveOpeningCarryBalanceHalfDays` เดียวกันและโหลดคอลัมน์ `leaveType, year, halfDays` ชุดเดียวกัน รายงานโหลด credit ของพนักงานทั้งหมดในคำค้นเดียวแล้วจัดกลุ่มด้วย `Map`
-- **Concurrency:** `ensureLeaveQuotaForYear` และ `reconcileLeaveQuotaForward` อ่าน credit ด้วย `SELECT year, halfDays FROM leave_carry_credits WHERE employeeId = ? AND leaveType = ? FOR SHARE` (parameterized `$queryRaw`) การเพิ่มยอดที่แข่งกับการอนุมัติหรือการยื่นคำขอจึงเรียงลำดับกันที่ index `(employeeId, leaveType)` ไม่เพิ่มการล็อกแถวพนักงานในเส้นทางอนุมัติ จึงไม่มีลำดับล็อกใหม่กับล็อกผู้อนุมัติ/ผู้กระทำ deadlock ที่ InnoDB ตรวจพบ retry ผ่าน `runSerializableTransaction` เดิม
+- **Concurrency (แก้ไขตาม review ในหัวข้อด้านล่าง):** mutation ของ Leave ทั้งหมดอยู่ใน `runSerializableTransaction` ภายใต้ InnoDB SERIALIZABLE คำสั่ง `SELECT` ธรรมดาในธุรกรรมถูกแปลงเป็น `SELECT ... FOR SHARE` อยู่แล้ว (MySQL Reference Manual, “Transaction Isolation Levels”) จึงไม่มี snapshot race; `FOR SHARE` ที่เขียนชัดเจนใน `loadLeaveCarryCreditsForShare` คงไว้เป็น defense-in-depth ความเสี่ยงจริงคือลำดับการล็อก ซึ่งแก้โดยเขียน credit ก่อนแตะแถวโควต้า deadlock ที่ InnoDB ยังตรวจพบ retry ผ่าน `runSerializableTransaction` เดิม
 - **ลำดับ mutation:** CSRF → pre-auth rate limit → session → authenticated rate limit → bounded body → zod → ตรวจสิทธิ์ `ALL` ภายในธุรกรรม → ล็อกพนักงานเป้าหมาย → business rules → persist + ensure + reconcile + audit ในธุรกรรมเดียว → response
 - **Idempotency:** เพิ่มซ้ำได้ 409 แบบกำหนดได้ (pre-check ใต้ล็อก + map `P2002`); แก้ไขด้วยค่าเดิมเป็น no-op ไม่มี audit
-- **เพิ่มให้ตนเอง:** อนุญาต ใช้ detective controls (`isSelfGrant`, เลขที่อ้างอิงบังคับ, ป้ายในตาราง/รายงาน, คำเตือนใน UI, `isSelfCorrection` ใน audit การแก้ไข)
-- **Audit:** เก็บจำนวนวัน เลขที่อ้างอิง เหตุผล สิทธิรวมก่อน/หลัง และเหตุผลการแก้ไข เพราะการแก้ไขเขียนทับตาราง read projection ใช้ allowlist และ fail closed; ผู้บันทึกเก็บใน `createdById` ด้วยเพราะ audit มี retention 90 วัน
+- **เพิ่มให้ตนเอง:** อนุญาต ใช้ detective controls (`isSelfGrant`, เลขที่อ้างอิงบังคับ, ป้ายในตาราง/รายงาน, คำเตือนใน UI, `isSelfCorrection` ใน audit การแก้ไข) ช่องทางตรวจทานคือแท็บยอดลาสะสมเดิมของผู้มีสิทธิ์ ไม่ใช่รายงาน (รายงานจำกัดตามทีม/ประวัติการอนุมัติของผู้ส่งออก)
+- **Audit (แก้ไขตาม review ในหัวข้อด้านล่าง):** บันทึกการใช้งานเก็บเฉพาะข้อเท็จจริงที่ไม่ใช่ข้อความอิสระ (อายุ 90 วัน) ประวัติถาวรพร้อมเหตุผลอยู่ใน `leave_carry_credit_revisions` ซึ่งเห็นได้เฉพาะผู้มี `leave.carry_credit.manage` read projection ใช้ allowlist และ fail closed; ผู้บันทึกเก็บใน `createdById` ด้วยเพราะ audit มี retention 90 วัน
 - **รายงาน:** เพิ่มชีตเฉพาะเมื่อมีรายการ เพื่อไม่เปลี่ยนโครงสร้าง workbook เดิมของรายงานที่ไม่มีข้อมูลนี้
 
 ## Invariants ที่รักษาไว้
@@ -78,6 +78,50 @@ Branch: `feat/leave-carry-credit` · Draft PR: [#36](https://github.com/bait0ngx
 | [47788313167](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/47788313167) | `5493ee17` (commit 4) | success | success (480 ไฟล์ / 5,707 tests) | success (27 ไฟล์ / 245 tests รวม carry credit 4 tests; disposable cleanup verified) | success |
 
 Commit ที่อัปเดตตารางนี้เป็นเอกสารอย่างเดียว ผล CI ของ commit นั้นตรวจใน PR checks ของ HEAD ล่าสุด
+
+## Review fixes (8 ธันวาคม 2026)
+
+แก้ตาม review ของ PR #36 บน branch เดิม กฎธุรกิจทั้งหมดคงเดิม (หนึ่งรายการต่อพนักงานต่อประเภท, ปีปัจจุบันเท่านั้น, PERSONAL/VACATION, ทีละครึ่งวัน, เลขที่อ้างอิงบังคับ, เพิ่มให้ตนเองได้พร้อม `isSelfGrant`, ไม่มีการลบ, ปีที่ผ่านมาอ่านอย่างเดียว, สูตรและ resolver `resolveOpeningCarryBalanceHalfDays` เดียว)
+
+### Commit R1: `28f1076b`
+
+`fix(leave): minimize carry credit audit details and add revision history`
+
+- `modules/leave/domain/audit.ts`: audit details ของ `LEAVE_CARRY_CREDIT_GRANT`/`UPDATE` ไม่มีข้อความอิสระ (type ห้าม `reason`/`correctionReason`) เพิ่ม `changedFields` และ `hasCorrectionReason: true` สำหรับการแก้ไข
+- `grant.ts`, `update.ts`, `shared.ts` (`appendLeaveCarryCreditRevision`): เขียน revision หนึ่งแถวในธุรกรรมเดียวกันเมื่อเพิ่ม (`correctionReason = null`) และเมื่อแก้ไขจริง; การแก้ไขด้วยค่าเดิมไม่เขียน
+- `modules/audit/application/details-projection.ts`: allowlist ตัด `reason`/`correctionReason` แม้มีในแถวเดิม แปลง `correctionReason` เดิมเป็น `hasCorrectionReason` และ fail closed; `display.ts` แสดงเฉพาะเครื่องหมายช่องที่แก้
+- Prisma model `LeaveCarryCreditRevision` + migration `20261208090000_leave_carry_credit_revisions` (FK `RESTRICT`, index `(carryCreditId, createdAt)`, CHECK `halfDays > 0`); migration เดิม `20261207090000_leave_carry_credit` ไม่ถูกแก้
+- `queries.ts`: overview แนบ revision ต่อรายการ เรียงเก่า→ใหม่ ชื่อผู้บันทึกและผู้แก้ไขมาจาก user query เดียว (ไม่มี N+1); dialog แก้ไขแสดงประวัติแบบอ่านอย่างเดียว
+- Tests: projection ของแถวที่มี `reason`/`correctionReason`, display, revision writes (เพิ่ม/แก้ไข/no-op), รูปแบบ overview, component test ของประวัติ และ MySQL integration (เพิ่ม + แก้ไขสองครั้ง = สาม revision ตามลำดับ แถว credit ตรงกับ revision ล่าสุด audit ไม่มีข้อความเหตุผล)
+
+### Commit R2: `6c336e25`
+
+`fix(leave): order carry credit writes to avoid quota/credit lock cycle`
+
+- การเพิ่ม: ล็อกพนักงาน → insert credit + revision → อ่านแถวโควต้าแบบไม่เขียนเพื่อคำนวณสิทธิรวมก่อน (`projectEffectiveEntitlementDaysInTransaction` ใช้ `projectLeaveQuotas`) → `ensureLeaveQuotaForYear` + `reconcileLeaveQuotaForward`; ค่าหลังบันทึกมาจากแถวที่ ensure แล้ว การอ่านค่าก่อนทำหลัง insert เพราะภายใต้ SERIALIZABLE การอ่านแถวโควต้าก่อน insert ก็ได้ S lock ซึ่งยังเกิด cycle กับการอนุมัติได้ และ insert ไม่เปลี่ยนแถวโควต้า ค่าที่ได้จึงเท่ากัน
+- การแก้ไข: แก้แถว credit + revision ก่อนแตะแถวโควต้า; no-op อ่าน projection อย่างเดียว ไม่ upsert โควต้า ไม่มี revision หรือ audit
+- Tests: ลำดับการเรียก (credit ก่อนโควต้า), no-op ไม่เขียน `leaveQuota`, และ MySQL integration ที่ให้การเพิ่มกับการอนุมัติของพนักงานคนเดียวกันแข่งกัน 5 รอบ ทุกรอบต้องไม่มีความล้มเหลว และยอดยกมาสุดท้ายรวม credit
+
+### Commit R3: commit ที่มีบันทึกส่วนนี้
+
+`docs(leave): correct carry credit concurrency rationale and review surface` — ADR 0004, สเปก, ขั้นตอน release และบันทึกนี้ รวมถึงแก้ comment ของ `loadLeaveCarryCreditsForShare`
+
+### Verification ที่รันจริงในเครื่อง
+
+| คำสั่ง | ผล |
+| --- | --- |
+| `npx prisma validate`, `npx prisma generate` | ผ่าน |
+| `npx prisma migrate diff --from-schema-datamodel <schema ก่อนแก้> --to-schema-datamodel prisma/schema.prisma --script` | ใช้สร้าง SQL ของ migration ใหม่ แล้วเพิ่ม CHECK ด้วยมือ |
+| `npm run typecheck` | ผ่าน |
+| `npm run lint:strict` | ผ่าน |
+| `npm run architecture:check` | ผ่าน (1,540 ไฟล์) |
+| `npm run test -- modules/leave/application/carry-credit modules/leave/server/carry-credit-api.test.ts modules/audit modules/leave/presentation/dashboard modules/leave/infrastructure/reports modules/leave/application/authorization.test.ts modules/authorization modules/leave/domain` (หลัง R1) | 74 ไฟล์ / 721 tests ผ่าน |
+| `npm run test -- modules/leave/application modules/leave/domain modules/leave/server modules/audit` (หลัง R2) | 42 ไฟล์ / 459 tests ผ่าน |
+| `npm run test:integration:mysql` | **ไม่ได้รันในเครื่อง**: ไม่มี Docker; ยืนยันผ่าน CI job Full MySQL Integration |
+
+### CI ของ review fixes
+
+ผล CI ของ HEAD หลัง push บันทึกใน commit ถัดไป (เอกสารอย่างเดียว) และตรวจซ้ำใน PR checks ของ HEAD ล่าสุด
 
 ## ข้อจำกัดและสิ่งที่ไม่ได้ทดสอบ
 

@@ -576,14 +576,14 @@ npm run employee:hire-date:cutover -- --apply --operator="operator@example.org" 
 
 ### Leave legacy carry credit — ทำใน release ที่เพิ่มยอดลาสะสมเดิมครั้งแรก
 
-Release นี้เพิ่มตาราง `leave_carry_credits` และ audit actions `LEAVE_CARRY_CREDIT_GRANT` / `LEAVE_CARRY_CREDIT_UPDATE` ผ่าน migration `20261207090000_leave_carry_credit` ไม่มี backfill และไม่มีงานรันซ้ำทุก deployment กฎธุรกิจอยู่ใน [สเปกยอดลาสะสมเดิม](../features/leave-carry-credit.md)
+Release นี้เพิ่มตาราง `leave_carry_credits` และ audit actions `LEAVE_CARRY_CREDIT_GRANT` / `LEAVE_CARRY_CREDIT_UPDATE` ผ่าน migration `20261207090000_leave_carry_credit` และตารางประวัติแบบเพิ่มต่อท้าย `leave_carry_credit_revisions` ผ่าน migration `20261208090000_leave_carry_credit_revisions` ทั้งสอง migration ต้อง apply พร้อมกันใน release เดียว ไม่มี backfill และไม่มีงานรันซ้ำทุก deployment กฎธุรกิจอยู่ใน [สเปกยอดลาสะสมเดิม](../features/leave-carry-credit.md)
 
-1. Apply migration ในขั้นตอนที่ 7 ของลำดับ deploy ด้านบน (`npx prisma migrate deploy` หลัง backup)
+1. Apply migration ทั้งสอง (`20261207090000_leave_carry_credit` แล้ว `20261208090000_leave_carry_credit_revisions`) ในขั้นตอนที่ 7 ของลำดับ deploy ด้านบน (`npx prisma migrate deploy` หลัง backup) และยืนยันว่า `npx prisma migrate status` ไม่มี migration ค้าง
 2. หลัง application รุ่นใหม่ทำงานและผ่าน smoke test แล้ว ผู้ดูแลระบบ (ADMIN) ให้ความสามารถ **เพิ่มยอดลาสะสมเดิม** (`leave.carry_credit.manage`, ขอบเขต `ALL`) แก่ผู้ใช้ Team หรือ TeamRole ที่รับผิดชอบ ผ่าน Authorization Administration ADMIN ไม่มีสิทธิ์นี้โดยปริยาย
 3. ให้ผู้ได้รับสิทธิ์ยืนยันว่าเห็นแท็บ **NHF Leave › ยอดลาสะสมเดิม** และผู้ไม่มีสิทธิ์ไม่เห็น ก่อนเริ่มบันทึกกรณีของ HR
 4. บันทึกผลใน [production acceptance](./production-acceptance.md)
 
-Rollback: ตารางและ enum values เป็นการเพิ่มเท่านั้น application รุ่นก่อนไม่อ่านตารางนี้ จึง rollback application ได้โดยไม่ย้อน schema (forward-only ตามหัวข้อนี้) ยอดยกมาที่ถูกบันทึกลง `leave_quotas` แล้วจะคงอยู่จนมีการคำนวณโควต้าครั้งถัดไปด้วยรุ่นก่อน ซึ่งจะคำนวณโดยไม่รวมยอดลาสะสมเดิม ถ้าต้องหยุดใช้ฟีเจอร์โดยไม่ rollback application ให้ถอนสิทธิ์ `leave.carry_credit.manage`; ห้ามลบแถวใน `leave_carry_credits` โดยตรง
+Rollback: ตารางและ enum values เป็นการเพิ่มเท่านั้น application รุ่นก่อนไม่อ่านตารางนี้ จึง rollback application ได้โดยไม่ย้อน schema (forward-only ตามหัวข้อนี้) ยอดยกมาที่ถูกบันทึกลง `leave_quotas` แล้วจะคงอยู่จนมีการคำนวณโควต้าครั้งถัดไปด้วยรุ่นก่อน ซึ่งจะคำนวณโดยไม่รวมยอดลาสะสมเดิม ถ้าต้องหยุดใช้ฟีเจอร์โดยไม่ rollback application ให้ถอนสิทธิ์ `leave.carry_credit.manage`; ห้ามลบแถวใน `leave_carry_credits` หรือ `leave_carry_credit_revisions` โดยตรง (FK ของ revision เป็น `RESTRICT`)
 
 ## 10. Rich Menu rollback
 
