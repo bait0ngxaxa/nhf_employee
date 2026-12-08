@@ -38,10 +38,16 @@ export function getDefaultLeaveReportView(availability: LeaveReportScopeAvailabi
 
 function KpiGrid({ data }: { data: LeaveAnalyticsResponse }): ReactElement {
     const { kpis } = data;
-    const items: readonly { label: string; value: string; note: string }[] = [
+    const pastMembers = data.view === "assigned" ? "คนที่ย้ายออกจากทีมแล้ว" : "คนที่พ้นสภาพพนักงานแล้ว";
+    const items: readonly { label: string; formula?: string; value: string; note: string }[] = [
         { label: "วันลาที่ใช้", value: `${formatReportDays(kpis.usedDays)} วัน`, note: "อนุมัติแล้วและรอยืนยันยกเลิก เฉพาะวันที่อยู่ในช่วงเดือนที่เลือก" },
         { label: "พนักงานที่ลา", value: `${kpis.employeesOnLeave.toLocaleString("th-TH")} คน`, note: "มีวันลาที่ใช้มากกว่า 0 ในช่วงที่เลือก" },
-        { label: "เฉลี่ยต่อคน", value: `${formatReportDays(kpis.averageDaysPerEmployee)} วัน`, note: `หารด้วยพนักงานที่ทำงานอยู่ปัจจุบัน ${kpis.headcount.toLocaleString("th-TH")} คน ไม่ใช่จำนวนในอดีต` },
+        {
+            label: "เฉลี่ยต่อคน",
+            formula: "วันลาที่ใช้ ÷ จำนวนพนักงานปัจจุบันในมุมมองนี้",
+            value: `${formatReportDays(kpis.averageDaysPerEmployee)} วัน`,
+            note: `ตัวหารคือพนักงานที่ทำงานอยู่ปัจจุบัน ${kpis.headcount.toLocaleString("th-TH")} คน ส่วนวันลาที่ใช้รวมวันลาของ${pastMembers}ด้วย`,
+        },
         { label: "รออนุมัติ", value: `${kpis.pendingCount.toLocaleString("th-TH")} คำขอ`, note: `${formatReportDays(kpis.pendingDays)} วันในช่วงที่เลือก` },
         { label: "ไม่อนุมัติ / ยกเลิก", value: `${kpis.inactiveCount.toLocaleString("th-TH")} คำขอ`, note: "ไม่อนุมัติ ยกเลิก และยกเลิกหลังอนุมัติ" },
         { label: "ไม่ได้ใช้วันลา", value: `${kpis.notTakenCount.toLocaleString("th-TH")} คำขอ`, note: "ผู้อนุมัติยืนยันแล้วว่าไม่ได้ลาจริง" },
@@ -52,7 +58,10 @@ function KpiGrid({ data }: { data: LeaveAnalyticsResponse }): ReactElement {
         <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {items.map((item) => (
                 <div key={item.label} className="min-w-0 rounded-2xl border border-border-subtle bg-surface-raised p-3 sm:p-4">
-                    <dt className="text-sm font-medium text-content-secondary">{item.label}</dt>
+                    <dt className="text-sm font-medium text-content-secondary">
+                        {item.label}
+                        {item.formula ? <span className="block text-xs font-normal leading-5 text-content-muted">({item.formula})</span> : null}
+                    </dt>
                     <dd className="mt-2 text-xl font-bold tabular-nums text-content-strong sm:text-2xl">{item.value}</dd>
                     <dd className="mt-2 text-xs leading-5 text-content-muted">{item.note}</dd>
                 </div>

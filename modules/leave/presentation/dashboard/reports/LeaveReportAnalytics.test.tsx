@@ -151,7 +151,9 @@ describe("Leave report analytics overview", () => {
         expect(screen.queryByRole("radiogroup", { name: "ขอบเขตรายงาน" })).not.toBeInTheDocument();
         expect(screen.queryByLabelText("แผนก")).not.toBeInTheDocument();
         expect(screen.getByText("3.75 วัน")).toBeInTheDocument();
-        expect(screen.getByText(/พนักงานที่ทำงานอยู่ปัจจุบัน 2 คน/)).toBeInTheDocument();
+        const average = screen.getByText("เฉลี่ยต่อคน").closest("div");
+        expect(average).toHaveTextContent("(วันลาที่ใช้ ÷ จำนวนพนักงานปัจจุบันในมุมมองนี้)");
+        expect(average).toHaveTextContent("ตัวหารคือพนักงานที่ทำงานอยู่ปัจจุบัน 2 คน ส่วนวันลาที่ใช้รวมวันลาของคนที่ย้ายออกจากทีมแล้วด้วย");
     });
 
     it("(e) defaults an ALL holder who is also an approver to the organization view and switches views, dropping the department filter", () => {
@@ -159,6 +161,7 @@ describe("Leave report analytics overview", () => {
         render(<LeaveReportAnalytics availability={{ assigned: true, organization: true }} />);
 
         expect(lastParams().get("view")).toBe("organization");
+        expect(screen.getByText("เฉลี่ยต่อคน").closest("div")).toHaveTextContent("คนที่พ้นสภาพพนักงานแล้ว");
         fireEvent.change(screen.getByLabelText("แผนก"), { target: { value: "3" } });
         fireEvent.submit(screen.getByRole("form", { name: "ตัวกรองรายงานการลา" }));
         expect(lastParams().get("departmentId")).toBe("3");
