@@ -121,7 +121,11 @@ Commit ที่อัปเดตตารางนี้เป็นเอก�
 
 ### CI ของ review fixes
 
-ผล CI ของ HEAD หลัง push บันทึกใน commit ถัดไป (เอกสารอย่างเดียว) และตรวจซ้ำใน PR checks ของ HEAD ล่าสุด
+| Run | SHA | Code Quality | Unit Tests | Full MySQL Integration | Production Build |
+| --- | --- | --- | --- | --- | --- |
+| [47970494449](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/47970494449) | `b8b83db6` (R3 รวม R1–R2) | success | success (481 ไฟล์ / 5,718 tests) | success (27 ไฟล์ / 247 tests รวม `leave-carry-credit.integration.test.ts` 6 tests; disposable cleanup verified) | success |
+
+Commit ที่อัปเดตตารางนี้เป็นเอกสารอย่างเดียว ผล CI ของ commit นั้นตรวจใน PR checks ของ HEAD ล่าสุด
 
 ## ข้อจำกัดและสิ่งที่ไม่ได้ทดสอบ
 
