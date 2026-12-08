@@ -108,6 +108,7 @@ export {
     handleLeaveCarryCreditPreview,
     handleLeaveCarryCreditUpdate,
 } from "./server/carry-credit-api";
+export { handleLeaveReportAnalytics } from "./server/report-api";
 export {
     handleLeaveNotTakenConfirmation,
     handleLeaveNotTakenRequest,

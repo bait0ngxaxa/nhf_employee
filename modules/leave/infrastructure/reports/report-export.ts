@@ -266,7 +266,7 @@ export async function loadApproverHistoryReportEmployees(
     return Array.from(employees.values());
 }
 
-type ReportEmployeeCarryCredits = {
+export type ReportEmployeeCarryCredits = {
     contributions: LeaveCarryCreditContribution[];
     reportCredits: LeaveReportCarryCredit[];
 };
@@ -275,16 +275,17 @@ type ReportEmployeeCarryCredits = {
  * One credit query and one creator query for every reported employee,
  * grouped in memory to avoid N+1.
  */
-async function loadReportCarryCredits(
+export async function loadReportCarryCredits(
     employeeIds: readonly number[],
     year: number,
+    client: Prisma.TransactionClient = prisma,
 ): Promise<Map<number, ReportEmployeeCarryCredits>> {
     const creditsByEmployee = new Map<number, ReportEmployeeCarryCredits>();
     if (employeeIds.length === 0) {
         return creditsByEmployee;
     }
 
-    const credits = await prisma.leaveCarryCredit.findMany({
+    const credits = await client.leaveCarryCredit.findMany({
         where: { employeeId: { in: [...employeeIds] }, year: { lte: year } },
         select: {
             employeeId: true,
@@ -299,7 +300,7 @@ async function loadReportCarryCredits(
     const creatorIds = Array.from(new Set(credits.map(({ createdById }) => createdById)));
     const creators = creatorIds.length === 0
         ? []
-        : await prisma.user.findMany({
+        : await client.user.findMany({
             where: { id: { in: creatorIds } },
             select: { id: true, name: true },
         });
@@ -354,7 +355,7 @@ function createCurrentTeamRequestWhere(
     };
 }
 
-function createEmployeeReportSelect(year: number) {
+export function createEmployeeReportSelect(year: number) {
     return {
         id: true,
         firstName: true,
@@ -375,7 +376,7 @@ function createEmployeeReportSelect(year: number) {
     } as const;
 }
 
-type LeaveReportQuotaSnapshot = Pick<
+export type LeaveReportQuotaSnapshot = Pick<
     LeaveQuota,
     | "leaveType"
     | "year"
@@ -389,6 +390,19 @@ export function toLeaveReportQuotaDays(
     year: number,
     credits: readonly LeaveCarryCreditContribution[],
 ): LeaveReportEmployee["leaveQuotas"] {
+    const halfDays = toLeaveReportQuotaHalfDays(quotas, year, credits);
+    return ALL_LEAVE_TYPES.map((leaveType) => ({
+        leaveType,
+        effectiveTotalDays: signedHalfDaysToDays(halfDays[leaveType]),
+    }));
+}
+
+/** Effective entitlement per leave type in half-days; the single report resolver path. */
+export function toLeaveReportQuotaHalfDays(
+    quotas: readonly LeaveReportQuotaSnapshot[],
+    year: number,
+    credits: readonly LeaveCarryCreditContribution[],
+): Record<LeaveType, number> {
     const latestByType = new Map<LeaveType, LeaveReportQuotaSnapshot>();
     for (const quota of quotas) {
         const currentLatest = latestByType.get(quota.leaveType);
@@ -397,17 +411,16 @@ export function toLeaveReportQuotaDays(
         }
     }
 
-    return ALL_LEAVE_TYPES.map((leaveType) => ({
+    const entries = ALL_LEAVE_TYPES.map((leaveType) => [
         leaveType,
-        effectiveTotalDays: signedHalfDaysToDays(
-            calculateEffectiveEntitlementForYearHalfDays({
-                leaveType,
-                year,
-                latestQuota: latestByType.get(leaveType),
-                credits,
-            }),
-        ),
-    }));
+        calculateEffectiveEntitlementForYearHalfDays({
+            leaveType,
+            year,
+            latestQuota: latestByType.get(leaveType),
+            credits,
+        }),
+    ] as const);
+    return Object.fromEntries(entries) as Record<LeaveType, number>;
 }
 
 function createLeaveRequestReportSelect() {
