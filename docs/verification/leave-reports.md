@@ -12,7 +12,7 @@
 | `cbd282c0` | Phase 2 Domain + query + analytics route |
 | `cc62e6ae` | Fix ค่าเฉลี่ยต่อคนที่เป็นเศษครึ่งวัน (พบจาก MySQL integration CI) |
 | `a480a58c` | Phase 3 Dashboard UI |
-| (phase 4) | Excel ใหม่, `GET /api/leave/reports/export`, ลบ route/scope/loader เดิม, เอกสาร |
+| `f9d0a013` | Phase 4 Excel ใหม่, `GET /api/leave/reports/export`, ลบ route/scope/loader เดิม, เอกสาร |
 
 หมายเหตุประวัติ commit: `cc62e6ae` ติดการย้ายไฟล์ (`git mv`) สองไฟล์ที่ stage ไว้สำหรับ phase 3 โดยไม่ได้ตั้งใจ ทำให้ commit นั้นเดี่ยว ๆ typecheck ไม่ผ่าน (CI run 47982075053 job Code Quality/Production Build) `a480a58c` แก้ import ครบแล้ว ไม่ได้ rewrite history เพราะนโยบายห้าม force-push
 
@@ -43,7 +43,13 @@
 
 ## CI
 
-บันทึกเพิ่มหลัง CI ของ HEAD ล่าสุดเสร็จ
+| Run | SHA | Code Quality | Unit Tests | Full MySQL Integration | Production Build |
+| --- | --- | --- | --- | --- | --- |
+| [47980341313](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/47980341313) (dispatch) | `cbd282c0` | success | success | **failure**: leave-report-analytics, `RangeError` จากค่าเฉลี่ยที่เป็นเศษครึ่งวัน (deterministic application defect) → แก้ใน `cc62e6ae` | success |
+| [47982075053](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/47982075053) (dispatch) | `cc62e6ae` | **failure** (typecheck: rename ที่ติดมาโดยไม่ตั้งใจ) | success | success | **failure** (สาเหตุเดียวกัน) |
+| [47985426823](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/47985426823) (pull_request) | `f9d0a013` | success | success: 485 files / 5,781 tests | success: 28 files / 254 tests, disposable DB identity verified, cleanup verified (รวม cleanup-after-failure probe) | success |
+
+commit นี้เปลี่ยนเฉพาะเอกสาร ต้องตรวจ CI ของ HEAD ใหม่อีกครั้งตาม AGENTS.md
 
 ## ช่องว่างที่ทราบ
 
