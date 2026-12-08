@@ -78,14 +78,18 @@ vi.mock("@/modules/employee", () => ({
     findCurrentEmployeeProjection: employeeProjectionMock,
     getEmployeePresentationCapabilities: employeeCapabilitiesMock,
 }));
-vi.mock("@/modules/leave", async (importOriginal) => ({
-    // The pure report-tab rule runs for real; only persistence-backed
+vi.mock("@/modules/leave", async (importOriginal) => {
+    // The pure report-view rules run for real; only persistence-backed
     // projections are mocked.
-    canViewLeaveReports: (await importOriginal<typeof LeaveModule>()).canViewLeaveReports,
-    buildLeaveAuthorizationContext: leaveAuthorizationContextMock,
-    getCurrentEmployeeLeaveProjection: leaveProjectionMock,
-    getLeavePresentationCapabilities: leaveCapabilitiesMock,
-}));
+    const actual = await importOriginal<typeof LeaveModule>();
+    return {
+        applyLeaveReportRelationship: actual.applyLeaveReportRelationship,
+        canViewLeaveReports: actual.canViewLeaveReports,
+        buildLeaveAuthorizationContext: leaveAuthorizationContextMock,
+        getCurrentEmployeeLeaveProjection: leaveProjectionMock,
+        getLeavePresentationCapabilities: leaveCapabilitiesMock,
+    };
+});
 vi.mock("@/modules/routine", () => ({
     getRoutinePresentationCapabilities: routineProjectionMock,
 }));
@@ -315,7 +319,12 @@ describe("current-user application projection", () => {
             isManager: false,
             canApproveLeave: true,
             canViewLeaveReports: false,
-            leaveCapabilities: LEAVE_CAPABILITIES,
+            // No assigned relationship: the default ASSIGNED report views are not usable.
+            leaveCapabilities: {
+                ...LEAVE_CAPABILITIES,
+                canReadLeaveReports: { assigned: false, organization: false },
+                canExportLeaveReports: { assigned: false, organization: false },
+            },
             routineCapabilities: ROUTINE,
             stockCapabilities: STOCK,
             employeeCapabilities: EMPLOYEE_CAPABILITIES,
@@ -445,34 +454,68 @@ describe("current-user application projection", () => {
         });
     });
 
-    it("hides the report tab when the assigned relationship exists but report capabilities are denied", async () => {
-        leaveProjectionMock.mockResolvedValue({
-            canApproveLeave: true,
-            hasAssignedReportRelationship: true,
-        } satisfies CurrentEmployeeLeaveProjection);
-        leaveCapabilitiesMock.mockResolvedValue({
-            ...LEAVE_CAPABILITIES,
-            canReadLeaveReports: { assigned: false, organization: false },
-            canExportLeaveReports: { assigned: false, organization: false },
+    describe("usable report views", () => {
+        const NONE = { assigned: false, organization: false };
+        const ASSIGNED = { assigned: true, organization: false };
+        const ALL = { assigned: true, organization: true };
+        const project = async (
+            hasAssignedReportRelationship: boolean,
+            read: typeof NONE,
+            exportable: typeof NONE,
+        ) => {
+            leaveProjectionMock.mockResolvedValue({
+                canApproveLeave: hasAssignedReportRelationship,
+                hasAssignedReportRelationship,
+            } satisfies CurrentEmployeeLeaveProjection);
+            leaveCapabilitiesMock.mockResolvedValue({
+                ...LEAVE_CAPABILITIES,
+                canReadLeaveReports: read,
+                canExportLeaveReports: exportable,
+            });
+            const user = await getCurrentUserProjection();
+            return {
+                tab: user?.canViewLeaveReports,
+                read: user?.leaveCapabilities?.canReadLeaveReports,
+                exportable: user?.leaveCapabilities?.canExportLeaveReports,
+            };
+        };
+
+        it("(a) keeps both ASSIGNED views for an approver with a relationship", async () => {
+            await expect(project(true, ASSIGNED, ASSIGNED)).resolves.toEqual({
+                tab: true, read: ASSIGNED, exportable: ASSIGNED,
+            });
         });
 
-        await expect(getCurrentUserProjection()).resolves.toMatchObject({
-            canViewLeaveReports: false,
-        });
-    });
-
-    it("shows the report tab to an organization grant holder without any assigned relationship", async () => {
-        leaveProjectionMock.mockResolvedValue({
-            canApproveLeave: false,
-            hasAssignedReportRelationship: false,
-        } satisfies CurrentEmployeeLeaveProjection);
-        leaveCapabilitiesMock.mockResolvedValue({
-            ...LEAVE_CAPABILITIES,
-            canReadLeaveReports: { assigned: true, organization: true },
+        it("(b) hides the tab and both views from an employee without a relationship", async () => {
+            await expect(project(false, ASSIGNED, ASSIGNED)).resolves.toEqual({
+                tab: false, read: NONE, exportable: NONE,
+            });
         });
 
-        await expect(getCurrentUserProjection()).resolves.toMatchObject({
-            canViewLeaveReports: true,
+        it("(c) leaves HR with only ALL read and no relationship the organization overview only", async () => {
+            await expect(project(false, ALL, ASSIGNED)).resolves.toEqual({
+                tab: true, read: { assigned: false, organization: true }, exportable: NONE,
+            });
+        });
+
+        it("(d) gives HR with ALL read and export but no relationship both tabs, organization only", async () => {
+            await expect(project(false, ALL, ALL)).resolves.toEqual({
+                tab: true,
+                read: { assigned: false, organization: true },
+                exportable: { assigned: false, organization: true },
+            });
+        });
+
+        it("(e) keeps both views for an ALL holder who is also an approver", async () => {
+            await expect(project(true, ALL, ALL)).resolves.toEqual({
+                tab: true, read: ALL, exportable: ALL,
+            });
+        });
+
+        it("hides the tab when the relationship exists but report capabilities are denied", async () => {
+            await expect(project(true, NONE, NONE)).resolves.toEqual({
+                tab: false, read: NONE, exportable: NONE,
+            });
         });
     });
 

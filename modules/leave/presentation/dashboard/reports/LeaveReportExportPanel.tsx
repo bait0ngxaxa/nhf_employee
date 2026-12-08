@@ -44,7 +44,8 @@ function exportState(meta: LeaveExportMetaResponse | null, isLoading: boolean, i
 }
 
 export function LeaveReportExportPanel({ availability }: { availability: LeaveReportScopeAvailability }): ReactElement {
-    const canSwitchView = availability.organization;
+    // Both views must be usable; an organization-only reader never sees an empty team view.
+    const canSwitchView = availability.organization && availability.assigned;
     const [view, setView] = useState<LeaveReportView>(availability.organization ? "organization" : "assigned");
     const [filters, setFilters] = useState(initialLeaveReportFilters);
     const [formVersion, setFormVersion] = useState(0);

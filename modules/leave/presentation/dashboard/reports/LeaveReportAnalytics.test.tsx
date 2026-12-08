@@ -109,6 +109,28 @@ describe("Leave report capability visibility", () => {
         expect(screen.queryByText("แผงส่งออก Excel")).not.toBeInTheDocument();
     });
 
+    it("(c) shows only the organization overview, without a view switch, to an ALL reader without a relationship", () => {
+        mocks.query.mockReturnValue({ data: response({ view: "organization", departments: [] }), isLoading: false, isValidating: false, mutate: mocks.mutate });
+        const organizationOnly = { assigned: false, organization: true };
+        render(<LeaveReportsDashboard capabilities={{ canReadLeaveReports: organizationOnly, canExportLeaveReports: none }} />);
+
+        expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+        expect(screen.queryByText("แผงส่งออก Excel")).not.toBeInTheDocument();
+        expect(screen.queryByRole("radiogroup", { name: "ขอบเขตรายงาน" })).not.toBeInTheDocument();
+        expect(lastParams().get("view")).toBe("organization");
+    });
+
+    it("(d) offers both tabs, organization only, to an ALL reader and exporter without a relationship", () => {
+        mocks.query.mockReturnValue({ data: response({ view: "organization", departments: [] }), isLoading: false, isValidating: false, mutate: mocks.mutate });
+        const organizationOnly = { assigned: false, organization: true };
+        render(<LeaveReportsDashboard capabilities={{ canReadLeaveReports: organizationOnly, canExportLeaveReports: organizationOnly }} />);
+
+        expect(screen.getByRole("tab", { name: "ภาพรวม" })).toBeInTheDocument();
+        expect(screen.getByRole("tab", { name: "รายงาน Excel" })).toBeInTheDocument();
+        expect(screen.queryByRole("radiogroup", { name: "ขอบเขตรายงาน" })).not.toBeInTheDocument();
+        expect(lastParams().get("view")).toBe("organization");
+    });
+
     it("offers both views as tabs to an actor with both capabilities", () => {
         render(<LeaveReportsDashboard capabilities={{ canReadLeaveReports: assigned, canExportLeaveReports: assigned }} />);
         expect(screen.getByRole("tab", { name: "ภาพรวม" })).toBeInTheDocument();
@@ -132,7 +154,7 @@ describe("Leave report analytics overview", () => {
         expect(screen.getByText(/พนักงานที่ทำงานอยู่ปัจจุบัน 2 คน/)).toBeInTheDocument();
     });
 
-    it("defaults ALL holders to the organization view and switches views, dropping the department filter", () => {
+    it("(e) defaults an ALL holder who is also an approver to the organization view and switches views, dropping the department filter", () => {
         mocks.query.mockReturnValue({ data: response({ view: "organization", departments: [] }), isLoading: false, isValidating: false, mutate: mocks.mutate });
         render(<LeaveReportAnalytics availability={{ assigned: true, organization: true }} />);
 

@@ -83,7 +83,8 @@ function AnalyticsSkeleton(): ReactElement {
 }
 
 export function LeaveReportAnalytics({ availability }: { availability: LeaveReportScopeAvailability }): ReactElement {
-    const canSwitchView = availability.organization;
+    // Both views must be usable; an organization-only reader never sees an empty team view.
+    const canSwitchView = availability.organization && availability.assigned;
     const [view, setView] = useState<LeaveReportView>(() => getDefaultLeaveReportView(availability));
     const [filters, setFilters] = useState(initialLeaveReportFilters);
     const [formVersion, setFormVersion] = useState(0);

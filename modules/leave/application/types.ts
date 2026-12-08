@@ -1,6 +1,9 @@
 /**
- * Report views the actor may open. `assigned` is the approver's own team
- * (ASSIGNED, or implied by ALL); `organization` requires a central ALL grant.
+ * Report views. From getLeavePresentationCapabilities: authorized scopes
+ * (`assigned` = ASSIGNED, or implied by ALL; `organization` = ALL). The
+ * Dashboard user projection narrows `assigned` to "usable" with the assigned
+ * relationship (applyLeaveReportRelationship), so the UI never offers an
+ * empty "ทีมที่ฉันอนุมัติ".
  */
 export interface LeaveReportScopeAvailability {
     readonly assigned: boolean;

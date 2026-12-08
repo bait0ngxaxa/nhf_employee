@@ -101,7 +101,14 @@ describe("LeaveReportExportPanel", () => {
         });
     });
 
-    it("defaults ALL holders to the organization view with a department filter and lets them switch", async () => {
+    it("exports only the organization view, without a switch, when the assigned view is not usable", async () => {
+        render(<LeaveReportExportPanel availability={{ assigned: false, organization: true }} />);
+        await waitFor(() => expect(lastFilters(fetchLeaveExportMeta).view).toBe("organization"));
+        expect(screen.queryByRole("radiogroup", { name: "ขอบเขตรายงาน" })).not.toBeInTheDocument();
+        await waitFor(() => expect(screen.getByLabelText("แผนก")).toHaveTextContent("การเงิน"));
+    });
+
+    it("defaults ALL holders who are also approvers to the organization view with a department filter and lets them switch", async () => {
         render(<LeaveReportExportPanel availability={{ assigned: true, organization: true }} />);
         await waitFor(() => expect(lastFilters(fetchLeaveExportMeta).view).toBe("organization"));
         await waitFor(() => expect(screen.getByLabelText("แผนก")).toHaveTextContent("การเงิน"));

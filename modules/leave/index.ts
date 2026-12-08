@@ -77,7 +77,10 @@ export {
     resolveLeaveCapabilityInTransaction,
 } from "./application/authorization";
 export { inspectLeaveEffectiveAccess } from "./application/effective-access";
-export { canViewLeaveReports } from "./application/report-visibility";
+export {
+    applyLeaveReportRelationship,
+    canViewLeaveReports,
+} from "./application/report-visibility";
 export type {
     LeaveAuthorizationActor,
     LeaveAuthorizationChannel,
