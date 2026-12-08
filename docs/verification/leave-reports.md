@@ -57,3 +57,15 @@ commit นี้เปลี่ยนเฉพาะเอกสาร ต้อ
 - ไม่ได้ทดสอบ end-to-end กับ production build + login จริง และไม่ได้วัด query plan กับข้อมูลขนาด production (overlap filter ไม่มี index เฉพาะ; ใช้ `approverId` index ใน ASSIGNED และ row cap 3,000)
 - เอกสารสถาปัตยกรรมเชิงประวัติใน `docs/architecture/` ยังกล่าวถึง `GET /api/leave/export` ตามเวลาที่เขียน ไม่ได้แก้ย้อนหลัง
 - UAT และการมอบ grant `ALL` ใน production เป็นงานของเจ้าของระบบ
+
+## Review fixes ของ PR #37
+
+| Commit | ขอบเขต |
+| --- | --- |
+| `bc5da00a` | Fix 1: `applyLeaveReportRelationship` ใน projection ของผู้ใช้ Dashboard ทำให้ `assigned` = ASSIGNED และมีความสัมพันธ์ผู้อนุมัติ, `organization` = ALL; ตัวสลับมุมมองแสดงเมื่อใช้งานได้ทั้งสองแบบ; การตรวจสิทธิ์ฝั่ง server ไม่เปลี่ยน |
+| (Fix 2) | ป้ายและหมายเหตุของค่าเฉลี่ยต่อคน (สูตรเดิม) ในหน้าจอ สเปก และ ADR 0005 |
+
+- Fix 3 (ไม่อ่านข้อความอิสระสำหรับ Excel ทั้งองค์กร): **ข้าม** ในรอบนี้ เพราะต้องเขียนเงื่อนไข `where` ของ Prisma (มุมมอง แผนกผ่าน relation ประเภท สถานะ และช่วงทับซ้อน) ซ้ำเป็น SQL ดิบเพื่อคำนวณเครื่องหมาย ซึ่งเสี่ยงให้กลุ่มคำขอไม่ตรงกับแดชบอร์ด ข้อความยังไม่ออกจาก `toLeaveExportRequest` และไม่อยู่ในไฟล์ (มี unit test และ MySQL integration ยืนยัน)
+- คำสั่งที่รัน: `npx vitest run modules/leave/presentation/dashboard modules/leave/application __tests__/auth __tests__/constants __tests__/context __tests__/dashboard-leave-page.test.tsx` (57 ไฟล์ / 571 tests ผ่าน หลัง Fix 1), `npx vitest run modules/leave/presentation/dashboard/reports` (21 tests ผ่าน หลัง Fix 2), `npm run lint:strict`, `npm run architecture:check`, `tsc --noEmit` ผ่าน; ตรวจภาพการ์ด KPI ที่ 320px และ desktop โหมดมืดไม่มี overflow
+- `npm run test:integration:mysql` ไม่ได้รัน (ไม่มี Docker)
+- CI ของ HEAD ใหม่: ยังไม่ได้ตรวจ ต้องยืนยันทั้งสี่ job ก่อนถือว่า READY FOR REVIEW
