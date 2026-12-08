@@ -33,6 +33,7 @@ import {
     type LeaveCarryCreditPreviewState,
 } from "../hooks/useLeaveCarryCreditFormModel";
 import type { LeaveCarryCreditDialogTarget } from "../hooks/useLeaveCarryCreditModel";
+import type { LeaveCarryCreditRevisionItem } from "../api";
 import { LEAVE_THEME_BUTTON_CLASS } from "../leaveTheme";
 
 export const CARRY_CREDIT_LEAVE_TYPE_LABELS: Readonly<Record<CarryCreditLeaveType, string>> = {
@@ -167,6 +168,8 @@ export function LeaveCarryCreditDialog({
 
                     <PreviewPanel preview={form.preview} />
 
+                    {target.mode === "edit" ? <RevisionHistory revisions={target.credit.revisions} /> : null}
+
                     {form.hasExistingCredit ? (
                         <Notice tone="info" icon={<Info className="h-4 w-4" aria-hidden="true" />}>
                             พนักงานคนนี้มียอดลาสะสมเดิมประเภทนี้แล้ว เพิ่มได้หนึ่งรายการต่อประเภทการลา
@@ -298,6 +301,56 @@ function PreviewPanel({ preview }: { preview: LeaveCarryCreditPreviewState }): R
                     </p>
                 </div>
             ) : null}
+        </section>
+    );
+}
+
+const REVISION_DATE_FORMAT = new Intl.DateTimeFormat("th-TH", {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: "Asia/Bangkok",
+});
+
+/** Read-only, oldest first: the last entry matches the values currently saved. */
+function RevisionHistory({
+    revisions,
+}: {
+    revisions: readonly LeaveCarryCreditRevisionItem[];
+}): ReactElement | null {
+    if (revisions.length === 0) return null;
+    return (
+        <section aria-labelledby="carry-credit-history-heading" className="space-y-2">
+            <h3 id="carry-credit-history-heading" className="text-sm font-semibold text-content-heading">
+                ประวัติการบันทึกและแก้ไข
+            </h3>
+            <ol className="divide-y divide-border-subtle rounded-lg border border-border-subtle">
+                {revisions.map((revision, index) => (
+                    <li key={revision.id} className="space-y-1 px-3 py-2.5 text-sm/6">
+                        <p className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs/5 text-content-muted">
+                            <span className="font-semibold text-content-secondary">
+                                {revision.correctionReason === null ? "บันทึกครั้งแรก" : `แก้ไขครั้งที่ ${index}`}
+                            </span>
+                            <time dateTime={revision.createdAt}>
+                                {REVISION_DATE_FORMAT.format(new Date(revision.createdAt))}
+                                {revision.changedByName ? ` · ${revision.changedByName}` : null}
+                            </time>
+                        </p>
+                        <p className="tabular-nums text-content-heading">
+                            {formatCarryCreditDays(revision.days)} วัน · อ้างอิง {revision.referenceNo}
+                        </p>
+                        <p className="break-words text-content-secondary">
+                            <span className="text-content-muted">เหตุผลและหลักฐาน: </span>
+                            {revision.reason}
+                        </p>
+                        {revision.correctionReason !== null ? (
+                            <p className="break-words text-content-secondary">
+                                <span className="text-content-muted">เหตุผลการแก้ไข: </span>
+                                {revision.correctionReason}
+                            </p>
+                        ) : null}
+                    </li>
+                ))}
+            </ol>
         </section>
     );
 }

@@ -147,7 +147,6 @@ describe("leave carry credit audit projection", () => {
             effectiveEntitlementDays: 11,
             creditDays: 5,
             referenceNo: "HR-2027-001",
-            reason: "ยืนยันจากสมุดลาเดิม",
         },
         metadata: {
             carryCreditId: "cm0credit0001",
@@ -161,7 +160,7 @@ describe("leave carry credit audit projection", () => {
         unexpected: { secret: "must-not-leak" },
     };
 
-    it("keeps the allowlisted HR trail and drops unexpected fields", () => {
+    it("keeps the allowlisted non-text facts and drops unexpected fields", () => {
         const projected = projectAuditDetails("LEAVE_CARRY_CREDIT_GRANT", grantDetails);
 
         expect(JSON.stringify(projected)).not.toContain("must-not-leak");
@@ -179,13 +178,24 @@ describe("leave carry credit audit projection", () => {
         });
     });
 
-    it("keeps old and new values plus the correction reason for updates", () => {
+    it("drops a stored grant reason written before data minimization", () => {
+        const projected = projectAuditDetails("LEAVE_CARRY_CREDIT_GRANT", {
+            ...grantDetails,
+            after: { ...grantDetails.after, reason: "ยืนยันจากสมุดลาเดิม เรื่องส่วนตัว" },
+        });
+
+        expect(projected?.after).toEqual(grantDetails.after);
+        expect(JSON.stringify(projected)).not.toContain("ยืนยันจากสมุดลาเดิม");
+    });
+
+    it("keeps old and new values and change markers for updates", () => {
         const projected = projectAuditDetails("LEAVE_CARRY_CREDIT_UPDATE", {
             before: { ...grantDetails.after },
             after: { ...grantDetails.after, creditDays: 4, effectiveEntitlementDays: 10 },
             metadata: {
                 ...grantDetails.metadata,
-                correctionReason: "บันทึกจำนวนวันผิด",
+                changedFields: ["days", "unknown", "days"],
+                hasCorrectionReason: true,
                 isSelfCorrection: false,
                 leaveType: "SICK",
             },
@@ -194,8 +204,41 @@ describe("leave carry credit audit projection", () => {
         expect(projected).toMatchObject({
             before: { creditDays: 5, effectiveEntitlementDays: 11 },
             after: { creditDays: 4, effectiveEntitlementDays: 10 },
-            metadata: { correctionReason: "บันทึกจำนวนวันผิด", isSelfCorrection: false },
+            metadata: { changedFields: ["days"], hasCorrectionReason: true, isSelfCorrection: false },
         });
         expect(projected?.metadata).not.toHaveProperty("leaveType");
+    });
+
+    it("projects a stored update without reason or correctionReason text", () => {
+        const stored = {
+            before: { ...grantDetails.after, reason: "เหตุผลเดิมที่เป็นข้อความอิสระ" },
+            after: {
+                ...grantDetails.after,
+                creditDays: 4,
+                effectiveEntitlementDays: 10,
+                reason: "เหตุผลใหม่ที่เป็นข้อความอิสระ",
+            },
+            metadata: {
+                ...grantDetails.metadata,
+                correctionReason: "บันทึกจำนวนวันผิด ข้อความอิสระ",
+                isSelfCorrection: true,
+            },
+        };
+
+        const projected = projectAuditDetails("LEAVE_CARRY_CREDIT_UPDATE", stored);
+        const serialized = projectSerializedAuditDetails("LEAVE_CARRY_CREDIT_UPDATE", JSON.stringify(stored));
+
+        expect(projected?.before).not.toHaveProperty("reason");
+        expect(projected?.after).not.toHaveProperty("reason");
+        expect(projected?.metadata).not.toHaveProperty("correctionReason");
+        expect(projected?.metadata).toMatchObject({ hasCorrectionReason: true, isSelfCorrection: true });
+        expect(JSON.stringify(projected)).not.toContain("ข้อความอิสระ");
+        expect(serialized).not.toContain("ข้อความอิสระ");
+        expect(serialized === null ? null : JSON.parse(serialized)).toEqual(projected);
+    });
+
+    it("fails closed for a non-object stored record", () => {
+        expect(projectSerializedAuditDetails("LEAVE_CARRY_CREDIT_UPDATE", "[\"reason\"]")).toBeNull();
+        expect(projectSerializedAuditDetails("LEAVE_CARRY_CREDIT_GRANT", "not-json")).toBeNull();
     });
 });

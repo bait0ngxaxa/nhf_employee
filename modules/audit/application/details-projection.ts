@@ -92,7 +92,7 @@ function projectLeaveSpecialReasonUpdate(details: AuditDetailsRecord): AuditDeta
 }
 
 const CARRY_CREDIT_LEAVE_TYPES = new Set(["PERSONAL", "VACATION"]);
-const MAX_CARRY_CREDIT_TEXT_LENGTH = 1000;
+const CARRY_CREDIT_CHANGED_FIELDS = new Set(["days", "referenceNo", "reason"]);
 const MAX_REFERENCE_NO_LENGTH = 100;
 
 function boundedLongText(value: unknown, maxLength: number): string | undefined {
@@ -103,12 +103,24 @@ function booleanValue(value: unknown): boolean | undefined {
     return typeof value === "boolean" ? value : undefined;
 }
 
+function changedFieldList(value: unknown): string[] | undefined {
+    if (!Array.isArray(value)) return undefined;
+    const fields = value.filter(
+        (field): field is string => typeof field === "string" && CARRY_CREDIT_CHANGED_FIELDS.has(field),
+    );
+    return Array.from(new Set(fields));
+}
+
+/**
+ * Carry credit values without free text. `reason` is never projected, even
+ * from rows written before the producer was data-minimized (ADR 0004); the
+ * durable reason history lives in leave_carry_credit_revisions.
+ */
 function projectCarryCreditValues(section: AuditDetailsRecord): AuditDetailsRecord {
     return withoutUndefined({
         effectiveEntitlementDays: finiteNumber(section.effectiveEntitlementDays),
         creditDays: finiteNumber(section.creditDays),
         referenceNo: boundedLongText(section.referenceNo, MAX_REFERENCE_NO_LENGTH),
-        reason: boundedLongText(section.reason, MAX_CARRY_CREDIT_TEXT_LENGTH),
     });
 }
 
@@ -132,6 +144,15 @@ function projectLeaveCarryCreditGrant(details: AuditDetailsRecord): AuditDetails
     };
 }
 
+/** Legacy rows stored the correction text; reduce it to presence only. */
+function hasCorrectionReason(metadata: AuditDetailsRecord): true | undefined {
+    if (metadata.hasCorrectionReason === true) return true;
+    return typeof metadata.correctionReason === "string"
+        && metadata.correctionReason.trim().length > 0
+        ? true
+        : undefined;
+}
+
 function projectLeaveCarryCreditUpdate(details: AuditDetailsRecord): AuditDetailsRecord {
     const metadata = getSection(details, "metadata");
     return {
@@ -139,10 +160,8 @@ function projectLeaveCarryCreditUpdate(details: AuditDetailsRecord): AuditDetail
         after: projectCarryCreditValues(getSection(details, "after")),
         metadata: withoutUndefined({
             ...projectCarryCreditContext(metadata),
-            correctionReason: boundedLongText(
-                metadata.correctionReason,
-                MAX_CARRY_CREDIT_TEXT_LENGTH,
-            ),
+            changedFields: changedFieldList(metadata.changedFields),
+            hasCorrectionReason: hasCorrectionReason(metadata),
             isSelfCorrection: booleanValue(metadata.isSelfCorrection),
         }),
     };

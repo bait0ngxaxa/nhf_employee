@@ -21,6 +21,7 @@ export type {
     LeaveCarryCreditListItem,
     LeaveCarryCreditOverview,
     LeaveCarryCreditPreview,
+    LeaveCarryCreditRevisionItem,
 } from "../../application/carry-credit/queries";
 export type { LeaveCarryCreditMutationResult } from "../../application/carry-credit/shared";
 

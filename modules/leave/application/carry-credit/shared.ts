@@ -87,6 +87,24 @@ export function toLeaveCarryCreditView(credit: LeaveCarryCredit): LeaveCarryCred
     };
 }
 
+/**
+ * Append one immutable revision row. Revisions are never updated or deleted;
+ * they are the durable history behind the overwritten credit row (ADR 0004).
+ */
+export async function appendLeaveCarryCreditRevision(
+    tx: Prisma.TransactionClient,
+    revision: {
+        carryCreditId: string;
+        halfDays: number;
+        referenceNo: string;
+        reason: string;
+        correctionReason: string | null;
+        changedById: number;
+    },
+): Promise<void> {
+    await tx.leaveCarryCreditRevision.create({ data: revision });
+}
+
 export function toEffectiveEntitlementDays(
     quota: Pick<LeaveQuota, "totalHalfDays" | "carryBalanceHalfDays">,
 ): number {

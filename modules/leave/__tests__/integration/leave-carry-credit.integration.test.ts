@@ -110,6 +110,10 @@ async function cleanFixture(): Promise<void> {
             await prisma.auditLog.deleteMany({
                 where: { OR: credits.map(({ id }) => ({ details: { contains: id } })) },
             });
+            // Test-only teardown: application code never deletes revisions.
+            await prisma.leaveCarryCreditRevision.deleteMany({
+                where: { carryCreditId: { in: credits.map(({ id }) => id) } },
+            });
             await prisma.leaveCarryCredit.deleteMany({ where: { employeeId: { in: employeeIds } } });
         }
         await prisma.leaveQuota.deleteMany({ where: { employeeId: { in: employeeIds } } });
@@ -344,6 +348,65 @@ describe.sequential("legacy carry credit with real MySQL", () => {
         expect(await prisma.auditLog.count({
             where: { action: "LEAVE_CARRY_CREDIT_UPDATE", details: { contains: result.credit.id } },
         })).toBe(1);
+    });
+
+    it("keeps an append-only revision per grant and correction without free text in audit", async () => {
+        const granted = await grantLeaveCarryCredit(hrActor(), grantInput(), GRANT_NOW);
+        const finalCorrection = {
+            days: 4.5,
+            referenceNo: "HR-2031-003",
+            reason: "ตรวจสอบจากทะเบียนประวัติฉบับจริง",
+            correctionReason: "พบเอกสารฉบับแก้ไข",
+        };
+        const corrections = [
+            { days: 4, referenceNo: "HR-2031-002", reason: "ตรวจสอบจากสมุดลาเดิมแล้ว", correctionReason: "บันทึกจำนวนวันผิด" },
+            finalCorrection,
+        ];
+        for (const correction of corrections) {
+            const result = await updateLeaveCarryCredit(hrActor(), {
+                carryCreditId: granted.credit.id,
+                ...correction,
+            }, GRANT_NOW);
+            expect(result.changed).toBe(true);
+        }
+        const retry = await updateLeaveCarryCredit(hrActor(), {
+            carryCreditId: granted.credit.id,
+            ...finalCorrection,
+        }, GRANT_NOW);
+        expect(retry.changed).toBe(false);
+
+        const revisions = await prisma.leaveCarryCreditRevision.findMany({
+            where: { carryCreditId: granted.credit.id },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        });
+        expect(revisions.map(({ halfDays, referenceNo, reason, correctionReason, changedById }) => ({
+            halfDays, referenceNo, reason, correctionReason, changedById,
+        }))).toEqual([
+            { halfDays: 10, referenceNo: "HR-2031-001", reason: "ตรวจสอบจากสมุดลาเดิมแล้ว", correctionReason: null, changedById: fixture.hrUserId },
+            { halfDays: 8, referenceNo: "HR-2031-002", reason: "ตรวจสอบจากสมุดลาเดิมแล้ว", correctionReason: "บันทึกจำนวนวันผิด", changedById: fixture.hrUserId },
+            { halfDays: 9, referenceNo: "HR-2031-003", reason: "ตรวจสอบจากทะเบียนประวัติฉบับจริง", correctionReason: "พบเอกสารฉบับแก้ไข", changedById: fixture.hrUserId },
+        ]);
+        const credit = await prisma.leaveCarryCredit.findUniqueOrThrow({ where: { id: granted.credit.id } });
+        const last = revisions.at(-1);
+        expect({ halfDays: credit.halfDays, referenceNo: credit.referenceNo, reason: credit.reason }).toEqual({
+            halfDays: last?.halfDays, referenceNo: last?.referenceNo, reason: last?.reason,
+        });
+        expect((await vacationQuota()).carryBalanceHalfDays).toBe(9);
+
+        const audits = await prisma.auditLog.findMany({
+            where: { details: { contains: granted.credit.id } },
+            select: { action: true, details: true },
+        });
+        expect(audits.map(({ action }) => action).sort()).toEqual([
+            "LEAVE_CARRY_CREDIT_GRANT",
+            "LEAVE_CARRY_CREDIT_UPDATE",
+            "LEAVE_CARRY_CREDIT_UPDATE",
+        ]);
+        for (const { details } of audits) {
+            expect(details).not.toContain("ตรวจสอบจาก");
+            expect(details).not.toContain("บันทึกจำนวนวันผิด");
+            expect(details).not.toContain("พบเอกสารฉบับแก้ไข");
+        }
     });
 
     it("turns a retried grant into a deterministic 409 with one credit", async () => {

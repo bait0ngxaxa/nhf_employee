@@ -3,7 +3,7 @@ import { EmployeeStatus } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { getEmployeeDisplayName } from "@/modules/employee";
 import { getCurrentLeaveYear } from "@/modules/leave/domain/quota-year";
-import { daysToHalfDays } from "@/modules/leave/domain/half-days";
+import { daysToHalfDays, halfDaysToDays } from "@/modules/leave/domain/half-days";
 import type { CarryCreditLeaveType } from "@/modules/leave/domain/carry-credit";
 import {
     loadEmployeeQuotaProjectionInputs,
@@ -25,10 +25,28 @@ export type LeaveCarryCreditEmployeeOption = {
     position: string;
 };
 
+/**
+ * One immutable grant/correction entry (ADR 0004). Visible only to
+ * `leave.carry_credit.manage` holders through this overview; never part of
+ * audit details or reports.
+ */
+export type LeaveCarryCreditRevisionItem = {
+    id: string;
+    days: number;
+    referenceNo: string;
+    reason: string;
+    /** null for the initial grant. */
+    correctionReason: string | null;
+    changedByName: string | null;
+    createdAt: string;
+};
+
 export type LeaveCarryCreditListItem = LeaveCarryCreditView & {
     employeeName: string;
     createdByName: string | null;
     isEditable: boolean;
+    /** Oldest first; the last entry matches the current credit values. */
+    revisions: LeaveCarryCreditRevisionItem[];
 };
 
 export type LeaveCarryCreditOverview = {
@@ -50,7 +68,11 @@ export type LeaveCarryCreditPreview = {
     effectiveEntitlementAfterDays: number;
 };
 
-/** Active employees and every recorded credit for the management dashboard. */
+/**
+ * Active employees and every recorded credit, with its revision history, for
+ * the management dashboard. Three queries plus one user lookup regardless of
+ * the number of credits (no N+1).
+ */
 export async function getLeaveCarryCreditOverview(
     now: Date = new Date(),
 ): Promise<LeaveCarryCreditOverview> {
@@ -71,18 +93,33 @@ export async function getLeaveCarryCreditOverview(
         prisma.leaveCarryCredit.findMany({
             include: {
                 employee: { select: { firstName: true, lastName: true, nickname: true } },
+                revisions: {
+                    select: {
+                        id: true,
+                        halfDays: true,
+                        referenceNo: true,
+                        reason: true,
+                        correctionReason: true,
+                        changedById: true,
+                        createdAt: true,
+                    },
+                    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+                },
             },
             orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         }),
     ]);
-    const creatorIds = Array.from(new Set(credits.map(({ createdById }) => createdById)));
-    const creators = creatorIds.length === 0
+    const userIds = Array.from(new Set(credits.flatMap(({ createdById, revisions }) => [
+        createdById,
+        ...revisions.map(({ changedById }) => changedById),
+    ])));
+    const users = userIds.length === 0
         ? []
         : await prisma.user.findMany({
-            where: { id: { in: creatorIds } },
+            where: { id: { in: userIds } },
             select: { id: true, name: true },
         });
-    const creatorNames = new Map(creators.map(({ id, name }) => [id, name]));
+    const userNames = new Map(users.map(({ id, name }) => [id, name]));
 
     return {
         year,
@@ -92,11 +129,20 @@ export async function getLeaveCarryCreditOverview(
             departmentName: employee.dept?.name ?? null,
             position: employee.position,
         })),
-        credits: credits.map(({ employee, ...credit }) => ({
-            ...toLeaveCarryCreditView({ ...credit }),
+        credits: credits.map(({ employee, revisions, ...credit }) => ({
+            ...toLeaveCarryCreditView(credit),
             employeeName: getEmployeeDisplayName(employee),
-            createdByName: creatorNames.get(credit.createdById) ?? null,
+            createdByName: userNames.get(credit.createdById) ?? null,
             isEditable: credit.year === year,
+            revisions: revisions.map((revision) => ({
+                id: revision.id,
+                days: halfDaysToDays(revision.halfDays),
+                referenceNo: revision.referenceNo,
+                reason: revision.reason,
+                correctionReason: revision.correctionReason,
+                changedByName: userNames.get(revision.changedById) ?? null,
+                createdAt: revision.createdAt.toISOString(),
+            })),
         })),
     };
 }

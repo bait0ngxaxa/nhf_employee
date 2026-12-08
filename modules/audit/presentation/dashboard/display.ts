@@ -633,6 +633,20 @@ function formatLeaveCarryCreditAction(
     return `แก้ไขยอดลาสะสมเดิม${leaveTypeLabel}${employee}${change}${reference}${selfGrant}`;
 }
 
+const CARRY_CREDIT_CHANGED_FIELD_LABELS: Readonly<Record<string, string>> = {
+    days: "จำนวนวัน",
+    referenceNo: "เลขที่อ้างอิง",
+    reason: "เหตุผลและหลักฐาน",
+};
+
+function getCarryCreditChangedFieldLabels(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((field) => {
+        const label = typeof field === "string" ? CARRY_CREDIT_CHANGED_FIELD_LABELS[field] : undefined;
+        return label ? [label] : [];
+    });
+}
+
 function getCarryCreditChangedFields(
     before: Record<string, unknown>,
     after: Record<string, unknown>,
@@ -649,12 +663,19 @@ function getCarryCreditChangedFields(
     if (beforeReference && afterReference && beforeReference !== afterReference) {
         fields.push(`เลขที่อ้างอิง: ${beforeReference} → ${afterReference}`);
     }
-    const correctionReason = getText(metadata, "correctionReason");
-    if (correctionReason) {
-        fields.push(`เหตุผลการแก้ไข: ${truncateText(correctionReason)}`);
+    const changedFieldLabels = getCarryCreditChangedFieldLabels(metadata.changedFields);
+    if (changedFieldLabels.length > 0) {
+        fields.push(`แก้ไข: ${changedFieldLabels.join(", ")}`);
+    }
+    // Reasons are free text kept only in the carry credit history (ADR 0004).
+    if (metadata.hasCorrectionReason === true) {
+        fields.push("ระบุเหตุผลการแก้ไขแล้ว (ดูได้ในประวัติยอดลาสะสมเดิม)");
     }
     if (metadata.isSelfGrant === true) {
         fields.push("พนักงานเป้าหมายเป็นผู้บันทึกเอง");
+    }
+    if (metadata.isSelfCorrection === true) {
+        fields.push("พนักงานเป้าหมายเป็นผู้แก้ไขเอง");
     }
     return fields;
 }

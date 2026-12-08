@@ -465,7 +465,6 @@ describe("formatAuditLogDisplay", () => {
                         effectiveEntitlementDays: 11,
                         creditDays: 5,
                         referenceNo: "HR-2027-001",
-                        reason: "ยืนยันจากสมุดลาเดิม",
                     },
                     metadata,
                 },
@@ -479,15 +478,21 @@ describe("formatAuditLogDisplay", () => {
             ]);
         });
 
-        it("summarizes a correction with old and new values", () => {
+        it("summarizes a correction with old and new values and change markers only", () => {
             const result = formatAuditLogDisplay({
                 action: "LEAVE_CARRY_CREDIT_UPDATE",
                 entityType: "LeaveCarryCredit",
                 entityId: null,
                 details: {
-                    before: { effectiveEntitlementDays: 11, creditDays: 5, referenceNo: "HR-1", reason: "เดิม" },
-                    after: { effectiveEntitlementDays: 10.5, creditDays: 4.5, referenceNo: "HR-2", reason: "ใหม่" },
-                    metadata: { ...metadata, isSelfGrant: false, correctionReason: "บันทึกจำนวนวันผิด" },
+                    before: { effectiveEntitlementDays: 11, creditDays: 5, referenceNo: "HR-1" },
+                    after: { effectiveEntitlementDays: 10.5, creditDays: 4.5, referenceNo: "HR-2" },
+                    metadata: {
+                        ...metadata,
+                        isSelfGrant: false,
+                        changedFields: ["days", "referenceNo", "reason"],
+                        hasCorrectionReason: true,
+                        isSelfCorrection: true,
+                    },
                 },
             });
 
@@ -495,8 +500,25 @@ describe("formatAuditLogDisplay", () => {
             expect(result.changedFields).toEqual([
                 "สิทธิรวมปีนี้: 11 → 10.5 วัน",
                 "เลขที่อ้างอิง: HR-1 → HR-2",
-                "เหตุผลการแก้ไข: บันทึกจำนวนวันผิด",
+                "แก้ไข: จำนวนวัน, เลขที่อ้างอิง, เหตุผลและหลักฐาน",
+                "ระบุเหตุผลการแก้ไขแล้ว (ดูได้ในประวัติยอดลาสะสมเดิม)",
+                "พนักงานเป้าหมายเป็นผู้แก้ไขเอง",
             ]);
+        });
+
+        it("never prints a correction reason left in a stored record", () => {
+            const result = formatAuditLogDisplay({
+                action: "LEAVE_CARRY_CREDIT_UPDATE",
+                entityType: "LeaveCarryCredit",
+                entityId: null,
+                details: {
+                    before: { effectiveEntitlementDays: 11, creditDays: 5, referenceNo: "HR-1", reason: "ข้อความเดิม" },
+                    after: { effectiveEntitlementDays: 10.5, creditDays: 4.5, referenceNo: "HR-1", reason: "ข้อความใหม่" },
+                    metadata: { ...metadata, isSelfGrant: false, correctionReason: "ข้อความเหตุผล" },
+                },
+            });
+
+            expect(JSON.stringify(result)).not.toContain("ข้อความ");
         });
     });
 });

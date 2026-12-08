@@ -1,9 +1,14 @@
+import type { LeaveCarryCredit } from "@prisma/client";
+
 import { runSerializableTransaction } from "@/lib/db/transaction";
 import {
     assertLeaveCapabilityScope,
     resolveLeaveCapabilityInTransaction,
 } from "@/modules/leave/application/authorization";
-import { defineLeaveAuditDetails } from "@/modules/leave/domain/audit";
+import {
+    defineLeaveAuditDetails,
+    type LeaveCarryCreditChangedField,
+} from "@/modules/leave/domain/audit";
 import { daysToHalfDays, halfDaysToDays } from "@/modules/leave/domain/half-days";
 import {
     ensureLeaveQuotaForYear,
@@ -20,6 +25,7 @@ import {
     LEAVE_CARRY_CREDIT_CAPABILITY,
     LEAVE_CARRY_CREDIT_ERROR_MESSAGES,
     LeaveCarryCreditError,
+    appendLeaveCarryCreditRevision,
     lockTargetEmployee,
     toCarryCreditLeaveType,
     toEffectiveEntitlementDays,
@@ -28,12 +34,25 @@ import {
     type LeaveCarryCreditMutationResult,
 } from "./shared";
 
+/** Which stored values a correction changes; empty means an identical retry. */
+function getChangedFields(
+    current: Pick<LeaveCarryCredit, "halfDays" | "referenceNo" | "reason">,
+    next: Pick<LeaveCarryCredit, "halfDays" | "referenceNo" | "reason">,
+): LeaveCarryCreditChangedField[] {
+    const fields: LeaveCarryCreditChangedField[] = [];
+    if (current.halfDays !== next.halfDays) fields.push("days");
+    if (current.referenceNo !== next.referenceNo) fields.push("referenceNo");
+    if (current.reason !== next.reason) fields.push("reason");
+    return fields;
+}
+
 /**
  * Correct a mistaken legacy carry credit of the current leave year. There is
  * no hard delete and past-year records are read-only.
  *
  * Idempotency: an identical retry (same days, reference number and reason) is
- * a no-op without quota writes or audit; any change requires a correction reason.
+ * a no-op without quota writes, revision or audit; any change requires a
+ * correction reason and appends one revision row in the same transaction.
  */
 export async function updateLeaveCarryCredit(
     actor: LeaveCarryCreditActor,
@@ -82,10 +101,12 @@ export async function updateLeaveCarryCredit(
         }
 
         const quotaKey = { employeeId: credit.employeeId, year, leaveType: credit.leaveType };
-        const isUnchanged = credit.halfDays === halfDays
-            && credit.referenceNo === data.referenceNo
-            && credit.reason === data.reason;
-        if (isUnchanged) {
+        const changedFields = getChangedFields(credit, {
+            halfDays,
+            referenceNo: data.referenceNo,
+            reason: data.reason,
+        });
+        if (changedFields.length === 0) {
             const quota = await ensureLeaveQuotaForYear(tx, quotaKey);
             const effectiveDays = toEffectiveEntitlementDays(quota);
             return {
@@ -106,6 +127,14 @@ export async function updateLeaveCarryCredit(
                 updatedById: userId,
             },
         });
+        await appendLeaveCarryCreditRevision(tx, {
+            carryCreditId: credit.id,
+            halfDays,
+            referenceNo: data.referenceNo,
+            reason: data.reason,
+            correctionReason: data.correctionReason,
+            changedById: userId,
+        });
         const quotaAfter = await ensureLeaveQuotaForYear(tx, quotaKey);
         await reconcileLeaveQuotaForward(tx, quotaAfter);
 
@@ -120,13 +149,11 @@ export async function updateLeaveCarryCredit(
                     effectiveEntitlementDays: effectiveEntitlementBeforeDays,
                     creditDays: halfDaysToDays(credit.halfDays),
                     referenceNo: credit.referenceNo,
-                    reason: credit.reason,
                 },
                 after: {
                     effectiveEntitlementDays: effectiveEntitlementAfterDays,
                     creditDays: data.days,
                     referenceNo: data.referenceNo,
-                    reason: data.reason,
                 },
                 metadata: {
                     carryCreditId: credit.id,
@@ -135,7 +162,8 @@ export async function updateLeaveCarryCredit(
                     leaveType: toCarryCreditLeaveType(credit.leaveType),
                     year,
                     isSelfGrant: credit.isSelfGrant,
-                    correctionReason: data.correctionReason,
+                    changedFields,
+                    hasCorrectionReason: true,
                     isSelfCorrection: actorEmployeeId === credit.employeeId,
                 },
             }),

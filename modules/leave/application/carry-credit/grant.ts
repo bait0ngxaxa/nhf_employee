@@ -20,6 +20,7 @@ import {
     LEAVE_CARRY_CREDIT_CAPABILITY,
     LEAVE_CARRY_CREDIT_ERROR_MESSAGES,
     LeaveCarryCreditError,
+    appendLeaveCarryCreditRevision,
     lockTargetEmployee,
     toEffectiveEntitlementDays,
     toLeaveCarryCreditView,
@@ -32,8 +33,10 @@ import {
  * current leave year (ADR 0004).
  *
  * Idempotency: the unique (employeeId, leaveType) constraint makes a retried
- * or double-submitted grant a deterministic 409 with no second credit, quota
- * change or audit row. Corrections go through updateLeaveCarryCredit.
+ * or double-submitted grant a deterministic 409 with no second credit,
+ * revision, quota change or audit row. Corrections go through
+ * updateLeaveCarryCredit. The initial revision (correctionReason = null) is
+ * written in the same transaction as the credit.
  */
 export async function grantLeaveCarryCredit(
     actor: LeaveCarryCreditActor,
@@ -99,6 +102,14 @@ export async function grantLeaveCarryCredit(
             }
             throw error;
         });
+        await appendLeaveCarryCreditRevision(tx, {
+            carryCreditId: credit.id,
+            halfDays,
+            referenceNo: data.referenceNo,
+            reason: data.reason,
+            correctionReason: null,
+            changedById: userId,
+        });
 
         const quotaAfter = await ensureLeaveQuotaForYear(tx, quotaKey);
         await reconcileLeaveQuotaForward(tx, quotaAfter);
@@ -115,7 +126,6 @@ export async function grantLeaveCarryCredit(
                     effectiveEntitlementDays: effectiveEntitlementAfterDays,
                     creditDays: data.days,
                     referenceNo: data.referenceNo,
-                    reason: data.reason,
                 },
                 metadata: {
                     carryCreditId: credit.id,

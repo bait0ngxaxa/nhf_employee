@@ -41,6 +41,26 @@ const credit: LeaveCarryCreditListItem = {
     employeeName: "สมชาย ใจดี",
     createdByName: "ผู้ดูแลระบบ",
     isEditable: true,
+    revisions: [
+        {
+            id: "rev-1",
+            days: 6,
+            referenceNo: "HR-2027-000",
+            reason: "บันทึกจากสมุดลาฉบับเก่า",
+            correctionReason: null,
+            changedByName: "ผู้ดูแลระบบ",
+            createdAt: "2027-02-01T00:00:00.000Z",
+        },
+        {
+            id: "rev-2",
+            days: 5,
+            referenceNo: "HR-2027-001",
+            reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
+            correctionReason: "พบเอกสารฉบับแก้ไข",
+            changedByName: "เจ้าหน้าที่บุคคล",
+            createdAt: "2027-02-03T02:30:00.000Z",
+        },
+    ],
 };
 
 const overview: LeaveCarryCreditOverview = {
@@ -214,6 +234,26 @@ describe("LeaveCarryCreditManagement", () => {
 
         expect(await within(dialog).findByRole("alert")).toHaveTextContent("เคยเพิ่มยอดลาสะสมเดิมประเภทนี้ให้พนักงานคนนี้แล้ว");
         expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+
+    it("shows the read-only revision history oldest first in the edit dialog", async () => {
+        vi.mocked(fetchLeaveCarryCreditPreview).mockResolvedValue(preview({ employeeId: 42, existingCredit: credit }));
+        renderManagement();
+        fireEvent.click(await screen.findByRole("button", { name: "แก้ไขยอดลาสะสมเดิมของ สมชาย ใจดี" }));
+        const dialog = await screen.findByRole("dialog");
+
+        const history = within(dialog).getByRole("region", { name: "ประวัติการบันทึกและแก้ไข" });
+        const entries = within(history).getAllByRole("listitem");
+        expect(entries).toHaveLength(2);
+        expect(entries[0]).toHaveTextContent("บันทึกครั้งแรก");
+        expect(entries[0]).toHaveTextContent("6 วัน · อ้างอิง HR-2027-000");
+        expect(entries[0]).toHaveTextContent("บันทึกจากสมุดลาฉบับเก่า");
+        expect(entries[0]).not.toHaveTextContent("เหตุผลการแก้ไข");
+        expect(entries[1]).toHaveTextContent("แก้ไขครั้งที่ 1");
+        expect(entries[1]).toHaveTextContent("เจ้าหน้าที่บุคคล");
+        expect(entries[1]).toHaveTextContent("เหตุผลการแก้ไข: พบเอกสารฉบับแก้ไข");
+        expect(within(history).queryByRole("textbox")).not.toBeInTheDocument();
+        expect(within(history).queryByRole("button")).not.toBeInTheDocument();
     });
 
     it("requires a correction reason and updates the current-year credit", async () => {

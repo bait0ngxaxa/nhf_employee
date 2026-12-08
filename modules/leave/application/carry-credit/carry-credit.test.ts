@@ -120,7 +120,7 @@ beforeEach(() => {
 });
 
 describe("grantLeaveCarryCredit", () => {
-    it("adds 5 days to the 6-day entitlement (11) with a complete audit trail", async () => {
+    it("adds 5 days to the 6-day entitlement (11) with a revision and a text-free audit", async () => {
         const result = await grantLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), grantInput, NOW);
 
         expect(resolveLeaveCapabilityInTransaction).toHaveBeenCalledWith(
@@ -142,6 +142,17 @@ describe("grantLeaveCarryCredit", () => {
         expect(ensureLeaveQuotaForYear).toHaveBeenLastCalledWith(tx, {
             employeeId: TARGET_EMPLOYEE_ID, year: 2027, leaveType: "VACATION",
         });
+        expect(tx.leaveCarryCreditRevision.create).toHaveBeenCalledTimes(1);
+        expect(tx.leaveCarryCreditRevision.create).toHaveBeenCalledWith({
+            data: {
+                carryCreditId: "credit-1",
+                halfDays: 10,
+                referenceNo: grantInput.referenceNo,
+                reason: grantInput.reason,
+                correctionReason: null,
+                changedById: HR_USER_ID,
+            },
+        });
         expect(reconcileLeaveQuotaForward).toHaveBeenCalledWith(tx, quota(10));
         expect(result).toMatchObject({
             changed: true,
@@ -159,7 +170,6 @@ describe("grantLeaveCarryCredit", () => {
                     effectiveEntitlementDays: 11,
                     creditDays: 5,
                     referenceNo: "HR-2027-001",
-                    reason: "ยืนยันจากสมุดลาเดิม",
                 },
                 metadata: {
                     carryCreditId: "credit-1",
@@ -200,6 +210,7 @@ describe("grantLeaveCarryCredit", () => {
             message: "เคยเพิ่มยอดลาสะสมเดิมประเภทนี้ให้พนักงานคนนี้แล้ว",
         });
         expect(tx.leaveCarryCredit.create).not.toHaveBeenCalled();
+        expect(tx.leaveCarryCreditRevision.create).not.toHaveBeenCalled();
         expect(createLeaveCarryCreditAuditInTransaction).not.toHaveBeenCalled();
     });
 
@@ -207,6 +218,7 @@ describe("grantLeaveCarryCredit", () => {
         tx.leaveCarryCredit.create.mockRejectedValue(Object.assign(new Error("Unique constraint"), { code: "P2002" }));
 
         await expect(grantLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), grantInput, NOW)).rejects.toMatchObject({ statusCode: 409 });
+        expect(tx.leaveCarryCreditRevision.create).not.toHaveBeenCalled();
         expect(createLeaveCarryCreditAuditInTransaction).not.toHaveBeenCalled();
     });
 
@@ -281,7 +293,7 @@ describe("updateLeaveCarryCredit", () => {
             .mockResolvedValueOnce(quota(9));
     });
 
-    it("corrects the current-year credit, reconciles and audits old and new values", async () => {
+    it("corrects the current-year credit, appends a revision and audits non-text values", async () => {
         const result = await updateLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), updateInput, NOW);
 
         expect(lockEmployeeRows).toHaveBeenCalledWith(tx, [TARGET_EMPLOYEE_ID]);
@@ -296,13 +308,24 @@ describe("updateLeaveCarryCredit", () => {
         });
         expect(reconcileLeaveQuotaForward).toHaveBeenCalledWith(tx, quota(9));
         expect(result).toMatchObject({ changed: true, effectiveEntitlementBeforeDays: 11, effectiveEntitlementAfterDays: 10.5 });
+        expect(tx.leaveCarryCreditRevision.create).toHaveBeenCalledTimes(1);
+        expect(tx.leaveCarryCreditRevision.create).toHaveBeenCalledWith({
+            data: {
+                carryCreditId: "credit-1",
+                halfDays: 9,
+                referenceNo: "HR-2027-002",
+                reason: updateInput.reason,
+                correctionReason: "บันทึกจำนวนวันผิด",
+                changedById: HR_USER_ID,
+            },
+        });
         expect(createLeaveCarryCreditAuditInTransaction).toHaveBeenCalledWith(
             tx,
             "LEAVE_CARRY_CREDIT_UPDATE",
             { userId: HR_USER_ID, userEmail: "hr@example.test" },
             {
-                before: { effectiveEntitlementDays: 11, creditDays: 5, referenceNo: "HR-2027-001", reason: "ยืนยันจากสมุดลาเดิม" },
-                after: { effectiveEntitlementDays: 10.5, creditDays: 4.5, referenceNo: "HR-2027-002", reason: updateInput.reason },
+                before: { effectiveEntitlementDays: 11, creditDays: 5, referenceNo: "HR-2027-001" },
+                after: { effectiveEntitlementDays: 10.5, creditDays: 4.5, referenceNo: "HR-2027-002" },
                 metadata: {
                     carryCreditId: "credit-1",
                     employeeId: TARGET_EMPLOYEE_ID,
@@ -310,7 +333,8 @@ describe("updateLeaveCarryCredit", () => {
                     leaveType: "VACATION",
                     year: 2027,
                     isSelfGrant: false,
-                    correctionReason: "บันทึกจำนวนวันผิด",
+                    changedFields: ["days", "referenceNo", "reason"],
+                    hasCorrectionReason: true,
                     isSelfCorrection: false,
                 },
             },
@@ -326,7 +350,19 @@ describe("updateLeaveCarryCredit", () => {
 
         expect(result.changed).toBe(false);
         expect(tx.leaveCarryCredit.update).not.toHaveBeenCalled();
+        expect(tx.leaveCarryCreditRevision.create).not.toHaveBeenCalled();
         expect(createLeaveCarryCreditAuditInTransaction).not.toHaveBeenCalled();
+    });
+
+    it("records only the fields that changed", async () => {
+        await updateLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), {
+            ...updateInput, days: 5, referenceNo: "HR-2027-001",
+        }, NOW);
+
+        const details = vi.mocked(createLeaveCarryCreditAuditInTransaction).mock.calls[0]?.[3];
+        expect(details).toMatchObject({ metadata: { changedFields: ["reason"], hasCorrectionReason: true } });
+        expect(JSON.stringify(details)).not.toContain(updateInput.reason);
+        expect(JSON.stringify(details)).not.toContain(updateInput.correctionReason);
     });
 
     it("keeps past-year records read-only with 400", async () => {
