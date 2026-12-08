@@ -704,6 +704,44 @@ describe("leave.carry_credit.manage registered authority", () => {
     });
 });
 
+describe.each(["leave.report.read", "leave.report.export"])(
+    "%s registered authority",
+    (capability) => {
+        it("has no configured authority for ADMIN or USER without a grant (the ASSIGNED default is Leave-owned)", () => {
+            for (const systemRole of ["ADMIN", "USER"] as const) {
+                expect(evaluateConfiguredAuthorization(
+                    actor({ systemRole }),
+                    capability,
+                )).toMatchObject({
+                    allowed: false,
+                    scopes: [],
+                    reason: "NO_APPLICABLE_GRANT",
+                });
+            }
+        });
+
+        it("allows a USER with a direct ALL grant on the Dashboard", () => {
+            expect(evaluateConfiguredAuthorization(
+                actor({ systemRole: "USER" }),
+                capability,
+                resolution({ userGrants: [userGrant("ALL", capability)] }),
+            )).toMatchObject({ allowed: true, scopes: ["ALL"] });
+        });
+
+        it("denies the LIFF channel even when a grant exists", () => {
+            expect(evaluateConfiguredAuthorization(
+                actor({ systemRole: "ADMIN", channel: "LIFF_SELF_SERVICE" }),
+                capability,
+                resolution({ userGrants: [userGrant("ALL", capability)] }),
+            )).toMatchObject({
+                allowed: false,
+                scopes: [],
+                reason: "CHANNEL_NOT_SUPPORTED",
+            });
+        });
+    },
+);
+
 describe("authorization public resolver API", () => {
     it("backs can, require, and getScopes with the same detailed resolver", async () => {
         const load = vi.fn<AuthorizationResolutionRepository["load"]>(

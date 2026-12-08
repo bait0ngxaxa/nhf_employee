@@ -12,7 +12,10 @@ import { lockEmployeeRows, lockUserRows } from "@/lib/db/row-locks";
 import { WorkforceAuthorizationError } from "@/lib/auth/workforce-transaction";
 import type { UserRole } from "@/lib/ssot/permissions";
 
-import type { LeavePresentationCapabilities } from "./types";
+import type {
+    LeavePresentationCapabilities,
+    LeaveReportScopeAvailability,
+} from "./types";
 
 export const LEAVE_CAPABILITIES = [
     "leave.request.read",
@@ -24,6 +27,8 @@ export const LEAVE_CAPABILITIES = [
     "leave.request.not_taken",
     "leave.approver.manage",
     "leave.carry_credit.manage",
+    "leave.report.read",
+    "leave.report.export",
     "leave.recovery.manage",
 ] as const;
 
@@ -117,6 +122,8 @@ export function defaultLeaveScopes(
         case "leave.request.approve":
             return ["ASSIGNED"];
         case "leave.cancellation.decide":
+        case "leave.report.read":
+        case "leave.report.export":
             return actor.channel === "DASHBOARD" ? ["ASSIGNED"] : [];
         case "leave.request.not_taken":
             return ["OWN", "ASSIGNED"];
@@ -196,6 +203,15 @@ function projectLeaveCapabilityDecision(
     }
 }
 
+function projectLeaveReportScopes(
+    scopes: readonly AuthorizationScope[] | null,
+): LeaveReportScopeAvailability {
+    return Object.freeze({
+        assigned: hasLeaveScope(scopes, "ASSIGNED"),
+        organization: scopes?.includes("ALL") === true,
+    });
+}
+
 function hasLeaveScope(
     scopes: readonly AuthorizationScope[] | null,
     scope: AuthorizationScope,
@@ -266,6 +282,12 @@ export async function getLeavePresentationCapabilities(
         canManageCarryCredits: hasLeaveScope(
             project("leave.carry_credit.manage"),
             "ALL",
+        ),
+        canReadLeaveReports: projectLeaveReportScopes(
+            project("leave.report.read"),
+        ),
+        canExportLeaveReports: projectLeaveReportScopes(
+            project("leave.report.export"),
         ),
         canManageRecovery: hasLeaveScope(
             project("leave.recovery.manage"),

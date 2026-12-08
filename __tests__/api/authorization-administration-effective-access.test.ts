@@ -162,6 +162,14 @@ describe("Authorization Administration effective-access composition", () => {
             effectiveScopes: [],
             state: "UNAVAILABLE",
         });
+        for (const key of ["leave.report.read", "leave.report.export"]) {
+            expect(findRow(rows, key, "dashboard")).toMatchObject({
+                defaultScopes: ["ASSIGNED"],
+                effectiveScopes: ["ASSIGNED"],
+                state: "AVAILABLE",
+            });
+            expect(findRow(rows, key, "liff.self-service")).toBeUndefined();
+        }
         expect(findRow(rows, "leave.cancellation.decide", "dashboard")).toBeDefined();
         expect(findRow(rows, "leave.cancellation.decide", "liff.self-service")).toBeUndefined();
 

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import type * as LeaveModule from "@/modules/leave";
 import { createRequire } from "node:module";
 import { createElement, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -77,7 +78,10 @@ vi.mock("@/modules/employee", () => ({
     findCurrentEmployeeProjection: employeeProjectionMock,
     getEmployeePresentationCapabilities: employeeCapabilitiesMock,
 }));
-vi.mock("@/modules/leave", () => ({
+vi.mock("@/modules/leave", async (importOriginal) => ({
+    // The pure report-tab rule runs for real; only persistence-backed
+    // projections are mocked.
+    canViewLeaveReports: (await importOriginal<typeof LeaveModule>()).canViewLeaveReports,
     buildLeaveAuthorizationContext: leaveAuthorizationContextMock,
     getCurrentEmployeeLeaveProjection: leaveProjectionMock,
     getLeavePresentationCapabilities: leaveCapabilitiesMock,
@@ -164,7 +168,7 @@ const EMPLOYEE: CurrentEmployeeProjection = {
 
 const LEAVE: CurrentEmployeeLeaveProjection = {
     canApproveLeave: true,
-    canViewLeaveReports: false,
+    hasAssignedReportRelationship: false,
 };
 
 const LEAVE_CAPABILITIES: LeavePresentationCapabilities = {
@@ -178,6 +182,8 @@ const LEAVE_CAPABILITIES: LeavePresentationCapabilities = {
     canConfirmAssignedNotTaken: true,
     canManageApprovers: true,
     canManageCarryCredits: false,
+    canReadLeaveReports: { assigned: true, organization: false },
+    canExportLeaveReports: { assigned: true, organization: false },
     canManageRecovery: false,
 };
 
@@ -415,7 +421,7 @@ describe("current-user application projection", () => {
         employeeProjectionMock.mockResolvedValue({ ...EMPLOYEE, isManager: true });
         leaveProjectionMock.mockResolvedValue({
             canApproveLeave: true,
-            canViewLeaveReports: true,
+            hasAssignedReportRelationship: true,
         } satisfies CurrentEmployeeLeaveProjection);
 
         await expect(getCurrentUserProjection()).resolves.toMatchObject({
@@ -430,7 +436,7 @@ describe("current-user application projection", () => {
     it("preserves Leave-owned actionable and report-history decisions", async () => {
         leaveProjectionMock.mockResolvedValue({
             canApproveLeave: false,
-            canViewLeaveReports: true,
+            hasAssignedReportRelationship: true,
         } satisfies CurrentEmployeeLeaveProjection);
 
         await expect(getCurrentUserProjection()).resolves.toMatchObject({
@@ -439,10 +445,41 @@ describe("current-user application projection", () => {
         });
     });
 
+    it("hides the report tab when the assigned relationship exists but report capabilities are denied", async () => {
+        leaveProjectionMock.mockResolvedValue({
+            canApproveLeave: true,
+            hasAssignedReportRelationship: true,
+        } satisfies CurrentEmployeeLeaveProjection);
+        leaveCapabilitiesMock.mockResolvedValue({
+            ...LEAVE_CAPABILITIES,
+            canReadLeaveReports: { assigned: false, organization: false },
+            canExportLeaveReports: { assigned: false, organization: false },
+        });
+
+        await expect(getCurrentUserProjection()).resolves.toMatchObject({
+            canViewLeaveReports: false,
+        });
+    });
+
+    it("shows the report tab to an organization grant holder without any assigned relationship", async () => {
+        leaveProjectionMock.mockResolvedValue({
+            canApproveLeave: false,
+            hasAssignedReportRelationship: false,
+        } satisfies CurrentEmployeeLeaveProjection);
+        leaveCapabilitiesMock.mockResolvedValue({
+            ...LEAVE_CAPABILITIES,
+            canReadLeaveReports: { assigned: true, organization: true },
+        });
+
+        await expect(getCurrentUserProjection()).resolves.toMatchObject({
+            canViewLeaveReports: true,
+        });
+    });
+
     it("keeps the legacy approval alias relationship-sensitive when the read capability is absent", async () => {
         leaveProjectionMock.mockResolvedValue({
             canApproveLeave: true,
-            canViewLeaveReports: false,
+            hasAssignedReportRelationship: false,
         });
         leaveCapabilitiesMock.mockResolvedValue({
             ...LEAVE_CAPABILITIES,

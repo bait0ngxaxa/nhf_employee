@@ -78,6 +78,7 @@ export {
     resolveLeaveCapabilityInTransaction,
 } from "./application/authorization";
 export { inspectLeaveEffectiveAccess } from "./application/effective-access";
+export { canViewLeaveReports } from "./application/report-visibility";
 export type {
     LeaveAuthorizationActor,
     LeaveAuthorizationChannel,
@@ -86,7 +87,10 @@ export type {
     LeaveCapability,
 } from "./application/authorization";
 export { LeaveCapabilityDeniedError } from "./application/authorization";
-export type { LeavePresentationCapabilities } from "./application/types";
+export type {
+    LeavePresentationCapabilities,
+    LeaveReportScopeAvailability,
+} from "./application/types";
 
 // HTTP adapters and response serializers used by the existing route families.
 export { getHolidayReferenceResponse } from "./server/holiday-reference-api";

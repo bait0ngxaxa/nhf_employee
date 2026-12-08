@@ -441,6 +441,8 @@ describe("Authorization Administration capability catalog", () => {
             "leave.request.approve",
             "leave.cancellation.decide",
             "leave.request.not_taken",
+            "leave.report.read",
+            "leave.report.export",
         ]) {
             expect(first.find((capability) => capability.key === key)).toMatchObject({
                 runtimeAuthorizationMode: "CENTRAL_WITH_DEFAULT_POLICY",
@@ -529,19 +531,21 @@ describe("Authorization Administration capability catalog", () => {
             "leave.request.approve",
             "leave.cancellation.decide",
             "leave.request.not_taken",
+            "leave.report.read",
+            "leave.report.export",
             "notification.inbox.read",
             "notification.inbox.update",
             "it.ticket.read",
             "it.ticket.create",
             "it.ticket.comment",
         ]);
-        expect(first).toHaveLength(48);
+        expect(first).toHaveLength(50);
         expect(first.filter(({ runtimeAuthorizationMode }) =>
             runtimeAuthorizationMode === "CENTRAL_ONLY",
         )).toHaveLength(21);
         expect(first.filter(({ runtimeAuthorizationMode }) =>
             runtimeAuthorizationMode === "CENTRAL_WITH_DEFAULT_POLICY",
-        )).toHaveLength(27);
+        )).toHaveLength(29);
         expect(first.filter(({ runtimeAuthorizationMode }) =>
             runtimeAuthorizationMode === "CENTRAL_WITH_COMPATIBILITY",
         )).toHaveLength(0);
@@ -550,7 +554,7 @@ describe("Authorization Administration capability catalog", () => {
         )).toHaveLength(0);
         expect(first.filter(({ administrativeStatus }) =>
             administrativeStatus === "GRANTABLE",
-        )).toHaveLength(48);
+        )).toHaveLength(50);
         expect(first.filter(({ administrativeStatus }) =>
             administrativeStatus === "POLICY_ACTIVATION_REQUIRED",
         )).toHaveLength(0);

@@ -278,6 +278,20 @@ export const CAPABILITY_DEFINITIONS = Object.freeze([
         channels: ["DASHBOARD"] as const,
     }),
     defineCapability({
+        key: "leave.report.read",
+        domain: "leave",
+        description: "Read Leave report analytics within an authorized resource scope.",
+        scopes: ["ASSIGNED", "ALL"] as const,
+        channels: ["DASHBOARD"] as const,
+    }),
+    defineCapability({
+        key: "leave.report.export",
+        domain: "leave",
+        description: "Export Leave reports within an authorized resource scope.",
+        scopes: ["ASSIGNED", "ALL"] as const,
+        channels: ["DASHBOARD"] as const,
+    }),
+    defineCapability({
         key: "leave.recovery.manage",
         domain: "leave",
         description: "Enter Leave recovery workflows within an authorized resource scope.",

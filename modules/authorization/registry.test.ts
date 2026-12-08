@@ -110,6 +110,13 @@ describe("authorization contracts", () => {
             scopes: ["ALL"],
             channels: ["DASHBOARD"],
         }));
+        for (const key of ["leave.report.read", "leave.report.export"]) {
+            expect(CAPABILITY_REGISTRY.get(key)).toEqual(expect.objectContaining({
+                domain: "leave",
+                scopes: ["ASSIGNED", "ALL"],
+                channels: ["DASHBOARD"],
+            }));
+        }
         expect(CAPABILITY_REGISTRY.get("email.request.read")).toEqual(expect.objectContaining({
             scopes: ["OWN", "ALL"],
             channels: ["DASHBOARD"],

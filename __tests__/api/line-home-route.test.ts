@@ -66,6 +66,8 @@ const CAPABILITIES = {
         canConfirmAssignedNotTaken: false,
         canManageApprovers: false,
         canManageCarryCredits: false,
+        canReadLeaveReports: { assigned: false, organization: false },
+        canExportLeaveReports: { assigned: false, organization: false },
         canManageRecovery: false,
     },
     canCreateOwnRoutine: true,

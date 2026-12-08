@@ -111,6 +111,8 @@ describe("Leave presentation capability projection", () => {
             canConfirmAssignedNotTaken: true,
             canManageApprovers: false,
             canManageCarryCredits: false,
+            canReadLeaveReports: { assigned: true, organization: false },
+            canExportLeaveReports: { assigned: true, organization: false },
             canManageRecovery: false,
         });
         expect(Object.isFrozen(projection)).toBe(true);
@@ -134,6 +136,9 @@ describe("Leave presentation capability projection", () => {
                     );
                 case "leave.approver.manage":
                     return decision(capability, true, ["ALL"]);
+                case "leave.report.read":
+                case "leave.report.export":
+                    return noGrantDecision(capability);
                 case "leave.approval.read":
                 case "leave.request.approve":
                 case "leave.cancellation.decide":
@@ -161,6 +166,9 @@ describe("Leave presentation capability projection", () => {
             canConfirmAssignedNotTaken: true,
             canManageApprovers: true,
             canManageCarryCredits: false,
+            // ADMIN without a report grant keeps only the ASSIGNED default.
+            canReadLeaveReports: { assigned: true, organization: false },
+            canExportLeaveReports: { assigned: true, organization: false },
             canManageRecovery: false,
         });
     });
@@ -216,6 +224,8 @@ describe("Leave presentation capability projection", () => {
             canConfirmAssignedNotTaken: true,
             canManageApprovers: true,
             canManageCarryCredits: false,
+            canReadLeaveReports: { assigned: false, organization: false },
+            canExportLeaveReports: { assigned: false, organization: false },
             canManageRecovery: false,
         });
     });
@@ -232,6 +242,8 @@ describe("Leave presentation capability projection", () => {
             canConfirmAssignedNotTaken: false,
             canManageApprovers: false,
             canManageCarryCredits: false,
+            canReadLeaveReports: { assigned: false, organization: false },
+            canExportLeaveReports: { assigned: false, organization: false },
             canManageRecovery: false,
         };
 
@@ -239,6 +251,7 @@ describe("Leave presentation capability projection", () => {
             capability: (typeof LEAVE_CAPABILITIES)[number],
             scope: AuthorizationScope,
             field: keyof LeavePresentationCapabilities,
+            expectedOverride?: Partial<LeavePresentationCapabilities>,
         ): Promise<void> => {
             mockDecisions((candidate) => candidate === capability
                 ? decision(
@@ -259,6 +272,7 @@ describe("Leave presentation capability projection", () => {
                 : {
                     ...emptyProjection,
                     [field]: true,
+                    ...expectedOverride,
                 };
             await expect(
                 getLeavePresentationCapabilities(DASHBOARD_USER),
@@ -315,6 +329,30 @@ describe("Leave presentation capability projection", () => {
             "ALL",
             "canManageCarryCredits",
         );
+        await expectOnlyCapability(
+            "leave.report.read",
+            "ASSIGNED",
+            "canReadLeaveReports",
+            { canReadLeaveReports: { assigned: true, organization: false } },
+        );
+        await expectOnlyCapability(
+            "leave.report.read",
+            "ALL",
+            "canReadLeaveReports",
+            { canReadLeaveReports: { assigned: true, organization: true } },
+        );
+        await expectOnlyCapability(
+            "leave.report.export",
+            "ASSIGNED",
+            "canExportLeaveReports",
+            { canExportLeaveReports: { assigned: true, organization: false } },
+        );
+        await expectOnlyCapability(
+            "leave.report.export",
+            "ALL",
+            "canExportLeaveReports",
+            { canExportLeaveReports: { assigned: true, organization: true } },
+        );
     });
 
     it("projects the expected LIFF channel denial as false while keeping supported capabilities", async () => {
@@ -333,6 +371,8 @@ describe("Leave presentation capability projection", () => {
         expect(projection.canConfirmAssignedNotTaken).toBe(true);
         expect(projection.canDecideAssignedCancellations).toBe(false);
         expect(projection.canManageCarryCredits).toBe(false);
+        expect(projection.canReadLeaveReports).toEqual({ assigned: false, organization: false });
+        expect(projection.canExportLeaveReports).toEqual({ assigned: false, organization: false });
     });
 
     it("does not mask resolver failures or unknown capability decisions", async () => {

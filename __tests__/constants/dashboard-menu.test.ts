@@ -86,6 +86,8 @@ const noLeaveCapabilities = {
     canConfirmAssignedNotTaken: false,
     canManageApprovers: false,
     canManageCarryCredits: false,
+    canReadLeaveReports: { assigned: false, organization: false },
+    canExportLeaveReports: { assigned: false, organization: false },
     canManageRecovery: false,
 } satisfies LeavePresentationCapabilities;
 
@@ -588,6 +590,8 @@ describe("dashboard menu", () => {
             leaveCapabilities: {
                 ...noLeaveCapabilities,
                 canManageCarryCredits: false,
+                canReadLeaveReports: { assigned: false, organization: false },
+                canExportLeaveReports: { assigned: false, organization: false },
                 canManageRecovery: true,
             },
         });
@@ -626,6 +630,8 @@ describe("dashboard menu", () => {
             leaveCapabilities: {
                 ...noLeaveCapabilities,
                 canManageCarryCredits: true,
+                canReadLeaveReports: { assigned: false, organization: false },
+                canExportLeaveReports: { assigned: false, organization: false },
             },
         } as const;
         expect(canAccessLeaveDashboard(carryCreditAvailability)).toBe(true);

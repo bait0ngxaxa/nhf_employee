@@ -10,6 +10,7 @@ import {
 } from "@/modules/employee";
 import {
     buildLeaveAuthorizationContext,
+    canViewLeaveReports,
     getCurrentEmployeeLeaveProjection,
     getLeavePresentationCapabilities,
 } from "@/modules/leave";
@@ -169,7 +170,10 @@ async function projectCurrentUser(): Promise<CurrentUserProjection | null> {
         canApproveLeave:
             leaveCapabilities.canReadAssignedApprovals
             && leave.canApproveLeave,
-        canViewLeaveReports: leave.canViewLeaveReports,
+        canViewLeaveReports: canViewLeaveReports(
+            leaveCapabilities,
+            leave.hasAssignedReportRelationship,
+        ),
         leaveCapabilities,
         routineCapabilities,
         stockCapabilities,
