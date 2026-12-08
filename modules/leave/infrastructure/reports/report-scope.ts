@@ -15,7 +15,7 @@ import {
     loadReportCarryCredits,
     toLeaveReportQuotaHalfDays,
     type ReportEmployeeCarryCredits,
-} from "./report-export";
+} from "./report-entitlement";
 
 /**
  * Server-resolved report scope (ADR 0005). Never built from a client-supplied

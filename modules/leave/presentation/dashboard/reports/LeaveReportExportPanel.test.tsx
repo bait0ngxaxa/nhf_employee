@@ -1,39 +1,48 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
+
 import { LeaveReportExportPanel } from "./LeaveReportExportPanel";
-import {
-    downloadLeaveExportFile,
-    fetchLeaveExportMeta,
-    fetchLeaveExportYears,
-} from "../api";
+import { downloadLeaveExportFile, fetchLeaveExportMeta, type LeaveExportMetaResponse } from "../api";
 
 vi.mock("../api", () => ({
-    fetchLeaveExportYears: vi.fn(),
     fetchLeaveExportMeta: vi.fn(),
     downloadLeaveExportFile: vi.fn(),
 }));
 
 vi.mock("sonner", () => ({
-    toast: {
-        success: vi.fn(),
-        info: vi.fn(),
-        error: vi.fn(),
-    },
+    toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() },
 }));
+
+function meta(overrides: Partial<LeaveExportMetaResponse> = {}): LeaveExportMetaResponse {
+    return {
+        view: "assigned",
+        year: 2031,
+        fromMonth: 1,
+        toMonth: 12,
+        employeeCount: 2,
+        requestCount: 5,
+        maxRows: 3000,
+        options: { years: [2031, 2030], departments: [{ id: 3, name: "การเงิน" }] },
+        ...overrides,
+    };
+}
+
+const ASSIGNED = { assigned: true, organization: false };
+const lastFilters = (mock: typeof fetchLeaveExportMeta | typeof downloadLeaveExportFile): Record<string, string> =>
+    Object.fromEntries(vi.mocked(mock).mock.lastCall?.[0] ?? new URLSearchParams());
 
 describe("LeaveReportExportPanel", () => {
     beforeEach(() => {
         vi.resetAllMocks();
+        vi.mocked(fetchLeaveExportMeta).mockResolvedValue(meta());
         vi.mocked(downloadLeaveExportFile).mockResolvedValue(undefined);
     });
 
     it("keeps loading and blocks duplicates through the download response", async () => {
-        vi.mocked(fetchLeaveExportYears).mockResolvedValue({ years: [2031] });
-        vi.mocked(fetchLeaveExportMeta).mockResolvedValue({ year: 2031, scope: "approver-history", employeeCount: 2, requestCount: 5, maxRows: 3000 });
         let finish: (() => void) | undefined;
         vi.mocked(downloadLeaveExportFile).mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve; }));
-        render(<LeaveReportExportPanel />);
+        render(<LeaveReportExportPanel availability={ASSIGNED} />);
         const button = screen.getByRole("button", { name: "ดาวน์โหลด Excel" });
         await waitFor(() => expect(button).toBeEnabled());
         fireEvent.click(button);
@@ -41,74 +50,65 @@ describe("LeaveReportExportPanel", () => {
         await waitFor(() => expect(downloadLeaveExportFile).toHaveBeenCalledTimes(1));
         expect(button).toBeDisabled();
         expect(button).toHaveAttribute("aria-busy", "true");
-        expect(toast.info).not.toHaveBeenCalled();
         await act(async () => { finish?.(); });
         expect(button).toBeEnabled();
         expect(toast.info).toHaveBeenCalledTimes(1);
     });
 
     it("reports download failures and enables retry", async () => {
-        vi.mocked(fetchLeaveExportYears).mockResolvedValue({ years: [2031] });
-        vi.mocked(fetchLeaveExportMeta).mockResolvedValue({ year: 2031, scope: "approver-history", employeeCount: 2, requestCount: 5, maxRows: 3000 });
         vi.mocked(downloadLeaveExportFile).mockRejectedValueOnce(new Error("ไม่มีสิทธิ์ดาวน์โหลด"));
-        render(<LeaveReportExportPanel />);
+        render(<LeaveReportExportPanel availability={ASSIGNED} />);
         const button = screen.getByRole("button", { name: "ดาวน์โหลด Excel" });
         await waitFor(() => expect(button).toBeEnabled());
         fireEvent.click(button);
         await waitFor(() => expect(toast.error).toHaveBeenCalledWith("เกิดข้อผิดพลาดในการดาวน์โหลด", { description: "ไม่มีสิทธิ์ดาวน์โหลด" }));
         expect(button).toBeEnabled();
-        expect(toast.info).not.toHaveBeenCalled();
     });
 
-    it.each([0, 3001])("retains metadata validation for request count %i", async (count) => {
-        vi.mocked(fetchLeaveExportYears).mockResolvedValue({ years: [2031] });
-        vi.mocked(fetchLeaveExportMeta).mockResolvedValue({ year: 2031, scope: "approver-history", employeeCount: count === 0 ? 0 : 2, requestCount: count, maxRows: 3000 });
-        render(<LeaveReportExportPanel />);
-        await waitFor(() => expect(fetchLeaveExportMeta).toHaveBeenCalledWith(2031, "approver-history"));
+    it.each([
+        meta({ employeeCount: 0, requestCount: 0 }),
+        meta({ requestCount: 3001 }),
+    ])("blocks the download for empty or oversized metadata", async (value) => {
+        vi.mocked(fetchLeaveExportMeta).mockResolvedValue(value);
+        render(<LeaveReportExportPanel availability={ASSIGNED} />);
+        await waitFor(() => expect(fetchLeaveExportMeta).toHaveBeenCalled());
+        await waitFor(() => expect(screen.getByText(/ไม่มีข้อมูลในขอบเขตนี้|เกิน 3,000 รายการ/)).toBeInTheDocument());
         expect(screen.getByRole("button", { name: "ดาวน์โหลด Excel" })).toBeDisabled();
         expect(downloadLeaveExportFile).not.toHaveBeenCalled();
     });
 
-    it("loads a newly added year and exports that year", async () => {
-        vi.mocked(fetchLeaveExportYears).mockResolvedValue({
-            years: [2031, 2030],
-        });
-        vi.mocked(fetchLeaveExportMeta).mockResolvedValue({
-            year: 2031,
-            scope: "approver-history",
-            employeeCount: 2,
-            requestCount: 5,
-            maxRows: 3000,
-        });
+    it("sends the assigned view and the selected filters, never a scope or employee set", async () => {
+        render(<LeaveReportExportPanel availability={ASSIGNED} />);
+        await waitFor(() => expect(screen.getByLabelText("ปีการลา")).toHaveTextContent("2030"));
+        expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+        expect(screen.queryByLabelText("แผนก")).not.toBeInTheDocument();
 
-        render(<LeaveReportExportPanel />);
+        fireEvent.change(screen.getByLabelText("ปีการลา"), { target: { value: "2030" } });
+        fireEvent.change(screen.getByLabelText("ตั้งแต่เดือน"), { target: { value: "4" } });
+        fireEvent.change(screen.getByLabelText("ถึงเดือน"), { target: { value: "6" } });
+        fireEvent.change(screen.getByLabelText("ประเภทการลา"), { target: { value: "VACATION" } });
+        fireEvent.submit(screen.getByRole("form", { name: "ตัวกรองรายงาน Excel" }));
+        await waitFor(() => expect(lastFilters(fetchLeaveExportMeta)).toEqual({
+            view: "assigned", year: "2030", fromMonth: "4", toMonth: "6", leaveType: "VACATION",
+        }));
 
-        await waitFor(() => {
-            expect(fetchLeaveExportYears).toHaveBeenCalledTimes(1);
-            expect(fetchLeaveExportMeta).toHaveBeenCalledWith(2031, "approver-history");
+        const button = screen.getByRole("button", { name: "ดาวน์โหลด Excel" });
+        await waitFor(() => expect(button).toBeEnabled());
+        fireEvent.click(button);
+        await waitFor(() => expect(downloadLeaveExportFile).toHaveBeenCalledTimes(1));
+        expect(lastFilters(downloadLeaveExportFile)).toEqual({
+            view: "assigned", year: "2030", fromMonth: "4", toMonth: "6", leaveType: "VACATION",
         });
+    });
 
-        expect(screen.getByRole("combobox", { name: "เลือกปีรีพอร์ตการลา" })).toHaveTextContent(
-            "2031",
-        );
-        await waitFor(() => {
-            expect(screen.getByText("พนักงาน 2 คน / คำขอ 5 รายการ")).toBeInTheDocument();
-            expect(
-                screen.getByRole("button", { name: "ดาวน์โหลด Excel" }),
-            ).toBeEnabled();
-        });
-        expect(
-            screen.getByText(
-                "ดาวน์โหลดรายละเอียดคำขอลาที่คุณเป็นผู้อนุมัติ โดยไม่แสดงสรุปโควต้าหรือยอดคงเหลือของพนักงาน",
-            ),
-        ).toBeInTheDocument();
+    it("defaults ALL holders to the organization view with a department filter and lets them switch", async () => {
+        render(<LeaveReportExportPanel availability={{ assigned: true, organization: true }} />);
+        await waitFor(() => expect(lastFilters(fetchLeaveExportMeta).view).toBe("organization"));
+        await waitFor(() => expect(screen.getByLabelText("แผนก")).toHaveTextContent("การเงิน"));
+        expect(screen.getByText(/ใช่\/ไม่ใช่/)).toBeInTheDocument();
 
-        fireEvent.click(
-            screen.getByRole("button", { name: "ดาวน์โหลด Excel" }),
-        );
-
-        await waitFor(() => {
-            expect(downloadLeaveExportFile).toHaveBeenCalledWith(2031, "approver-history");
-        });
+        fireEvent.click(screen.getByRole("radio", { name: "ทีมที่ฉันอนุมัติ" }));
+        await waitFor(() => expect(lastFilters(fetchLeaveExportMeta).view).toBe("assigned"));
+        expect(screen.queryByLabelText("แผนก")).not.toBeInTheDocument();
     });
 });

@@ -17,7 +17,13 @@ import {
 } from "../domain/report-errors";
 import { readLeaveAnalytics } from "../infrastructure/reports/analytics-query";
 import {
+    createLeaveReportExportXlsxResponse,
+    getLeaveReportExportMeta,
+} from "../infrastructure/reports/report-export";
+import type { LeaveReportScope } from "../infrastructure/reports/report-scope";
+import {
     leaveAnalyticsQuerySchema,
+    leaveReportExportQuerySchema,
     leaveReportViewParamSchema,
 } from "../schemas/analytics";
 
@@ -127,5 +133,62 @@ export async function handleLeaveReportAnalytics(
         ));
     } catch (error) {
         return toLeaveReportErrorResponse(error, "analytics");
+    }
+}
+
+export interface LeaveReportExportAuditEvent {
+    readonly view: LeaveReportScope["view"];
+    readonly filters: LeaveReportScope["filters"];
+    readonly recordCount: number;
+    readonly employeeCount: number;
+}
+
+/**
+ * GET /api/leave/reports/export. `metaOnly=1` returns counts and limits;
+ * `format=xlsx` returns the workbook and reports the download (view and
+ * filters only, never free text) through `onDownload`.
+ */
+export async function handleLeaveReportExport(
+    searchParams: URLSearchParams,
+    context: LeaveAuthorizationContext,
+    onDownload: (event: LeaveReportExportAuditEvent) => void,
+): Promise<Response> {
+    try {
+        const resolved = await resolveRequestedLeaveReportView(
+            searchParams,
+            context,
+            "leave.report.export",
+        );
+        const parsed = leaveReportExportQuerySchema.safeParse(toResolvedQueryInput(searchParams, resolved));
+        if (!parsed.success) {
+            return withNoStore(jsonError(toFilterErrorMessage(parsed.error.issues), 400));
+        }
+        const { metaOnly, format, ...filters } = parsed.data;
+        const scope: LeaveReportScope = {
+            view: resolved.view,
+            actorEmployeeId: resolved.actorEmployeeId,
+            filters,
+        };
+        const meta = await getLeaveReportExportMeta(scope);
+        if (metaOnly === "1" || format === undefined) {
+            return withNoStore(NextResponse.json(meta));
+        }
+        if (meta.requestCount > meta.maxRows) {
+            return withNoStore(jsonError(
+                `ส่งออกข้อมูลการลาได้ไม่เกิน ${meta.maxRows} รายการต่อครั้ง กรุณาเลือกช่วงเดือน ประเภทการลา หรือแผนกให้แคบลง`,
+                400,
+                { maxRows: meta.maxRows, recordCount: meta.requestCount },
+            ));
+        }
+        const response = await createLeaveReportExportXlsxResponse(scope);
+        onDownload({
+            view: scope.view,
+            filters: scope.filters,
+            recordCount: meta.requestCount,
+            employeeCount: meta.employeeCount,
+        });
+        return response;
+    } catch (error) {
+        return toLeaveReportErrorResponse(error, "export");
     }
 }

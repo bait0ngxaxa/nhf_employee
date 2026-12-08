@@ -34,7 +34,8 @@ export function getActionableLeaveApprovalWhere(): Prisma.LeaveRequestWhereInput
 }
 
 /**
- * Matches the original approver ownership exposed by the approver-history report.
+ * Matches the original approver ownership (approverId at submission). Used as
+ * the cheap existence check for report-tab visibility (ADR 0005).
  */
 export function getApproverHistoryReportWhere(
     employeeId: number,

@@ -1,450 +1,182 @@
-import {
-    EmployeeStatus,
-    type LeaveQuota,
-    type LeaveType,
-    type Prisma,
-} from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
-import { ALL_LEAVE_TYPES } from "@/modules/leave/domain/constants";
 import { generateFilename } from "@/lib/helpers/date-helpers";
 import { prisma } from "@/lib/db/prisma";
 import { createXlsxDownloadResponse } from "@/lib/server/xlsx";
 import { EXPORT_LIMITS } from "@/lib/ssot/exports";
-import type {
-    LeaveReportCarryCredit,
-    LeaveReportEmployee,
-} from "@/modules/leave/infrastructure/reports/report-types";
-import { createLeaveReportWorkbook } from "@/modules/leave/infrastructure/reports/report-workbook";
+import type { LeaveReportView } from "@/modules/leave/domain/analytics-response";
+import { createLeaveReportWorkbook } from "./report-workbook";
+import { assertLeaveReportRowLimit, readLeaveReportYears } from "./analytics-query";
 import {
-    getCurrentLeaveYear,
-    getLeaveYearFromDateValue,
-} from "@/modules/leave/domain/quota-year";
-import {
-    halfDaysToDays,
-    signedHalfDaysToDays,
-    toLeaveRequestDays,
-} from "@/modules/leave/domain/half-days";
-import { calculateEffectiveEntitlementForYearHalfDays } from "@/modules/leave/domain/quota-entitlement";
-import {
-    LEAVE_CARRY_CREDIT_CONTRIBUTION_SELECT,
-    type LeaveCarryCreditContribution,
-} from "@/modules/leave/domain/carry-credit";
-import {
-    getApproverHistoryReportWhere,
-    LEAVE_REPORT_STATUSES,
-} from "@/modules/leave/application/approvals/approval-queries";
-import {
-    DEFAULT_LEAVE_REPORT_SCOPE,
+    createBalancePopulationWhere,
+    createReportRequestWhere,
+    LEAVE_REPORT_EMPLOYEE_IDENTITY_SELECT,
+    loadLeaveBalancePopulation,
+    toLeaveReportEmployeeIdentity,
     type LeaveReportScope,
-} from "@/modules/leave/schemas/report";
+} from "./report-scope";
+import type {
+    LeaveExportBalanceEmployee,
+    LeaveExportEmployee,
+    LeaveExportRequest,
+} from "./report-types";
 
-export type LeaveReportMeta = {
+export type LeaveReportExportMeta = {
+    view: LeaveReportView;
     year: number;
-    scope: LeaveReportScope;
-    employeeCount: number;
+    fromMonth: number;
+    toMonth: number;
     requestCount: number;
+    employeeCount: number;
     maxRows: number;
+    /** Filter options for the export form, same as the dashboard. */
+    options: {
+        years: number[];
+        departments: { id: number; name: string }[];
+    };
 };
 
-export async function getLeaveReportYears(
-    currentEmployeeId: number,
-    scope: LeaveReportScope = DEFAULT_LEAVE_REPORT_SCOPE,
-): Promise<number[]> {
-    const rows = scope === "approver-history"
-        ? await getApproverHistoryReportYears(currentEmployeeId)
-        : await getCurrentTeamReportYears(currentEmployeeId);
+const TRANSACTION_OPTIONS = {
+    isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+    timeout: 30000,
+} as const;
 
-    const yearSet = new Set(rows.map((row) => getLeaveYearFromDateValue(row.startDate)));
-    yearSet.add(getCurrentLeaveYear());
-    return Array.from(yearSet).sort((a, b) => b - a);
-}
+const EXPORT_REQUEST_SELECT = {
+    id: true,
+    employeeId: true,
+    leaveType: true,
+    status: true,
+    startDate: true,
+    endDate: true,
+    period: true,
+    durationHalfDays: true,
+    overQuotaHalfDays: true,
+    createdAt: true,
+    reason: true,
+    emergencyReason: true,
+    specialReason: true,
+    rejectReason: true,
+    notTakenReason: true,
+} as const satisfies Prisma.LeaveRequestSelect;
 
-export async function getApproverHistoryReportYears(
-    currentEmployeeId: number,
-): Promise<Array<{ startDate: Date }>> {
-    return prisma.leaveRequest.findMany({
-        where: getApproverHistoryReportWhere(currentEmployeeId),
-        select: { startDate: true },
-        distinct: ["startDate"],
-    });
-}
+type ExportRequestRow = Prisma.LeaveRequestGetPayload<{ select: typeof EXPORT_REQUEST_SELECT }>;
 
-export async function getCurrentTeamReportYears(
-    currentEmployeeId: number,
-): Promise<Array<{ startDate: Date }>> {
-    return prisma.leaveRequest.findMany({
-        where: {
-            employee: {
-                managerId: currentEmployeeId,
-                status: EmployeeStatus.ACTIVE,
-                deletedAt: null,
-            },
-            status: { in: LEAVE_REPORT_STATUSES },
-        },
-        select: { startDate: true },
-        distinct: ["startDate"],
-    });
-}
-
-export async function getLeaveReportMeta(
-    currentEmployeeId: number,
-    year: number,
-    scope: LeaveReportScope = DEFAULT_LEAVE_REPORT_SCOPE,
-): Promise<LeaveReportMeta> {
-    return scope === "approver-history"
-        ? getApproverHistoryReportMeta(currentEmployeeId, year)
-        : getCurrentTeamReportMeta(currentEmployeeId, year);
-}
-
-export async function createLeaveReportXlsxResponse(
-    currentEmployeeId: number,
-    year: number,
-    scope: LeaveReportScope = DEFAULT_LEAVE_REPORT_SCOPE,
-): Promise<Response> {
-    const employees = scope === "approver-history"
-        ? await loadApproverHistoryReportEmployees(currentEmployeeId, year)
-        : await loadCurrentTeamReportEmployees(currentEmployeeId, year);
-    const workbook = createLeaveReportWorkbook(employees, {
-        includeSummarySheet: scope === "current-team",
-    });
-    const reportName = scope === "approver-history"
-        ? "ประวัติการอนุมัติการลา"
-        : "รายงานสรุปการลา";
-    const filename = generateFilename(`${reportName}_ปี-${year}`, "xlsx");
-    return createXlsxDownloadResponse(filename, workbook);
-}
-
-export async function getApproverHistoryReportMeta(
-    currentEmployeeId: number,
-    year: number,
-): Promise<LeaveReportMeta> {
-    const [employeeRows, requestCount] = await Promise.all([
-        prisma.leaveRequest.findMany({
-            where: createApproverHistoryWhere(currentEmployeeId, year),
-            select: { employeeId: true },
-            distinct: ["employeeId"],
-        }),
-        countApproverHistoryRequests(currentEmployeeId, year),
-    ]);
-
-    return {
-        year,
-        scope: "approver-history",
-        employeeCount: employeeRows.length,
-        requestCount,
-        maxRows: EXPORT_LIMITS.leave.maxRows,
-    };
-}
-
-export async function getCurrentTeamReportMeta(
-    currentEmployeeId: number,
-    year: number,
-): Promise<LeaveReportMeta> {
-    const [employeeCount, requestCount] = await Promise.all([
-        countCurrentTeamEmployees(currentEmployeeId),
-        countCurrentTeamRequests(currentEmployeeId, year),
-    ]);
-
-    return {
-        year,
-        scope: "current-team",
-        employeeCount,
-        requestCount,
-        maxRows: EXPORT_LIMITS.leave.maxRows,
-    };
-}
-
-async function countCurrentTeamEmployees(currentEmployeeId: number): Promise<number> {
-    return prisma.employee.count({
-        where: {
-            managerId: currentEmployeeId,
-            status: EmployeeStatus.ACTIVE,
-            deletedAt: null,
-        },
-    });
-}
-
-async function countCurrentTeamRequests(
-    currentEmployeeId: number,
-    year: number,
-): Promise<number> {
-    return prisma.leaveRequest.count({
-        where: createCurrentTeamRequestWhere(currentEmployeeId, year),
-    });
-}
-
-async function countApproverHistoryRequests(
-    currentEmployeeId: number,
-    year: number,
-): Promise<number> {
-    return prisma.leaveRequest.count({
-        where: createApproverHistoryWhere(currentEmployeeId, year),
-    });
-}
-
-export async function loadCurrentTeamReportEmployees(
-    currentEmployeeId: number,
-    year: number,
-): Promise<LeaveReportEmployee[]> {
-    const { startOfYear, endOfYear } = createYearRange(year);
-    const employees = await prisma.employee.findMany({
-        where: {
-            managerId: currentEmployeeId,
-            status: EmployeeStatus.ACTIVE,
-            deletedAt: null,
-        },
-        select: {
-            ...createEmployeeReportSelect(year),
-            leaveRequests: {
-                where: {
-                    startDate: { gte: startOfYear, lt: endOfYear },
-                    status: { in: LEAVE_REPORT_STATUSES },
-                },
-                select: createLeaveRequestReportSelect(),
-            },
-        },
-    });
-
-    const creditsByEmployee = await loadReportCarryCredits(
-        employees.map(({ id }) => id),
-        year,
-    );
-    return employees.map((employee) => {
-        const credits = creditsByEmployee.get(employee.id);
-        return {
-            ...employee,
-            leaveQuotas: toLeaveReportQuotaDays(
-                employee.leaveQuotas,
-                year,
-                credits?.contributions ?? [],
-            ),
-            carryCredits: credits?.reportCredits ?? [],
-            leaveRequests: employee.leaveRequests.map(toLeaveRequestDays),
-        };
-    });
-}
-
-export async function loadApproverHistoryReportEmployees(
-    currentEmployeeId: number,
-    year: number,
-): Promise<LeaveReportEmployee[]> {
-    const requests = await prisma.leaveRequest.findMany({
-        where: createApproverHistoryWhere(currentEmployeeId, year),
-        select: {
-            ...createLeaveRequestReportSelect(),
-            employee: {
-                select: createEmployeeReportSelect(year),
-            },
-        },
-    });
-
-    const employeeIds = Array.from(new Set(requests.map(({ employee }) => employee.id)));
-    const creditsByEmployee = await loadReportCarryCredits(employeeIds, year);
-    const employees = new Map<number, LeaveReportEmployee>();
-    for (const request of requests) {
-        const existingEmployee = employees.get(request.employee.id);
-        const reportRequest = toLeaveRequestDays(request);
-
-        if (existingEmployee) {
-            existingEmployee.leaveRequests.push(reportRequest);
-            continue;
-        }
-
-        const credits = creditsByEmployee.get(request.employee.id);
-        employees.set(request.employee.id, {
-            ...request.employee,
-            leaveQuotas: toLeaveReportQuotaDays(
-                request.employee.leaveQuotas,
-                year,
-                credits?.contributions ?? [],
-            ),
-            carryCredits: credits?.reportCredits ?? [],
-            leaveRequests: [reportRequest],
-        });
-    }
-
-    return Array.from(employees.values());
-}
-
-export type ReportEmployeeCarryCredits = {
-    contributions: LeaveCarryCreditContribution[];
-    reportCredits: LeaveReportCarryCredit[];
+const VIEW_FILENAME_LABEL: Record<LeaveReportView, string> = {
+    assigned: "ทีมที่อนุมัติ",
+    organization: "ทั้งองค์กร",
 };
+
+/** รายงานการลา_<ทีมที่อนุมัติ|ทั้งองค์กร>_ปี-YYYY[_เดือน-M-M] (plus the shared timestamp suffix). */
+export function createLeaveReportFilenamePrefix(scope: LeaveReportScope): string {
+    const { year, fromMonth, toMonth } = scope.filters;
+    const months = fromMonth === 1 && toMonth === 12 ? "" : `_เดือน-${fromMonth}-${toMonth}`;
+    return `รายงานการลา_${VIEW_FILENAME_LABEL[scope.view]}_ปี-${year}${months}`;
+}
+
+function hasText(value: string | null): boolean {
+    return value !== null && value.trim() !== "";
+}
 
 /**
- * One credit query and one creator query for every reported employee,
- * grouped in memory to avoid N+1.
+ * ASSIGNED keeps the stored free text. ALL maps it to presence flags here,
+ * so no text leaves this function for an organization export (ADR 0005).
  */
-export async function loadReportCarryCredits(
-    employeeIds: readonly number[],
-    year: number,
-    client: Prisma.TransactionClient = prisma,
-): Promise<Map<number, ReportEmployeeCarryCredits>> {
-    const creditsByEmployee = new Map<number, ReportEmployeeCarryCredits>();
-    if (employeeIds.length === 0) {
-        return creditsByEmployee;
-    }
-
-    const credits = await client.leaveCarryCredit.findMany({
-        where: { employeeId: { in: [...employeeIds] }, year: { lte: year } },
-        select: {
-            employeeId: true,
-            ...LEAVE_CARRY_CREDIT_CONTRIBUTION_SELECT,
-            referenceNo: true,
-            createdById: true,
-            isSelfGrant: true,
-            createdAt: true,
-        },
-        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    });
-    const creatorIds = Array.from(new Set(credits.map(({ createdById }) => createdById)));
-    const creators = creatorIds.length === 0
-        ? []
-        : await client.user.findMany({
-            where: { id: { in: creatorIds } },
-            select: { id: true, name: true },
-        });
-    const creatorNames = new Map(creators.map(({ id, name }) => [id, name]));
-
-    for (const credit of credits) {
-        const entry = creditsByEmployee.get(credit.employeeId)
-            ?? { contributions: [], reportCredits: [] };
-        entry.contributions.push({
-            leaveType: credit.leaveType,
-            year: credit.year,
-            halfDays: credit.halfDays,
-        });
-        entry.reportCredits.push({
-            leaveType: credit.leaveType,
-            year: credit.year,
-            days: halfDaysToDays(credit.halfDays),
-            referenceNo: credit.referenceNo,
-            createdByName: creatorNames.get(credit.createdById) ?? null,
-            createdAt: credit.createdAt,
-            isSelfGrant: credit.isSelfGrant,
-        });
-        creditsByEmployee.set(credit.employeeId, entry);
-    }
-    return creditsByEmployee;
-}
-
-function createApproverHistoryWhere(
-    currentEmployeeId: number,
-    year: number,
-): Prisma.LeaveRequestWhereInput {
-    const { startOfYear, endOfYear } = createYearRange(year);
+export function toLeaveExportRequest(row: ExportRequestRow, view: LeaveReportView): LeaveExportRequest {
+    const {
+        reason,
+        emergencyReason,
+        specialReason,
+        rejectReason,
+        notTakenReason,
+        ...rest
+    } = row;
     return {
-        ...getApproverHistoryReportWhere(currentEmployeeId),
-        startDate: { gte: startOfYear, lt: endOfYear },
-    };
-}
-
-function createCurrentTeamRequestWhere(
-    currentEmployeeId: number,
-    year: number,
-): Prisma.LeaveRequestWhereInput {
-    const { startOfYear, endOfYear } = createYearRange(year);
-    return {
-        employee: {
-            managerId: currentEmployeeId,
-            status: EmployeeStatus.ACTIVE,
-            deletedAt: null,
-        },
-        startDate: { gte: startOfYear, lt: endOfYear },
-        status: { in: LEAVE_REPORT_STATUSES },
-    };
-}
-
-export function createEmployeeReportSelect(year: number) {
-    return {
-        id: true,
-        firstName: true,
-        lastName: true,
-        nickname: true,
-        position: true,
-        dept: { select: { name: true } },
-        leaveQuotas: {
-            where: { year: { lte: year } },
-            select: {
-                leaveType: true,
-                year: true,
-                totalHalfDays: true,
-                carryBalanceHalfDays: true,
-                usedHalfDays: true,
+        ...rest,
+        content: view === "assigned"
+            ? { kind: "text", reason, emergencyReason, specialReason, rejectReason, notTakenReason }
+            : {
+                kind: "flags",
+                isBackdated: hasText(emergencyReason),
+                hasSpecialReason: hasText(specialReason),
+                hasRejectReason: hasText(rejectReason),
+                hasNotTakenReason: hasText(notTakenReason),
             },
-        },
-    } as const;
-}
-
-export type LeaveReportQuotaSnapshot = Pick<
-    LeaveQuota,
-    | "leaveType"
-    | "year"
-    | "totalHalfDays"
-    | "carryBalanceHalfDays"
-    | "usedHalfDays"
->;
-
-export function toLeaveReportQuotaDays(
-    quotas: readonly LeaveReportQuotaSnapshot[],
-    year: number,
-    credits: readonly LeaveCarryCreditContribution[],
-): LeaveReportEmployee["leaveQuotas"] {
-    const halfDays = toLeaveReportQuotaHalfDays(quotas, year, credits);
-    return ALL_LEAVE_TYPES.map((leaveType) => ({
-        leaveType,
-        effectiveTotalDays: signedHalfDaysToDays(halfDays[leaveType]),
-    }));
-}
-
-/** Effective entitlement per leave type in half-days; the single report resolver path. */
-export function toLeaveReportQuotaHalfDays(
-    quotas: readonly LeaveReportQuotaSnapshot[],
-    year: number,
-    credits: readonly LeaveCarryCreditContribution[],
-): Record<LeaveType, number> {
-    const latestByType = new Map<LeaveType, LeaveReportQuotaSnapshot>();
-    for (const quota of quotas) {
-        const currentLatest = latestByType.get(quota.leaveType);
-        if (!currentLatest || quota.year > currentLatest.year) {
-            latestByType.set(quota.leaveType, quota);
-        }
-    }
-
-    const entries = ALL_LEAVE_TYPES.map((leaveType) => [
-        leaveType,
-        calculateEffectiveEntitlementForYearHalfDays({
-            leaveType,
-            year,
-            latestQuota: latestByType.get(leaveType),
-            credits,
-        }),
-    ] as const);
-    return Object.fromEntries(entries) as Record<LeaveType, number>;
-}
-
-function createLeaveRequestReportSelect() {
-    return {
-        id: true,
-        leaveType: true,
-        startDate: true,
-        endDate: true,
-        period: true,
-        durationHalfDays: true,
-        reason: true,
-        emergencyReason: true,
-        specialReason: true,
-        overQuotaHalfDays: true,
-        status: true,
-        rejectReason: true,
-        notTakenReason: true,
-        createdAt: true,
-    } as const;
-}
-
-function createYearRange(year: number): { startOfYear: Date; endOfYear: Date } {
-    return {
-        startOfYear: new Date(`${year}-01-01T00:00:00.000Z`),
-        endOfYear: new Date(`${year + 1}-01-01T00:00:00.000Z`),
     };
+}
+
+export async function getLeaveReportExportMeta(scope: LeaveReportScope): Promise<LeaveReportExportMeta> {
+    return prisma.$transaction(async (tx) => {
+        const requestCount = await tx.leaveRequest.count({ where: createReportRequestWhere(scope) });
+        const employeeCount = await tx.employee.count({ where: createBalancePopulationWhere(scope) });
+        const years = await readLeaveReportYears(tx, scope);
+        const departments = scope.view === "organization"
+            ? await tx.department.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })
+            : [];
+        return {
+            view: scope.view,
+            year: scope.filters.year,
+            fromMonth: scope.filters.fromMonth,
+            toMonth: scope.filters.toMonth,
+            requestCount,
+            employeeCount,
+            maxRows: EXPORT_LIMITS.leave.maxRows,
+            options: { years, departments },
+        };
+    }, TRANSACTION_OPTIONS);
+}
+
+export async function createLeaveReportExportXlsxResponse(scope: LeaveReportScope): Promise<Response> {
+    const input = await prisma.$transaction(async (tx) => {
+        await assertLeaveReportRowLimit(tx, scope);
+        const rows = await tx.leaveRequest.findMany({
+            where: createReportRequestWhere(scope),
+            select: EXPORT_REQUEST_SELECT,
+        });
+        const population = await loadLeaveBalancePopulation(
+            tx,
+            createBalancePopulationWhere(scope),
+            scope.filters.year,
+        );
+        const employees = new Map<number, LeaveExportEmployee>();
+        const toExportEmployee = (identity: { id: number; name: string; position: string; departmentName: string }): LeaveExportEmployee => ({
+            id: identity.id,
+            name: identity.name,
+            position: identity.position,
+            departmentName: identity.departmentName,
+        });
+        for (const employee of population) {
+            employees.set(employee.id, toExportEmployee(employee));
+        }
+        const missing = Array.from(new Set(rows.map(({ employeeId }) => employeeId)))
+            .filter((id) => !employees.has(id));
+        if (missing.length > 0) {
+            const identities = await tx.employee.findMany({
+                where: { id: { in: missing } },
+                select: LEAVE_REPORT_EMPLOYEE_IDENTITY_SELECT,
+            });
+            for (const identity of identities) {
+                employees.set(identity.id, toExportEmployee(toLeaveReportEmployeeIdentity(identity)));
+            }
+        }
+        const balancePopulation: LeaveExportBalanceEmployee[] = population.map((employee) => ({
+            ...toExportEmployee(employee),
+            balances: employee.balances,
+            carryCredits: employee.carryCredits?.reportCredits ?? [],
+        }));
+        return {
+            view: scope.view,
+            year: scope.filters.year,
+            fromMonth: scope.filters.fromMonth,
+            toMonth: scope.filters.toMonth,
+            balancePopulation,
+            requests: rows.map((row) => toLeaveExportRequest(row, scope.view)),
+            employees,
+        };
+    }, TRANSACTION_OPTIONS);
+
+    const workbook = createLeaveReportWorkbook(input);
+    return createXlsxDownloadResponse(
+        generateFilename(createLeaveReportFilenamePrefix(scope), "xlsx"),
+        workbook,
+    );
 }

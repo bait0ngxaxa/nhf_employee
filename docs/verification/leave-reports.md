@@ -1,0 +1,53 @@
+# Verification: รายงานการลา (Analytics dashboard + Excel ตามขอบเขต ASSIGNED / ALL)
+
+บันทึกส่งมอบของงานตาม [ADR 0005](../adr/0005-leave-report-scopes.md) และ [สเปกรายงานการลา](../features/leave-reports.md) เป็นหลักฐานทางเทคนิค ณ เวลาที่เขียน ไม่ใช่การตรวจรับทางธุรกิจ (UAT) หรือการอนุมัติ deploy
+
+- Repository: `bait0ngxaxa/nhf_employee`, base `main` (`c573a5e0`), task branch `feat/leave-report-analytics`
+
+## Commits
+
+| Commit | ขอบเขต |
+| --- | --- |
+| `e4aee807` | Phase 1 Authorization: `leave.report.read` / `leave.report.export`, catalog, Thai presentation, default `ASSIGNED`, effective access, presentation capabilities, การแสดงแท็บรีพอร์ต, ADR 0005, CONTEXT.md |
+| `cbd282c0` | Phase 2 Domain + query + analytics route |
+| `cc62e6ae` | Fix ค่าเฉลี่ยต่อคนที่เป็นเศษครึ่งวัน (พบจาก MySQL integration CI) |
+| `a480a58c` | Phase 3 Dashboard UI |
+| (phase 4) | Excel ใหม่, `GET /api/leave/reports/export`, ลบ route/scope/loader เดิม, เอกสาร |
+
+หมายเหตุประวัติ commit: `cc62e6ae` ติดการย้ายไฟล์ (`git mv`) สองไฟล์ที่ stage ไว้สำหรับ phase 3 โดยไม่ได้ตั้งใจ ทำให้ commit นั้นเดี่ยว ๆ typecheck ไม่ผ่าน (CI run 47982075053 job Code Quality/Production Build) `a480a58c` แก้ import ครบแล้ว ไม่ได้ rewrite history เพราะนโยบายห้าม force-push
+
+## การตัดสินใจที่สำคัญ
+
+- Request data ของ `ASSIGNED` ใช้ `approverId` (ผู้อนุมัติตอนยื่น ไม่รวม exception approver) ส่วนยอดคงเหลือใช้ `managerId` + `ACTIVE` + `deletedAt = null`
+- client ส่งเพียง `view`; server resolve capability แล้วปฏิเสธ 403 เมื่อ scope ไม่ครอบคลุม ไม่ downgrade
+- แดชบอร์ดไม่โหลดข้อความอิสระ; Excel `ALL` แปลงข้อความเป็นเครื่องหมายใน `toLeaveExportRequest` ก่อนสร้างไฟล์
+- ยอดคงเหลือใช้ resolver เดียวกับรายงานเดิมและ quota projection (`toLeaveReportQuotaHalfDays` ซึ่งย้ายไปอยู่ใน `report-entitlement.ts` ร่วมกับ `loadReportCarryCredits`)
+- คำขอเกิน 3,000 รายการตอบ 400 พร้อมจำนวน ไม่ตัดข้อมูล
+- ไม่มี migration, index หรือ caching layer
+
+## Routes
+
+- เพิ่ม `GET /api/leave/reports/analytics`, `GET /api/leave/reports/export`
+- ลบ `GET /api/leave/export` (รวม `yearsOnly`), `LEAVE_REPORT_SCOPES`, loader `current-team` / `approver-history`, ตัวเลือกประเภทรีพอร์ตใน UI
+
+## คำสั่งที่รันในเครื่อง (Windows, Node 24)
+
+| คำสั่ง | ผล |
+| --- | --- |
+| `npm run typecheck` (`tsc --noEmit`) | ผ่าน (ไม่นับ type ที่ generate ไว้เก่าใน `.next/` ซึ่งอ้าง route ที่ลบแล้ว และไม่อยู่ใน repository) |
+| `npm run lint:strict` | ผ่าน 0 warning |
+| `npm run architecture:check` | ผ่าน (1,564 ไฟล์) |
+| `npx vitest run modules/leave modules/authorization __tests__/auth __tests__/api __tests__/constants __tests__/context __tests__/dashboard-leave-page.test.tsx __tests__/components/LiffHome.test.tsx` | 188 ไฟล์ / 2,415 tests ผ่าน |
+| `npm run test:integration:mysql` | ไม่ได้รัน: เครื่องนี้ไม่มี Docker ใช้ CI เป็นหลักฐาน |
+| ตรวจภาพจริงด้วย fixture แยก (esbuild + Chrome headless, ข้อมูลจำลอง ไม่แตะ API/DB) | 1280px light/dark, 390px และ 320px ใน iframe: ไม่มี horizontal overflow; พบและแก้ตาราง `sr-only` ที่ดันความกว้าง, ป้ายเดือนซ้อน, ปฏิทินเวลาอัปเดต, การจัดแนวตาราง และปีที่เลือกต้องอยู่ในตัวเลือก |
+
+## CI
+
+บันทึกเพิ่มหลัง CI ของ HEAD ล่าสุดเสร็จ
+
+## ช่องว่างที่ทราบ
+
+- ไม่ได้รัน MySQL integration ในเครื่อง (ไม่มี Docker)
+- ไม่ได้ทดสอบ end-to-end กับ production build + login จริง และไม่ได้วัด query plan กับข้อมูลขนาด production (overlap filter ไม่มี index เฉพาะ; ใช้ `approverId` index ใน ASSIGNED และ row cap 3,000)
+- เอกสารสถาปัตยกรรมเชิงประวัติใน `docs/architecture/` ยังกล่าวถึง `GET /api/leave/export` ตามเวลาที่เขียน ไม่ได้แก้ย้อนหลัง
+- UAT และการมอบ grant `ALL` ใน production เป็นงานของเจ้าของระบบ

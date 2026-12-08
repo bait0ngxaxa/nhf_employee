@@ -1,4 +1,5 @@
 import type { LeavePeriod, LeaveStatus, LeaveType } from "@prisma/client";
+import ExcelJS from "exceljs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db/prisma";
@@ -7,7 +8,8 @@ import { LEAVE_CARRY_CREDIT_CONTRIBUTION_SELECT } from "../../domain/carry-credi
 import { LeaveReportEmployeeNotFoundError, LeaveReportRowLimitError } from "../../domain/report-errors";
 import { getEmployeeLeaveQuotaProjection } from "../../application/queries/quota-projection";
 import { readLeaveAnalytics } from "../../infrastructure/reports/analytics-query";
-import { toLeaveReportQuotaDays } from "../../infrastructure/reports/report-export";
+import { toLeaveReportQuotaDays } from "../../infrastructure/reports/report-entitlement";
+import { createLeaveReportExportXlsxResponse, getLeaveReportExportMeta } from "../../infrastructure/reports/report-export";
 import { leaveAnalyticsQuerySchema } from "../../schemas/analytics";
 
 const DEPARTMENT_NAME = "Leave Report Analytics Integration";
@@ -310,6 +312,55 @@ describe.sequential("Leave report analytics with real MySQL", () => {
         expect(result.kpis.vacationRemainingDays).toBe(
             result.balances.reduce((sum, row) => sum + row.balances.VACATION.remainingDays, 0),
         );
+    });
+
+    it("exports both views with the right populations and free-text rule", async () => {
+        const read = async (view: "assigned" | "organization"): Promise<ExcelJS.Workbook> => {
+            const scope = {
+                view,
+                actorEmployeeId: fixture.approverA,
+                filters: {
+                    view,
+                    year: YEAR,
+                    fromMonth: 1,
+                    toMonth: 12,
+                    ...(view === "organization" ? { departmentId: fixture.departmentId } : {}),
+                },
+            };
+            const response = await createLeaveReportExportXlsxResponse(scope);
+            const workbook = new ExcelJS.Workbook();
+            await workbook.xlsx.load(await response.arrayBuffer());
+            return workbook;
+        };
+        const column = (sheet: ExcelJS.Worksheet | undefined, index: number): string[] => {
+            const values: string[] = [];
+            sheet?.eachRow((row, number) => { if (number > 1) values.push(String(row.getCell(index).value ?? "")); });
+            return values;
+        };
+        const text = (workbook: ExcelJS.Workbook): string => {
+            const parts: string[] = [];
+            workbook.eachSheet((sheet) => sheet.eachRow((row) => row.eachCell((cell) => parts.push(String(cell.value)))));
+            return parts.join("|");
+        };
+
+        const assigned = await read("assigned");
+        expect(assigned.worksheets.map((sheet) => sheet.name)).toEqual(["สรุปรายคน", "รายเดือน", "รายละเอียดคำขอ"]);
+        // Summary: current active team only (plus the total and note rows).
+        expect(column(assigned.getWorksheet("สรุปรายคน"), 1).filter((name) => name.startsWith("Report"))).toHaveLength(2);
+        // Detail: requests submitted to approver A, including the ex-member's.
+        expect(assigned.getWorksheet("รายละเอียดคำขอ")?.rowCount).toBe(7);
+        expect(text(assigned)).toContain("เหตุผลส่วนตัวที่ไม่ควรออกจากระบบ");
+
+        const organization = await read("organization");
+        expect(organization.getWorksheet("รายละเอียดคำขอ")?.rowCount).toBe(9);
+        expect(text(organization)).not.toContain("เหตุผลส่วนตัวที่ไม่ควรออกจากระบบ");
+        expect(column(organization.getWorksheet("สรุปรายคน"), 1).filter((name) => name.startsWith("Report"))).toHaveLength(6);
+
+        await expect(getLeaveReportExportMeta({
+            view: "assigned",
+            actorEmployeeId: fixture.approverA,
+            filters: { view: "assigned", year: YEAR, fromMonth: 1, toMonth: 12 },
+        })).resolves.toMatchObject({ requestCount: 6, employeeCount: 2, maxRows: EXPORT_LIMITS.leave.maxRows });
     });
 
     it("fails with a row-cap error instead of truncating", async () => {

@@ -4,7 +4,7 @@ import { projectLeaveQuotas, getEmployeeLeaveQuotaProjection } from "./quota-pro
 import { prisma } from "@/lib/db/prisma";
 import { ensureLeaveQuotaForYear } from "../../domain/quota-entitlement";
 import type { LeaveCarryCreditContribution } from "../../domain/carry-credit";
-import { toLeaveReportQuotaDays } from "../../infrastructure/reports/report-export";
+import { toLeaveReportQuotaDays } from "../../infrastructure/reports/report-entitlement";
 import { mockDeep } from "vitest-mock-extended";
 import type { Prisma } from "@prisma/client";
 

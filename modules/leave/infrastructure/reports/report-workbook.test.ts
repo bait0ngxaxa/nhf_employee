@@ -1,172 +1,88 @@
 import ExcelJS from "exceljs";
 import { describe, expect, it } from "vitest";
 
-import { createLeaveReportWorkbook } from "./report-workbook";
-import type { LeaveReportEmployee } from "./report-types";
+import { createLeaveReportWorkbook, LEAVE_REPORT_SHEET_NAMES } from "./report-workbook";
+import { balanceEmployee, exportRequest, workbookInput } from "./report-fixtures.test-helpers";
+
+async function roundTrip(workbook: ExcelJS.Workbook): Promise<ExcelJS.Workbook> {
+    const buffer = await workbook.xlsx.writeBuffer();
+    const loaded = new ExcelJS.Workbook();
+    await loaded.xlsx.load(buffer);
+    return loaded;
+}
+
+function headers(sheet: ExcelJS.Worksheet | undefined): string[] {
+    const values = sheet?.getRow(1).values;
+    return Array.isArray(values) ? values.filter((value): value is string => typeof value === "string") : [];
+}
+
+function allText(workbook: ExcelJS.Workbook): string {
+    const parts: string[] = [];
+    workbook.eachSheet((sheet) => sheet.eachRow((row) => row.eachCell((cell) => parts.push(String(cell.value)))));
+    return parts.join("|");
+}
 
 describe("leave report workbook", () => {
-    it("creates a valid two-sheet xlsx workbook by default", async () => {
-        const workbook = createLeaveReportWorkbook([createEmployee()]);
-        const buffer = await workbook.xlsx.writeBuffer();
-        const loaded = new ExcelJS.Workbook();
+    it("creates summary, monthly and detail sheets with free text for the assigned view", async () => {
+        const workbook = await roundTrip(createLeaveReportWorkbook(workbookInput()));
 
-        await loaded.xlsx.load(buffer);
+        expect(workbook.worksheets.map((sheet) => sheet.name)).toEqual([
+            LEAVE_REPORT_SHEET_NAMES.summary,
+            LEAVE_REPORT_SHEET_NAMES.monthly,
+            LEAVE_REPORT_SHEET_NAMES.detail,
+        ]);
+        const detail = workbook.getWorksheet(LEAVE_REPORT_SHEET_NAMES.detail);
+        expect(headers(detail)).toEqual(expect.arrayContaining(["เหตุผลการลา", "เหตุผลพิเศษ", "เหตุผลไม่อนุมัติ", "โน๊ตไม่ได้ใช้วันลา"]));
+        expect(allText(workbook)).toContain("พาลูกไปหาหมอ");
+        expect(headers(workbook.getWorksheet(LEAVE_REPORT_SHEET_NAMES.summary))).toContain("พักร้อนคงเหลือ");
+        expect(allText(workbook)).toContain("ยอดทั้งปีการลา 2031");
+    });
 
-        for (const [index, sheet] of loaded.worksheets.entries()) {
-            expect(sheet.views[0]).toMatchObject({ state: "frozen", ySplit: 1, xSplit: index === 0 ? 3 : 5 });
-            expect(sheet.autoFilter).toBe(index === 0 ? "A1:U1" : "A1:R1");
-            expect(sheet.getRow(1).height).toBe(30);
-            sheet.getRow(1).eachCell((cell) => {
-                expect(cell.font).toMatchObject({ name: "Arial", size: 11, bold: true, color: { argb: "FFFFFFFF" } });
-                expect(cell.fill).toMatchObject({ fgColor: { argb: "FF1F2937" } });
-                expect(cell.border.bottom).toMatchObject({ style: "thin", color: { argb: "FF64748B" } });
-            });
+    it("replaces every free-text column with presence flags for the organization view", async () => {
+        const workbook = await roundTrip(createLeaveReportWorkbook(workbookInput({
+            view: "organization",
+            requests: [exportRequest({
+                content: { kind: "flags", isBackdated: true, hasSpecialReason: true, hasRejectReason: false, hasNotTakenReason: false },
+            })],
+        })));
+
+        const detailHeaders = headers(workbook.getWorksheet(LEAVE_REPORT_SHEET_NAMES.detail));
+        expect(detailHeaders).toEqual(expect.arrayContaining(["ลาย้อนหลัง", "มีเหตุผลพิเศษ", "มีเหตุผลไม่อนุมัติ", "มีโน้ตไม่ได้ใช้วันลา"]));
+        for (const textHeader of ["เหตุผลการลา", "เหตุผลในการลาย้อนหลัง", "เหตุผลพิเศษ", "เหตุผลไม่อนุมัติ", "โน๊ตไม่ได้ใช้วันลา"]) {
+            expect(detailHeaders).not.toContain(textHeader);
         }
-        expect(loaded.worksheets[0].getCell("A3").fill).toMatchObject({ fgColor: { argb: "FFE0F2FE" } });
-        expect(loaded.worksheets[1].getCell("F2").type).toBe(ExcelJS.ValueType.Date);
-        expect(loaded.worksheets[1].getCell("F2").numFmt).toBe("dd/mm/yyyy");
-        expect(loaded.worksheets.map((sheet) => sheet.name)).toEqual([
-            "สรุปรายคน",
-            "รายละเอียดคำขอลา",
-        ]);
-        const summarySheet = loaded.getWorksheet("สรุปรายคน");
-        expect(summarySheet?.getCell("D1").value).toBe("ลาป่วยสิทธิรวม");
-        expect(summarySheet?.getCell("G1").value).toBe("ลากิจสิทธิรวม");
-        expect(summarySheet?.getCell("J1").value).toBe("พักร้อนสิทธิรวม");
-        expect(summarySheet?.getCell("A2").value).toBe("สมหญิง รักงาน");
-        expect(summarySheet?.getCell("D2").value).toBe(30);
-        expect(summarySheet?.getCell("E2").value).toBe(1);
-        expect(summarySheet?.getCell("F2").value).toBe(29);
-        expect(summarySheet?.getCell("M2").value).toBe(1);
-        expect(summarySheet?.getCell("N2").value).toBe(45);
-        expect(loaded.getWorksheet("รายละเอียดคำขอลา")?.getCell("K2").value).toBe(1);
-        expect(loaded.getWorksheet("รายละเอียดคำขอลา")?.getCell("N1").value).toBe(
-            "เหตุผลในการลาย้อนหลัง",
-        );
+        const row = workbook.getWorksheet(LEAVE_REPORT_SHEET_NAMES.detail)?.getRow(2);
+        const values = Array.isArray(row?.values) ? row.values : [];
+        expect(values).toEqual(expect.arrayContaining(["ใช่", "ไม่ใช่"]));
     });
 
-    it.each(["=1+1", "+SUM(A1:A2)", "-1+2", "@SUM(A1:A2)", "https://example.com", "ภาษาไทย\nบรรทัดใหม่"])("preserves literal free text %s and half days", async (text) => {
-        const employee = createEmployee();
-        employee.leaveRequests[0].reason = text;
-        employee.leaveRequests[0].durationDays = 0.5;
-        const loaded = new ExcelJS.Workbook();
-        await loaded.xlsx.load(await createLeaveReportWorkbook([employee]).xlsx.writeBuffer());
-        const cell = loaded.worksheets[1].getCell("M2");
-        expect(cell.value).toBe(text);
-        expect(cell.type).toBe(ExcelJS.ValueType.String);
-        expect(loaded.worksheets[1].getCell("J2").value).toBe(0.5);
-        expect(loaded.worksheets[1].getCell("J2").numFmt).toBe("0.#");
+    it("limits monthly columns to the selected range", async () => {
+        const workbook = await roundTrip(createLeaveReportWorkbook(workbookInput({ fromMonth: 5, toMonth: 6 })));
+        expect(headers(workbook.getWorksheet(LEAVE_REPORT_SHEET_NAMES.monthly))).toEqual(["ชื่อ-นามสกุล", "แผนก", "ประเภทการลา", "พ.ค.", "มิ.ย.", "รวม"]);
     });
 
-    it("adds a legacy carry credit sheet with Thai labels when credits exist", async () => {
-        const employee = createEmployee();
-        employee.carryCredits = [{
-            leaveType: "VACATION",
-            year: 2027,
-            days: 5,
-            referenceNo: "HR-2027-001",
-            createdByName: "ผู้ดูแลระบบ",
-            createdAt: new Date("2027-02-01T00:00:00.000Z"),
-            isSelfGrant: true,
-        }];
-        const loaded = new ExcelJS.Workbook();
-        await loaded.xlsx.load(await createLeaveReportWorkbook([employee]).xlsx.writeBuffer());
+    it("adds the carry credit sheet only when the view's employees have credits", async () => {
+        const without = await roundTrip(createLeaveReportWorkbook(workbookInput()));
+        expect(without.getWorksheet(LEAVE_REPORT_SHEET_NAMES.carryCredit)).toBeUndefined();
 
-        expect(loaded.worksheets.map((sheet) => sheet.name)).toEqual([
-            "สรุปรายคน",
-            "รายละเอียดคำขอลา",
-            "ยอดลาสะสมเดิม",
-        ]);
-        const sheet = loaded.getWorksheet("ยอดลาสะสมเดิม");
-        expect(sheet?.getRow(1).values).toEqual([
-            undefined,
-            "ชื่อ-นามสกุล",
-            "แผนก",
-            "ประเภทการลา",
-            "จำนวนวัน",
-            "ปีการลา",
-            "เลขที่อ้างอิง",
-            "ผู้บันทึก",
-            "วันที่บันทึก",
-            "เพิ่มให้ตนเอง",
-        ]);
-        expect(sheet?.getCell("A2").value).toBe("สมหญิง รักงาน");
-        expect(sheet?.getCell("C2").value).toBe("ลาพักร้อน");
-        expect(sheet?.getCell("D2").value).toBe(5);
-        expect(sheet?.getCell("E2").value).toBe(2027);
-        expect(sheet?.getCell("E2").numFmt).toBe("0");
-        expect(sheet?.getCell("F2").value).toBe("HR-2027-001");
-        expect(sheet?.getCell("H2").type).toBe(ExcelJS.ValueType.Date);
-        expect(sheet?.getCell("I2").value).toBe("ใช่");
-    });
-
-    it("omits the carry credit sheet when no reported employee has a credit", async () => {
-        const loaded = new ExcelJS.Workbook();
-        await loaded.xlsx.load(await createLeaveReportWorkbook([createEmployee()]).xlsx.writeBuffer());
-        expect(loaded.getWorksheet("ยอดลาสะสมเดิม")).toBeUndefined();
-    });
-
-    it("creates a detail-only workbook without quota summary headers", async () => {
-        const workbook = createLeaveReportWorkbook([createEmployee()], {
-            includeSummarySheet: false,
+        const employee = balanceEmployee({
+            carryCredits: [{
+                leaveType: "VACATION",
+                year: 2031,
+                days: 5,
+                referenceNo: "HR-2031-001",
+                createdByName: null,
+                createdAt: new Date("2031-03-02T03:00:00.000Z"),
+                isSelfGrant: true,
+            }],
         });
-        const buffer = await workbook.xlsx.writeBuffer();
-        const loaded = new ExcelJS.Workbook();
-
-        await loaded.xlsx.load(buffer);
-
-        expect(loaded.worksheets.map((sheet) => sheet.name)).toEqual([
-            "รายละเอียดคำขอลา",
-        ]);
-        expect(loaded.getWorksheet("สรุปรายคน")).toBeUndefined();
-
-        const detailSheet = loaded.getWorksheet("รายละเอียดคำขอลา");
-        const cellValues: unknown[] = [];
-        detailSheet?.eachRow((row) => {
-            row.eachCell((cell) => cellValues.push(cell.value));
-        });
-
-        expect(detailSheet?.getCell("B1").value).toBe("ชื่อ-นามสกุล");
-        expect(detailSheet?.getCell("E1").value).toBe("ประเภทการลา");
-        expect(detailSheet?.getCell("F1").value).toBe("วันที่เริ่ม");
-        expect(detailSheet?.getCell("G1").value).toBe("วันที่สิ้นสุด");
-        expect(detailSheet?.getCell("I1").value).toBe("สถานะ");
-        expect(detailSheet?.getCell("J1").value).toBe("จำนวนวันตามคำขอ");
-        expect(detailSheet?.getCell("K1").value).toBe("วันลาสุทธิที่นับใช้");
-        expect(cellValues).not.toContain("ลาป่วยสิทธิรวม");
-        expect(cellValues).not.toContain("ลาป่วยคงเหลือ");
-        expect(cellValues).not.toContain("รวมคงเหลือ");
-        expect(cellValues).not.toContain("รวมทั้งทีม");
+        const withCredit = await roundTrip(createLeaveReportWorkbook(workbookInput({
+            balancePopulation: [employee],
+            employees: new Map([[employee.id, employee]]),
+        })));
+        const sheet = withCredit.getWorksheet(LEAVE_REPORT_SHEET_NAMES.carryCredit);
+        expect(headers(sheet)).toContain("เลขที่อ้างอิง");
+        expect(sheet?.getRow(2).getCell(7).value).toBe("ไม่พบผู้ใช้");
+        expect(sheet?.getRow(2).getCell(9).value).toBe("ใช่");
     });
 });
-
-function createEmployee(): LeaveReportEmployee {
-    return {
-        id: 1,
-        firstName: "สมหญิง",
-        lastName: "รักงาน",
-        nickname: null,
-        position: "ผู้ประสานงาน",
-        dept: { name: "โครงการ" },
-        leaveQuotas: [],
-        carryCredits: [],
-        leaveRequests: [
-            {
-                id: "leave-1",
-                leaveType: "SICK",
-                startDate: new Date("2031-02-03T00:00:00.000Z"),
-                endDate: new Date("2031-02-03T00:00:00.000Z"),
-                period: "FULL_DAY",
-                durationDays: 1,
-                reason: "ป่วย",
-                emergencyReason: null,
-                specialReason: null,
-                overQuotaDays: 0,
-                status: "APPROVED",
-                rejectReason: null,
-                notTakenReason: null,
-                createdAt: new Date("2031-02-01T00:00:00.000Z"),
-            },
-        ],
-    };
-}

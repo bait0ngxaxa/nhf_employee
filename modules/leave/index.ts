@@ -8,7 +8,6 @@ export {
 } from "./schemas/leave";
 export { leaveApproverAssignmentsSchema } from "./schemas/approvers";
 export { LEAVE_APPROVER_ASSIGNMENTS_MAX } from "./domain/constants";
-export { leaveReportScopeSchema } from "./schemas/report";
 export {
     LEAVE_CARRY_CREDIT_LIMITS,
     leaveCarryCreditGrantSchema,
@@ -108,7 +107,11 @@ export {
     handleLeaveCarryCreditPreview,
     handleLeaveCarryCreditUpdate,
 } from "./server/carry-credit-api";
-export { handleLeaveReportAnalytics } from "./server/report-api";
+export {
+    handleLeaveReportAnalytics,
+    handleLeaveReportExport,
+} from "./server/report-api";
+export type { LeaveReportExportAuditEvent } from "./server/report-api";
 export {
     handleLeaveNotTakenConfirmation,
     handleLeaveNotTakenRequest,
@@ -122,11 +125,6 @@ export {
 } from "./server/liff-serialization";
 
 // Report and attachment delivery contracts. Implementations remain private.
-export {
-    createLeaveReportXlsxResponse,
-    getLeaveReportMeta,
-    getLeaveReportYears,
-} from "./infrastructure/reports/report-export";
 export { cleanupOrphanedLeaveAttachments } from "./infrastructure/attachments/cleanup-orphans";
 export { readLeaveAttachment } from "./infrastructure/attachments/storage";
 
