@@ -110,6 +110,7 @@ describe("Leave presentation capability projection", () => {
             canRequestOwnNotTaken: true,
             canConfirmAssignedNotTaken: true,
             canManageApprovers: false,
+            canManageCarryCredits: false,
             canManageRecovery: false,
         });
         expect(Object.isFrozen(projection)).toBe(true);
@@ -159,6 +160,7 @@ describe("Leave presentation capability projection", () => {
             canRequestOwnNotTaken: true,
             canConfirmAssignedNotTaken: true,
             canManageApprovers: true,
+            canManageCarryCredits: false,
             canManageRecovery: false,
         });
     });
@@ -213,6 +215,7 @@ describe("Leave presentation capability projection", () => {
             canRequestOwnNotTaken: true,
             canConfirmAssignedNotTaken: true,
             canManageApprovers: true,
+            canManageCarryCredits: false,
             canManageRecovery: false,
         });
     });
@@ -228,6 +231,7 @@ describe("Leave presentation capability projection", () => {
             canRequestOwnNotTaken: false,
             canConfirmAssignedNotTaken: false,
             canManageApprovers: false,
+            canManageCarryCredits: false,
             canManageRecovery: false,
         };
 
@@ -306,6 +310,11 @@ describe("Leave presentation capability projection", () => {
             "ALL",
             "canManageApprovers",
         );
+        await expectOnlyCapability(
+            "leave.carry_credit.manage",
+            "ALL",
+            "canManageCarryCredits",
+        );
     });
 
     it("projects the expected LIFF channel denial as false while keeping supported capabilities", async () => {
@@ -323,6 +332,7 @@ describe("Leave presentation capability projection", () => {
         expect(projection.canRequestOwnNotTaken).toBe(true);
         expect(projection.canConfirmAssignedNotTaken).toBe(true);
         expect(projection.canDecideAssignedCancellations).toBe(false);
+        expect(projection.canManageCarryCredits).toBe(false);
     });
 
     it("does not mask resolver failures or unknown capability decisions", async () => {

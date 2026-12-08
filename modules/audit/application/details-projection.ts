@@ -91,8 +91,86 @@ function projectLeaveSpecialReasonUpdate(details: AuditDetailsRecord): AuditDeta
     };
 }
 
+const CARRY_CREDIT_LEAVE_TYPES = new Set(["PERSONAL", "VACATION"]);
+const CARRY_CREDIT_CHANGED_FIELDS = new Set(["days", "referenceNo", "reason"]);
+const MAX_REFERENCE_NO_LENGTH = 100;
+
+function boundedLongText(value: unknown, maxLength: number): string | undefined {
+    return typeof value === "string" && value.length <= maxLength ? value : undefined;
+}
+
+function booleanValue(value: unknown): boolean | undefined {
+    return typeof value === "boolean" ? value : undefined;
+}
+
+function changedFieldList(value: unknown): string[] | undefined {
+    if (!Array.isArray(value)) return undefined;
+    const fields = value.filter(
+        (field): field is string => typeof field === "string" && CARRY_CREDIT_CHANGED_FIELDS.has(field),
+    );
+    return Array.from(new Set(fields));
+}
+
+/**
+ * Carry credit values without free text. `reason` is never projected, even
+ * from rows written before the producer was data-minimized (ADR 0004); the
+ * durable reason history lives in leave_carry_credit_revisions.
+ */
+function projectCarryCreditValues(section: AuditDetailsRecord): AuditDetailsRecord {
+    return withoutUndefined({
+        effectiveEntitlementDays: finiteNumber(section.effectiveEntitlementDays),
+        creditDays: finiteNumber(section.creditDays),
+        referenceNo: boundedLongText(section.referenceNo, MAX_REFERENCE_NO_LENGTH),
+    });
+}
+
+function projectCarryCreditContext(metadata: AuditDetailsRecord): AuditDetailsRecord {
+    return withoutUndefined({
+        carryCreditId: matchingText(metadata.carryCreditId, IDENTIFIER_PATTERN),
+        employeeId: finiteNumber(metadata.employeeId),
+        employeeName: boundedText(metadata.employeeName),
+        leaveType: memberText(metadata.leaveType, CARRY_CREDIT_LEAVE_TYPES),
+        year: finiteNumber(metadata.year),
+        isSelfGrant: booleanValue(metadata.isSelfGrant),
+    });
+}
+
+/** Carry credit records are HR administrative data; keep an explicit allowlist. */
+function projectLeaveCarryCreditGrant(details: AuditDetailsRecord): AuditDetailsRecord {
+    return {
+        before: projectCarryCreditValues(getSection(details, "before")),
+        after: projectCarryCreditValues(getSection(details, "after")),
+        metadata: projectCarryCreditContext(getSection(details, "metadata")),
+    };
+}
+
+/** Legacy rows stored the correction text; reduce it to presence only. */
+function hasCorrectionReason(metadata: AuditDetailsRecord): true | undefined {
+    if (metadata.hasCorrectionReason === true) return true;
+    return typeof metadata.correctionReason === "string"
+        && metadata.correctionReason.trim().length > 0
+        ? true
+        : undefined;
+}
+
+function projectLeaveCarryCreditUpdate(details: AuditDetailsRecord): AuditDetailsRecord {
+    const metadata = getSection(details, "metadata");
+    return {
+        before: projectCarryCreditValues(getSection(details, "before")),
+        after: projectCarryCreditValues(getSection(details, "after")),
+        metadata: withoutUndefined({
+            ...projectCarryCreditContext(metadata),
+            changedFields: changedFieldList(metadata.changedFields),
+            hasCorrectionReason: hasCorrectionReason(metadata),
+            isSelfCorrection: booleanValue(metadata.isSelfCorrection),
+        }),
+    };
+}
+
 const AUDIT_DETAILS_PROJECTORS: Partial<Record<AuditAction, AuditDetailsProjector>> = {
     LEAVE_REQUEST_SPECIAL_REASON_UPDATE: projectLeaveSpecialReasonUpdate,
+    LEAVE_CARRY_CREDIT_GRANT: projectLeaveCarryCreditGrant,
+    LEAVE_CARRY_CREDIT_UPDATE: projectLeaveCarryCreditUpdate,
 };
 
 /** Project parsed details for a generic audit read response. */

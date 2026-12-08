@@ -3,6 +3,7 @@ import { styleWorksheet } from "@/lib/server/xlsx-style";
 
 import { buildLeaveReportRows } from "@/modules/leave/infrastructure/reports/report-model";
 import type {
+    LeaveCarryCreditRow,
     LeaveDetailRow,
     LeaveReportEmployee,
     LeaveSummaryRow,
@@ -10,6 +11,7 @@ import type {
 
 const SUMMARY_SHEET_NAME = "สรุปรายคน";
 const DETAIL_SHEET_NAME = "รายละเอียดคำขอลา";
+const CARRY_CREDIT_SHEET_NAME = "ยอดลาสะสมเดิม";
 const NUMBER_FORMAT = "0.#";
 const DATE_FORMAT = "dd/mm/yyyy";
 
@@ -31,8 +33,21 @@ export function createLeaveReportWorkbook(
         addSummarySheet(workbook, rows.summaryRows);
     }
     addDetailSheet(workbook, rows.detailRows);
+    // Added only when a reported employee has a legacy carry credit (ADR 0004).
+    if (rows.carryCreditRows.length > 0) {
+        addCarryCreditSheet(workbook, rows.carryCreditRows);
+    }
 
     return workbook;
+}
+
+function addCarryCreditSheet(workbook: ExcelJS.Workbook, rows: LeaveCarryCreditRow[]): void {
+    const sheet = workbook.addWorksheet(CARRY_CREDIT_SHEET_NAME);
+    sheet.columns = getCarryCreditColumns();
+    sheet.addRows(rows.map((row) => ({ ...row })));
+    finishWorksheet(sheet, 1);
+    // A year is an identifier, not a quantity: no decimal format.
+    sheet.getColumn("year").numFmt = "0";
 }
 
 function addSummarySheet(workbook: ExcelJS.Workbook, rows: LeaveSummaryRow[]): void {
@@ -153,6 +168,20 @@ function getSummaryColumns(): Partial<ExcelJS.Column>[] {
         { header: "จำนวนคำขอไม่อนุมัติ/ยกเลิก", key: "inactiveRequestCount", width: 28 },
         { header: "จำนวนรายการไม่ได้ใช้วันลา", key: "notTakenCount", width: 26 },
         { header: "วันที่ลาล่าสุด", key: "latestApprovedDate", width: 16 },
+    ];
+}
+
+function getCarryCreditColumns(): Partial<ExcelJS.Column>[] {
+    return [
+        { header: "ชื่อ-นามสกุล", key: "employeeName", width: 28 },
+        { header: "แผนก", key: "department", width: 20 },
+        { header: "ประเภทการลา", key: "leaveType", width: 16 },
+        { header: "จำนวนวัน", key: "days", width: 12 },
+        { header: "ปีการลา", key: "year", width: 10 },
+        { header: "เลขที่อ้างอิง", key: "referenceNo", width: 22 },
+        { header: "ผู้บันทึก", key: "createdByName", width: 24 },
+        { header: "วันที่บันทึก", key: "createdAt", width: 14 },
+        { header: "เพิ่มให้ตนเอง", key: "selfGrant", width: 14 },
     ];
 }
 

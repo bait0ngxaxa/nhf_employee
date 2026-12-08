@@ -194,6 +194,7 @@ model Employee {
   subordinates  Employee[]     @relation("ManagerToSubordinate")
   user          User?
   leaveQuotas   LeaveQuota[]
+  leaveCarryCredits LeaveCarryCredit[]
   leaveRequests LeaveRequest[] @relation("LeaveRequester")
   approvals     LeaveRequest[] @relation("LeaveApprover")
   exceptionApprovals LeaveRequest[] @relation("LeaveExceptionApprover")
@@ -597,6 +598,8 @@ enum AuditAction {
 
   // Appended to retain the existing MySQL audit enum order.
   LEAVE_REQUEST_SPECIAL_REASON_UPDATE
+  LEAVE_CARRY_CREDIT_GRANT
+  LEAVE_CARRY_CREDIT_UPDATE
 }
 
 // Email Request History for tracking new employee email requests
@@ -754,6 +757,44 @@ model LeaveQuota {
 
   @@unique([employeeId, year, leaveType]) // 1 คนมีโควตา 1 ประเภทต่อ 1 ปี
   @@map("leave_quotas")
+}
+
+// ยอดลาสะสมเดิม (ก่อนใช้ระบบ) รายบุคคล หลัง HR ตรวจสอบแล้ว ดู docs/adr/0004-leave-legacy-carry-credit.md
+model LeaveCarryCredit {
+  id          String    @id @default(cuid())
+  employeeId  Int
+  leaveType   LeaveType // PERSONAL หรือ VACATION เท่านั้น (บังคับใน schema validation และ domain)
+  year        Int // ปีการลาที่นำยอดไปรวมในยอดยกมา = ปีการลาปัจจุบันตอนบันทึก
+  halfDays    Int // หน่วยครึ่งวัน ต้องมากกว่า 0
+  reason      String    @db.Text
+  referenceNo String    @db.VarChar(100)
+  createdById Int // User id เก็บไว้ที่นี่เพราะ audit log มี retention cleanup (ADR 0003)
+  isSelfGrant Boolean   @default(false)
+  updatedById Int?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  employee    Employee  @relation(fields: [employeeId], references: [id])
+  revisions   LeaveCarryCreditRevision[]
+
+  @@unique([employeeId, leaveType]) // 1 รายการต่อพนักงานต่อประเภทการลา
+  @@map("leave_carry_credits")
+}
+
+// ประวัติการบันทึกและแก้ไขยอดลาสะสมเดิมแบบเพิ่มต่อท้ายเท่านั้น (ADR 0004)
+// audit log ถูกลบตาม retention 90 วัน (ADR 0003) จึงเก็บประวัติถาวรไว้ที่นี่ ห้ามแก้ไขหรือลบแถว
+model LeaveCarryCreditRevision {
+  id               String           @id @default(cuid())
+  carryCreditId    String
+  halfDays         Int // หน่วยครึ่งวัน ต้องมากกว่า 0
+  referenceNo      String           @db.VarChar(100)
+  reason           String           @db.Text
+  correctionReason String?          @db.Text // null สำหรับรายการเพิ่มครั้งแรก
+  changedById      Int // User id
+  createdAt        DateTime         @default(now())
+  carryCredit      LeaveCarryCredit @relation(fields: [carryCreditId], references: [id], onDelete: Restrict)
+
+  @@index([carryCreditId, createdAt])
+  @@map("leave_carry_credit_revisions")
 }
 
 model LeaveRequest {

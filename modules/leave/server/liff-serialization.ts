@@ -70,6 +70,7 @@ interface LeaveQuotaSource {
     leaveType: LeaveTypeValue;
     totalDays: number;
     carryBalanceDays: number;
+    carryCreditDays: number;
     effectiveTotalDays: number;
     usedDays: number;
     remainingDays: number;
@@ -114,6 +115,7 @@ export function toLiffLeaveQuota(
         leaveType: quota.leaveType,
         totalDays: quota.totalDays,
         carryBalanceDays: quota.carryBalanceDays,
+        carryCreditDays: quota.carryCreditDays,
         effectiveTotalDays: quota.effectiveTotalDays,
         usedDays: quota.usedDays,
         remainingDays: quota.remainingDays,

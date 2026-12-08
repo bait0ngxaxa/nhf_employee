@@ -5,8 +5,11 @@ import {
     DEFAULT_LEAVE_QUOTA_HALF_DAYS,
 } from "@/modules/leave/domain/constants";
 import {
+    resolveOpeningCarryBalanceHalfDays,
+    type LeaveCarryCreditContribution,
+} from "@/modules/leave/domain/carry-credit";
+import {
     calculateEffectiveEntitlementHalfDays,
-    calculateOpeningCarryBalanceHalfDays,
     isCarryForwardLeaveType,
 } from "@/modules/leave/domain/quota-accounting";
 
@@ -25,23 +28,26 @@ export function calculateEffectiveEntitlementForYearHalfDays(input: {
     leaveType: LeaveType;
     year: number;
     latestQuota?: QuotaBalanceSnapshot | null;
+    credits: readonly LeaveCarryCreditContribution[];
 }): number {
-    const { leaveType, year, latestQuota } = input;
+    const { leaveType, year, latestQuota, credits } = input;
     const totalHalfDays = DEFAULT_LEAVE_QUOTA_HALF_DAYS[leaveType];
-    if (!isCarryForwardLeaveType(leaveType) || !latestQuota) {
+    if (!isCarryForwardLeaveType(leaveType)) {
         return totalHalfDays;
     }
-    if (latestQuota.year > year) {
+    if (latestQuota && latestQuota.year > year) {
         throw new RangeError("ปีโควต้าล่าสุดต้องไม่เกินปีเป้าหมาย");
     }
 
-    const carryBalanceHalfDays = latestQuota.year === year
+    // A persisted row of the target year already includes its credits.
+    const carryBalanceHalfDays = latestQuota?.year === year
         ? latestQuota.carryBalanceHalfDays
-        : calculateOpeningCarryBalanceHalfDays({
+        : resolveOpeningCarryBalanceHalfDays({
             leaveType,
             totalHalfDays,
             targetYear: year,
             previousQuota: latestQuota,
+            credits,
         });
 
     return calculateEffectiveEntitlementHalfDays(
@@ -60,6 +66,35 @@ function getNormalizedQuotaData(
             ? carryBalanceHalfDays
             : 0,
     };
+}
+
+/**
+ * Explicit locking read (FOR SHARE). Leave mutations run SERIALIZABLE, where
+ * InnoDB already turns plain SELECTs into shared locking reads; the explicit
+ * clause is defense-in-depth should a caller's isolation level change, so the
+ * persisted carry always includes every committed credit (ADR 0004).
+ */
+export async function loadLeaveCarryCreditsForShare(
+    tx: Prisma.TransactionClient,
+    employeeId: number,
+    leaveType: LeaveType,
+): Promise<LeaveCarryCreditContribution[]> {
+    if (!isCarryForwardLeaveType(leaveType)) {
+        return [];
+    }
+
+    const rows = await tx.$queryRaw<Array<{ year: number; halfDays: number }>>`
+        SELECT year, halfDays
+        FROM leave_carry_credits
+        WHERE employeeId = ${employeeId}
+            AND leaveType = ${leaveType}
+        FOR SHARE
+    `;
+    return rows.map((row) => ({
+        leaveType,
+        year: Number(row.year),
+        halfDays: Number(row.halfDays),
+    }));
 }
 
 async function normalizeQuota(
@@ -102,11 +137,13 @@ export async function ensureLeaveQuotaForYear(
     const normalizedPreviousQuota = previousQuota
         ? await normalizeQuota(tx, previousQuota)
         : null;
-    const carryBalanceHalfDays = calculateOpeningCarryBalanceHalfDays({
+    const credits = await loadLeaveCarryCreditsForShare(tx, employeeId, leaveType);
+    const carryBalanceHalfDays = resolveOpeningCarryBalanceHalfDays({
         leaveType,
         totalHalfDays,
         targetYear: year,
         previousQuota: normalizedPreviousQuota,
+        credits,
     });
 
     return tx.leaveQuota.upsert({
@@ -149,14 +186,23 @@ export async function reconcileLeaveQuotaForward(
         },
         orderBy: { year: "asc" },
     });
+    if (futureQuotas.length === 0) {
+        return;
+    }
+    const credits = await loadLeaveCarryCreditsForShare(
+        tx,
+        previousQuota.employeeId,
+        previousQuota.leaveType,
+    );
 
     for (const futureQuota of futureQuotas) {
         const totalHalfDays = DEFAULT_LEAVE_QUOTA_HALF_DAYS[futureQuota.leaveType];
-        const carryBalanceHalfDays = calculateOpeningCarryBalanceHalfDays({
+        const carryBalanceHalfDays = resolveOpeningCarryBalanceHalfDays({
             leaveType: futureQuota.leaveType,
             totalHalfDays,
             targetYear: futureQuota.year,
             previousQuota,
+            credits,
         });
         const isAlreadyReconciled =
             futureQuota.totalHalfDays === totalHalfDays

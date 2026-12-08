@@ -37,6 +37,8 @@ export interface LeaveQuotaSummary {
     leaveType: LeaveTypeValue;
     totalDays: number;
     carryBalanceDays: number;
+    /** Legacy carry credit already included in carryBalanceDays. */
+    carryCreditDays: number;
     effectiveTotalDays: number;
     usedDays: number;
     remainingDays: number;

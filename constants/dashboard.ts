@@ -220,6 +220,7 @@ export const LEAVE_DASHBOARD_TABS = [
     "recovery",
     "reports",
     "approver-settings",
+    "carry-credits",
 ] as const;
 
 export type LeaveDashboardTab = (typeof LEAVE_DASHBOARD_TABS)[number];
@@ -252,6 +253,7 @@ export function getLeaveDashboardTabVisibility({
         recovery: leaveCapabilities?.canManageRecovery === true,
         reports: canViewLeaveReports === true,
         "approver-settings": leaveCapabilities?.canManageApprovers === true,
+        "carry-credits": leaveCapabilities?.canManageCarryCredits === true,
     };
 }
 

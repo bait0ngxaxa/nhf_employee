@@ -135,6 +135,7 @@ describe("Leave authorization adapter", () => {
             "leave.cancellation.decide",
             "leave.request.not_taken",
             "leave.approver.manage",
+            "leave.carry_credit.manage",
             "leave.recovery.manage",
         ]);
         expect(context().authorizationActor).toEqual({
@@ -154,6 +155,7 @@ describe("Leave authorization adapter", () => {
         ["leave.cancellation.decide", ["ASSIGNED"]],
         ["leave.request.not_taken", ["OWN", "ASSIGNED"]],
         ["leave.approver.manage", []],
+        ["leave.carry_credit.manage", []],
     ] as const)(
         "applies the same role-neutral default policy for %s",
         async (capability, expectedScopes) => {
@@ -262,6 +264,28 @@ describe("Leave authorization adapter", () => {
             "leave.request.approve",
         );
         expect(assertLeaveCapabilityScope(approval, "ASSIGNED")).toBe(approval);
+    });
+
+    it("honors an explicit USER carry-credit grant at ALL scope without promoting the actor", async () => {
+        mocks.resolve.mockResolvedValue(
+            decision(
+                "leave.carry_credit.manage",
+                true,
+                ["ALL"],
+                undefined,
+                [userGrant("leave.carry_credit.manage", "ALL")],
+            ),
+        );
+
+        const carryCredit = await resolveLeaveCapability(
+            context("USER"),
+            "leave.carry_credit.manage",
+        );
+
+        expect(carryCredit.scopes).toEqual(["ALL"]);
+        expect(carryCredit.defaultScopes).toEqual([]);
+        expect(carryCredit.actor.systemRole).toBe("USER");
+        expect(assertLeaveCapabilityScope(carryCredit, "ALL")).toBe(carryCredit);
     });
 
     it("resolves explicit USER recovery authority without changing the actor role", async () => {

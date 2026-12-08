@@ -10,17 +10,25 @@ import { generateFilename } from "@/lib/helpers/date-helpers";
 import { prisma } from "@/lib/db/prisma";
 import { createXlsxDownloadResponse } from "@/lib/server/xlsx";
 import { EXPORT_LIMITS } from "@/lib/ssot/exports";
-import type { LeaveReportEmployee } from "@/modules/leave/infrastructure/reports/report-types";
+import type {
+    LeaveReportCarryCredit,
+    LeaveReportEmployee,
+} from "@/modules/leave/infrastructure/reports/report-types";
 import { createLeaveReportWorkbook } from "@/modules/leave/infrastructure/reports/report-workbook";
 import {
     getCurrentLeaveYear,
     getLeaveYearFromDateValue,
 } from "@/modules/leave/domain/quota-year";
 import {
+    halfDaysToDays,
     signedHalfDaysToDays,
     toLeaveRequestDays,
 } from "@/modules/leave/domain/half-days";
 import { calculateEffectiveEntitlementForYearHalfDays } from "@/modules/leave/domain/quota-entitlement";
+import {
+    LEAVE_CARRY_CREDIT_CONTRIBUTION_SELECT,
+    type LeaveCarryCreditContribution,
+} from "@/modules/leave/domain/carry-credit";
 import {
     getApproverHistoryReportWhere,
     LEAVE_REPORT_STATUSES,
@@ -197,11 +205,23 @@ export async function loadCurrentTeamReportEmployees(
         },
     });
 
-    return employees.map((employee) => ({
-        ...employee,
-        leaveQuotas: toLeaveReportQuotaDays(employee.leaveQuotas, year),
-        leaveRequests: employee.leaveRequests.map(toLeaveRequestDays),
-    }));
+    const creditsByEmployee = await loadReportCarryCredits(
+        employees.map(({ id }) => id),
+        year,
+    );
+    return employees.map((employee) => {
+        const credits = creditsByEmployee.get(employee.id);
+        return {
+            ...employee,
+            leaveQuotas: toLeaveReportQuotaDays(
+                employee.leaveQuotas,
+                year,
+                credits?.contributions ?? [],
+            ),
+            carryCredits: credits?.reportCredits ?? [],
+            leaveRequests: employee.leaveRequests.map(toLeaveRequestDays),
+        };
+    });
 }
 
 export async function loadApproverHistoryReportEmployees(
@@ -218,6 +238,8 @@ export async function loadApproverHistoryReportEmployees(
         },
     });
 
+    const employeeIds = Array.from(new Set(requests.map(({ employee }) => employee.id)));
+    const creditsByEmployee = await loadReportCarryCredits(employeeIds, year);
     const employees = new Map<number, LeaveReportEmployee>();
     for (const request of requests) {
         const existingEmployee = employees.get(request.employee.id);
@@ -228,17 +250,81 @@ export async function loadApproverHistoryReportEmployees(
             continue;
         }
 
+        const credits = creditsByEmployee.get(request.employee.id);
         employees.set(request.employee.id, {
             ...request.employee,
             leaveQuotas: toLeaveReportQuotaDays(
                 request.employee.leaveQuotas,
                 year,
+                credits?.contributions ?? [],
             ),
+            carryCredits: credits?.reportCredits ?? [],
             leaveRequests: [reportRequest],
         });
     }
 
     return Array.from(employees.values());
+}
+
+type ReportEmployeeCarryCredits = {
+    contributions: LeaveCarryCreditContribution[];
+    reportCredits: LeaveReportCarryCredit[];
+};
+
+/**
+ * One credit query and one creator query for every reported employee,
+ * grouped in memory to avoid N+1.
+ */
+async function loadReportCarryCredits(
+    employeeIds: readonly number[],
+    year: number,
+): Promise<Map<number, ReportEmployeeCarryCredits>> {
+    const creditsByEmployee = new Map<number, ReportEmployeeCarryCredits>();
+    if (employeeIds.length === 0) {
+        return creditsByEmployee;
+    }
+
+    const credits = await prisma.leaveCarryCredit.findMany({
+        where: { employeeId: { in: [...employeeIds] }, year: { lte: year } },
+        select: {
+            employeeId: true,
+            ...LEAVE_CARRY_CREDIT_CONTRIBUTION_SELECT,
+            referenceNo: true,
+            createdById: true,
+            isSelfGrant: true,
+            createdAt: true,
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    });
+    const creatorIds = Array.from(new Set(credits.map(({ createdById }) => createdById)));
+    const creators = creatorIds.length === 0
+        ? []
+        : await prisma.user.findMany({
+            where: { id: { in: creatorIds } },
+            select: { id: true, name: true },
+        });
+    const creatorNames = new Map(creators.map(({ id, name }) => [id, name]));
+
+    for (const credit of credits) {
+        const entry = creditsByEmployee.get(credit.employeeId)
+            ?? { contributions: [], reportCredits: [] };
+        entry.contributions.push({
+            leaveType: credit.leaveType,
+            year: credit.year,
+            halfDays: credit.halfDays,
+        });
+        entry.reportCredits.push({
+            leaveType: credit.leaveType,
+            year: credit.year,
+            days: halfDaysToDays(credit.halfDays),
+            referenceNo: credit.referenceNo,
+            createdByName: creatorNames.get(credit.createdById) ?? null,
+            createdAt: credit.createdAt,
+            isSelfGrant: credit.isSelfGrant,
+        });
+        creditsByEmployee.set(credit.employeeId, entry);
+    }
+    return creditsByEmployee;
 }
 
 function createApproverHistoryWhere(
@@ -298,9 +384,10 @@ type LeaveReportQuotaSnapshot = Pick<
     | "usedHalfDays"
 >;
 
-function toLeaveReportQuotaDays(
+export function toLeaveReportQuotaDays(
     quotas: readonly LeaveReportQuotaSnapshot[],
     year: number,
+    credits: readonly LeaveCarryCreditContribution[],
 ): LeaveReportEmployee["leaveQuotas"] {
     const latestByType = new Map<LeaveType, LeaveReportQuotaSnapshot>();
     for (const quota of quotas) {
@@ -317,6 +404,7 @@ function toLeaveReportQuotaDays(
                 leaveType,
                 year,
                 latestQuota: latestByType.get(leaveType),
+                credits,
             }),
         ),
     }));

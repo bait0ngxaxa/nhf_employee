@@ -40,6 +40,7 @@ const EMPTY_LEAVE_PRESENTATION_CAPABILITIES: LeavePresentationCapabilities =
         canRequestOwnNotTaken: false,
         canConfirmAssignedNotTaken: false,
         canManageApprovers: false,
+        canManageCarryCredits: false,
         canManageRecovery: false,
     });
 

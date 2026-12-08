@@ -20,6 +20,12 @@ vi.mock("@/lib/db/prisma", () => ({
             count: vi.fn(),
             findMany: vi.fn(),
         },
+        leaveCarryCredit: {
+            findMany: vi.fn(),
+        },
+        user: {
+            findMany: vi.fn(),
+        },
     },
 }));
 
@@ -30,6 +36,31 @@ describe("leave report export queries", () => {
         vi.mocked(prisma.employee.findMany).mockResolvedValue([]);
         vi.mocked(prisma.leaveRequest.count).mockResolvedValue(0);
         vi.mocked(prisma.leaveRequest.findMany).mockResolvedValue([]);
+        vi.mocked(prisma.leaveCarryCredit.findMany).mockResolvedValue([]);
+        vi.mocked(prisma.user.findMany).mockResolvedValue([]);
+    });
+
+    it("loads legacy carry credits for all reported employees in one query", async () => {
+        const first = createHistoricalRequest(101, 301, "leave-1");
+        const second = createHistoricalRequest(101, 302, "leave-2");
+        second.employee = { ...second.employee, id: 302 };
+        vi.mocked(prisma.leaveRequest.findMany).mockResolvedValueOnce([first, second] as never);
+        vi.mocked(prisma.leaveCarryCredit.findMany).mockResolvedValueOnce([
+            { employeeId: 301, leaveType: "VACATION", year: 2031, halfDays: 10 },
+        ] as never);
+
+        const employees = await loadApproverHistoryReportEmployees(101, 2031);
+
+        expect(prisma.leaveCarryCredit.findMany).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(prisma.leaveCarryCredit.findMany).mock.calls[0]?.[0]?.where).toEqual({
+            employeeId: { in: [301, 302] },
+            year: { lte: 2031 },
+        });
+        const vacationOf = (id: number): number | undefined => employees
+            .find((employee) => employee.id === id)?.leaveQuotas
+            .find((quota) => quota.leaveType === "VACATION")?.effectiveTotalDays;
+        expect(vacationOf(301)).toBe(11);
+        expect(vacationOf(302)).toBe(6);
     });
 
     it("counts approver history from approverId and does not filter current employee state", async () => {

@@ -71,6 +71,10 @@ vi.mock("./ApproverManagement", () => ({
     ApproverManagement: () => <div data-testid="approver-management" />,
 }));
 
+vi.mock("./LeaveCarryCreditManagement", () => ({
+    LeaveCarryCreditManagement: () => <div data-testid="carry-credit-management" />,
+}));
+
 vi.mock("./LeaveReportsDashboard", () => ({
     LeaveReportsDashboard: () => <div data-testid="leave-reports" />,
 }));
@@ -85,6 +89,7 @@ const DEFAULT_LEAVE_CAPABILITIES: LeavePresentationCapabilities = {
     canRequestOwnNotTaken: true,
     canConfirmAssignedNotTaken: true,
     canManageApprovers: false,
+    canManageCarryCredits: false,
     canManageRecovery: false,
 };
 
@@ -137,6 +142,7 @@ describe("LeaveManagementSection permissions", () => {
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
                 canReadOwnRequests: false,
+                canManageCarryCredits: false,
                 canManageRecovery: true,
             },
         });
@@ -320,6 +326,42 @@ describe("LeaveManagementSection permissions", () => {
         expect(screen.getByRole("button", { name: "รีพอร์ต" })).toBeInTheDocument();
     });
 
+    it("shows the legacy carry credit tab only with its capability", async () => {
+        mockDashboardUser({
+            role: "ADMIN",
+            isManager: false,
+            canApproveLeave: false,
+            canViewLeaveReports: false,
+            leaveCapabilities: {
+                ...DEFAULT_LEAVE_CAPABILITIES,
+                canManageCarryCredits: true,
+            },
+        });
+
+        const { unmount } = render(<LeaveManagementSection routeTab="carry-credits" />);
+
+        await waitFor(() => {
+            expect(screen.getByTestId("leave-tabs")).toHaveAttribute("data-active-tab", "carry-credits");
+        });
+        expect(screen.getByRole("button", { name: "ยอดลาสะสมเดิม" })).toBeInTheDocument();
+        unmount();
+
+        mockDashboardUser({
+            role: "ADMIN",
+            isManager: false,
+            canApproveLeave: false,
+            canViewLeaveReports: false,
+            leaveCapabilities: DEFAULT_LEAVE_CAPABILITIES,
+        });
+        render(<LeaveManagementSection routeTab="carry-credits" />);
+
+        await waitFor(() => {
+            expect(screen.getByTestId("leave-tabs")).toBeInTheDocument();
+        });
+        expect(screen.queryByRole("button", { name: "ยอดลาสะสมเดิม" })).not.toBeInTheDocument();
+        expect(screen.getByTestId("leave-tabs")).not.toHaveAttribute("data-active-tab", "carry-credits");
+    });
+
     it("shows recovery only when recovery capability is projected", async () => {
         mockDashboardUser({
             role: "ADMIN",
@@ -329,6 +371,7 @@ describe("LeaveManagementSection permissions", () => {
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
                 canReadOwnRequests: false,
+                canManageCarryCredits: false,
                 canManageRecovery: true,
             },
         });
@@ -352,6 +395,7 @@ describe("LeaveManagementSection permissions", () => {
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
                 canReadOwnRequests: false,
+                canManageCarryCredits: false,
                 canManageRecovery: true,
             },
         });
@@ -374,6 +418,7 @@ describe("LeaveManagementSection permissions", () => {
             canViewLeaveReports: false,
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
+                canManageCarryCredits: false,
                 canManageRecovery: true,
             },
         });
@@ -422,6 +467,7 @@ describe("LeaveManagementSection permissions", () => {
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
                 canManageApprovers: true,
+                canManageCarryCredits: false,
                 canManageRecovery: false,
             },
         });
@@ -440,6 +486,7 @@ describe("LeaveManagementSection permissions", () => {
             canApproveLeave: false,
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
+                canManageCarryCredits: false,
                 canManageRecovery: true,
             },
         });
@@ -454,6 +501,7 @@ describe("LeaveManagementSection permissions", () => {
             canApproveLeave: false,
             leaveCapabilities: {
                 ...DEFAULT_LEAVE_CAPABILITIES,
+                canManageCarryCredits: false,
                 canManageRecovery: false,
             },
         });

@@ -244,6 +244,7 @@ const VALID_LEAVE_TABS = new Set<string>([
     "recovery",
     "reports",
     "approver-settings",
+    "carry-credits",
 ]);
 const VALID_STOCK_TABS = new Set<string>(Object.values(STOCK_DASHBOARD_TABS));
 const VALID_ROUTINE_TABS = new Set<string>([
@@ -388,6 +389,8 @@ export const API_ROUTES = {
         request: "/api/leave/request",
         notTaken: "/api/leave/not-taken",
         approvers: "/api/leave/approvers",
+        carryCredits: "/api/leave/carry-credits",
+        carryCreditPreview: "/api/leave/carry-credits/preview",
         decision: "/api/leave/decision",
         export: "/api/leave/export",
         attachmentById: (id: string): string =>

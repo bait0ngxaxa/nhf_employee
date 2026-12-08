@@ -443,4 +443,82 @@ describe("formatAuditLogDisplay", () => {
             expect(result.changedFields).toEqual(["เหตุผลพิเศษได้รับการแก้ไข"]);
         });
     });
+
+    describe("leave carry credits", () => {
+        const metadata = {
+            carryCreditId: "cm0credit0001",
+            employeeId: 41,
+            employeeName: "สมชาย ใจดี",
+            leaveType: "VACATION",
+            year: 2027,
+            isSelfGrant: true,
+        };
+
+        it("summarizes a grant with days, reference and a self-grant marker", () => {
+            const result = formatAuditLogDisplay({
+                action: "LEAVE_CARRY_CREDIT_GRANT",
+                entityType: "LeaveCarryCredit",
+                entityId: null,
+                details: {
+                    before: { effectiveEntitlementDays: 6 },
+                    after: {
+                        effectiveEntitlementDays: 11,
+                        creditDays: 5,
+                        referenceNo: "HR-2027-001",
+                    },
+                    metadata,
+                },
+            });
+
+            expect(result.entityLabel).toBe("ยอดลาสะสมเดิม");
+            expect(result.summary).toBe("เพิ่มยอดลาสะสมเดิม (ลาพักร้อน) ให้ สมชาย ใจดี 5 วัน (อ้างอิง HR-2027-001) · เพิ่มให้ตนเอง");
+            expect(result.changedFields).toEqual([
+                "สิทธิรวมปีนี้: 6 → 11 วัน",
+                "พนักงานเป้าหมายเป็นผู้บันทึกเอง",
+            ]);
+        });
+
+        it("summarizes a correction with old and new values and change markers only", () => {
+            const result = formatAuditLogDisplay({
+                action: "LEAVE_CARRY_CREDIT_UPDATE",
+                entityType: "LeaveCarryCredit",
+                entityId: null,
+                details: {
+                    before: { effectiveEntitlementDays: 11, creditDays: 5, referenceNo: "HR-1" },
+                    after: { effectiveEntitlementDays: 10.5, creditDays: 4.5, referenceNo: "HR-2" },
+                    metadata: {
+                        ...metadata,
+                        isSelfGrant: false,
+                        changedFields: ["days", "referenceNo", "reason"],
+                        hasCorrectionReason: true,
+                        isSelfCorrection: true,
+                    },
+                },
+            });
+
+            expect(result.summary).toBe("แก้ไขยอดลาสะสมเดิม (ลาพักร้อน) ให้ สมชาย ใจดี 5 → 4.5 วัน (อ้างอิง HR-2)");
+            expect(result.changedFields).toEqual([
+                "สิทธิรวมปีนี้: 11 → 10.5 วัน",
+                "เลขที่อ้างอิง: HR-1 → HR-2",
+                "แก้ไข: จำนวนวัน, เลขที่อ้างอิง, เหตุผลและหลักฐาน",
+                "ระบุเหตุผลการแก้ไขแล้ว (ดูได้ในประวัติยอดลาสะสมเดิม)",
+                "พนักงานเป้าหมายเป็นผู้แก้ไขเอง",
+            ]);
+        });
+
+        it("never prints a correction reason left in a stored record", () => {
+            const result = formatAuditLogDisplay({
+                action: "LEAVE_CARRY_CREDIT_UPDATE",
+                entityType: "LeaveCarryCredit",
+                entityId: null,
+                details: {
+                    before: { effectiveEntitlementDays: 11, creditDays: 5, referenceNo: "HR-1", reason: "ข้อความเดิม" },
+                    after: { effectiveEntitlementDays: 10.5, creditDays: 4.5, referenceNo: "HR-1", reason: "ข้อความใหม่" },
+                    metadata: { ...metadata, isSelfGrant: false, correctionReason: "ข้อความเหตุผล" },
+                },
+            });
+
+            expect(JSON.stringify(result)).not.toContain("ข้อความ");
+        });
+    });
 });

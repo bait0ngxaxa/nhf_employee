@@ -24,7 +24,7 @@ const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype
 describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (channel) => {
     const onClose = vi.fn();
     function mount(): void {
-        const quotas = [{ id: "quota", employeeId: 1, year: 2026, leaveType: "SICK" as const, totalDays: 30, usedDays: 0, carryBalanceDays: 0, effectiveTotalDays: 30, remainingDays: 30 }];
+        const quotas = [{ id: "quota", employeeId: 1, year: 2026, leaveType: "SICK" as const, totalDays: 30, usedDays: 0, carryBalanceDays: 0, carryCreditDays: 0, effectiveTotalDays: 30, remainingDays: 30 }];
         render(<SWRConfig value={{ provider: () => new Map() }}>
             {channel === "dashboard" ? <LeaveRequestForm open quotas={quotas} onCancel={onClose} onSuccess={vi.fn()} />
                 : <LiffLeaveRequestForm open quotas={quotas} onOpenChange={onClose} onSuccess={vi.fn()} />}

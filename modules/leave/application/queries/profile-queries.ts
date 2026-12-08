@@ -14,7 +14,7 @@ import {
     type LeaveHistoryFilters,
     type LeaveHistoryMetadata,
 } from "@/modules/leave/application/queries/history-filters";
-import { type toLeaveQuotaDays, toLeaveRequestDays } from "@/modules/leave/domain/half-days";
+import { toLeaveRequestDays } from "@/modules/leave/domain/half-days";
 import { getCurrentLeaveYear } from "@/modules/leave/domain/quota-year";
 
 const EMPLOYEE_LEAVE_HISTORY_INCLUDE = {
@@ -34,13 +34,12 @@ const EMPLOYEE_LEAVE_HISTORY_INCLUDE = {
 type StoredEmployeeLeaveRequest = Prisma.LeaveRequestGetPayload<{
     include: typeof EMPLOYEE_LEAVE_HISTORY_INCLUDE;
 }>;
-type StoredLeaveQuota = Prisma.LeaveQuotaGetPayload<Record<string, never>>;
 type EmployeeLeaveRequestWithAttachments = ReturnType<
     typeof withLeaveAttachmentSummaries<StoredEmployeeLeaveRequest>
 >;
 
 export interface EmployeeLeaveProfileData {
-    quotas: Array<ReturnType<typeof toLeaveQuotaDays<StoredLeaveQuota>>>;
+    quotas: Awaited<ReturnType<typeof getEmployeeLeaveQuotaProjection>>;
     history: Array<ReturnType<typeof toLeaveRequestDays<EmployeeLeaveRequestWithAttachments>>>;
     metadata: LeaveHistoryMetadata;
 }

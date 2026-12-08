@@ -58,6 +58,54 @@ describe("leave report workbook", () => {
         expect(loaded.worksheets[1].getCell("J2").numFmt).toBe("0.#");
     });
 
+    it("adds a legacy carry credit sheet with Thai labels when credits exist", async () => {
+        const employee = createEmployee();
+        employee.carryCredits = [{
+            leaveType: "VACATION",
+            year: 2027,
+            days: 5,
+            referenceNo: "HR-2027-001",
+            createdByName: "ผู้ดูแลระบบ",
+            createdAt: new Date("2027-02-01T00:00:00.000Z"),
+            isSelfGrant: true,
+        }];
+        const loaded = new ExcelJS.Workbook();
+        await loaded.xlsx.load(await createLeaveReportWorkbook([employee]).xlsx.writeBuffer());
+
+        expect(loaded.worksheets.map((sheet) => sheet.name)).toEqual([
+            "สรุปรายคน",
+            "รายละเอียดคำขอลา",
+            "ยอดลาสะสมเดิม",
+        ]);
+        const sheet = loaded.getWorksheet("ยอดลาสะสมเดิม");
+        expect(sheet?.getRow(1).values).toEqual([
+            undefined,
+            "ชื่อ-นามสกุล",
+            "แผนก",
+            "ประเภทการลา",
+            "จำนวนวัน",
+            "ปีการลา",
+            "เลขที่อ้างอิง",
+            "ผู้บันทึก",
+            "วันที่บันทึก",
+            "เพิ่มให้ตนเอง",
+        ]);
+        expect(sheet?.getCell("A2").value).toBe("สมหญิง รักงาน");
+        expect(sheet?.getCell("C2").value).toBe("ลาพักร้อน");
+        expect(sheet?.getCell("D2").value).toBe(5);
+        expect(sheet?.getCell("E2").value).toBe(2027);
+        expect(sheet?.getCell("E2").numFmt).toBe("0");
+        expect(sheet?.getCell("F2").value).toBe("HR-2027-001");
+        expect(sheet?.getCell("H2").type).toBe(ExcelJS.ValueType.Date);
+        expect(sheet?.getCell("I2").value).toBe("ใช่");
+    });
+
+    it("omits the carry credit sheet when no reported employee has a credit", async () => {
+        const loaded = new ExcelJS.Workbook();
+        await loaded.xlsx.load(await createLeaveReportWorkbook([createEmployee()]).xlsx.writeBuffer());
+        expect(loaded.getWorksheet("ยอดลาสะสมเดิม")).toBeUndefined();
+    });
+
     it("creates a detail-only workbook without quota summary headers", async () => {
         const workbook = createLeaveReportWorkbook([createEmployee()], {
             includeSummarySheet: false,
@@ -101,6 +149,7 @@ function createEmployee(): LeaveReportEmployee {
         position: "ผู้ประสานงาน",
         dept: { name: "โครงการ" },
         leaveQuotas: [],
+        carryCredits: [],
         leaveRequests: [
             {
                 id: "leave-1",

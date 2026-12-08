@@ -23,6 +23,7 @@ export const LEAVE_CAPABILITIES = [
     "leave.cancellation.decide",
     "leave.request.not_taken",
     "leave.approver.manage",
+    "leave.carry_credit.manage",
     "leave.recovery.manage",
 ] as const;
 
@@ -120,6 +121,7 @@ export function defaultLeaveScopes(
         case "leave.request.not_taken":
             return ["OWN", "ASSIGNED"];
         case "leave.approver.manage":
+        case "leave.carry_credit.manage":
         case "leave.recovery.manage":
             return [];
     }
@@ -259,6 +261,10 @@ export async function getLeavePresentationCapabilities(
         ),
         canManageApprovers: hasLeaveScope(
             project("leave.approver.manage"),
+            "ALL",
+        ),
+        canManageCarryCredits: hasLeaveScope(
+            project("leave.carry_credit.manage"),
             "ALL",
         ),
         canManageRecovery: hasLeaveScope(

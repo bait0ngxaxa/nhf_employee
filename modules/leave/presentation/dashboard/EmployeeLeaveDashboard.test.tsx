@@ -149,6 +149,7 @@ const baseModel: EmployeeLeaveDashboardModel = {
     sickQuota: {
         totalDays: 0,
         carryBalanceDays: 0,
+        carryCreditDays: 0,
         effectiveTotalDays: 0,
         usedDays: 0,
         remainingDays: 0,
@@ -156,6 +157,7 @@ const baseModel: EmployeeLeaveDashboardModel = {
     personalQuota: {
         totalDays: 0,
         carryBalanceDays: 0,
+        carryCreditDays: 0,
         effectiveTotalDays: 0,
         usedDays: 0,
         remainingDays: 0,
@@ -163,6 +165,7 @@ const baseModel: EmployeeLeaveDashboardModel = {
     vacationQuota: {
         totalDays: 0,
         carryBalanceDays: 0,
+        carryCreditDays: 0,
         effectiveTotalDays: 0,
         usedDays: 0,
         remainingDays: 0,

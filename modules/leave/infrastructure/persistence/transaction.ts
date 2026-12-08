@@ -19,6 +19,28 @@ export async function lockLeaveRequestRow(
     `;
 }
 
+type LeaveCarryCreditAuditAction = Extract<
+    LeaveContractedAuditAction,
+    `LEAVE_CARRY_CREDIT_${string}`
+>;
+
+export async function createLeaveCarryCreditAuditInTransaction<
+    Action extends LeaveCarryCreditAuditAction,
+>(
+    tx: Prisma.TransactionClient,
+    action: Action,
+    actor: { userId: number; userEmail: string },
+    details: LeaveAuditDetailsFor<Action>,
+): Promise<void> {
+    await appendAuditInTransaction(tx, {
+        action,
+        entityType: "LeaveCarryCredit",
+        userId: actor.userId,
+        userEmail: actor.userEmail,
+        details,
+    });
+}
+
 type LeaveTransactionAuditAction = Extract<
     LeaveContractedAuditAction,
     `LEAVE_REQUEST_${string}`

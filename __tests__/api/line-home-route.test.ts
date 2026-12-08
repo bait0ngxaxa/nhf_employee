@@ -65,6 +65,7 @@ const CAPABILITIES = {
         canRequestOwnNotTaken: true,
         canConfirmAssignedNotTaken: false,
         canManageApprovers: false,
+        canManageCarryCredits: false,
         canManageRecovery: false,
     },
     canCreateOwnRoutine: true,

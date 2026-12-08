@@ -27,6 +27,7 @@ describe("useEmployeeLeaveDashboardModel", () => {
         canRequestOwnNotTaken: true,
         canConfirmAssignedNotTaken: true,
         canManageApprovers: false,
+        canManageCarryCredits: false,
         canManageRecovery: false,
     };
     const mutate = vi.fn();
@@ -70,6 +71,7 @@ describe("useEmployeeLeaveDashboardModel", () => {
                     leaveType: "SICK",
                     totalDays: 10,
                     carryBalanceDays: 0,
+                    carryCreditDays: 0,
                     effectiveTotalDays: 10,
                     usedDays: 2,
                     remainingDays: 8,
@@ -78,6 +80,7 @@ describe("useEmployeeLeaveDashboardModel", () => {
                     leaveType: "PERSONAL",
                     totalDays: 10,
                     carryBalanceDays: -3,
+                    carryCreditDays: 0,
                     effectiveTotalDays: 7,
                     usedDays: 1,
                     remainingDays: 6,
@@ -86,6 +89,7 @@ describe("useEmployeeLeaveDashboardModel", () => {
                     leaveType: "VACATION",
                     totalDays: 6,
                     carryBalanceDays: 0,
+                    carryCreditDays: 0,
                     effectiveTotalDays: 6,
                     usedDays: 0,
                     remainingDays: 6,

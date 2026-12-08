@@ -1,0 +1,288 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { SWRConfig } from "swr";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { LeaveCarryCreditManagement } from "./LeaveCarryCreditManagement";
+import { useDashboardDataContext } from "@/components/dashboard/context/dashboard/DashboardContext";
+import {
+    fetchLeaveCarryCreditOverview,
+    fetchLeaveCarryCreditPreview,
+    grantLeaveCarryCredit,
+    updateLeaveCarryCredit,
+    type LeaveCarryCreditListItem,
+    type LeaveCarryCreditOverview,
+    type LeaveCarryCreditPreview,
+} from "./api";
+
+vi.mock("./api", () => ({
+    fetchLeaveCarryCreditOverview: vi.fn(),
+    fetchLeaveCarryCreditPreview: vi.fn(),
+    grantLeaveCarryCredit: vi.fn(),
+    updateLeaveCarryCredit: vi.fn(),
+}));
+vi.mock("@/components/dashboard/context/dashboard/DashboardContext", () => ({
+    useDashboardDataContext: vi.fn(),
+}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+const CURRENT_EMPLOYEE_ID = 1;
+
+const credit: LeaveCarryCreditListItem = {
+    id: "credit-1",
+    employeeId: 42,
+    leaveType: "VACATION",
+    year: 2027,
+    days: 5,
+    referenceNo: "HR-2027-001",
+    reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
+    isSelfGrant: false,
+    createdAt: "2027-02-01T00:00:00.000Z",
+    updatedAt: "2027-02-01T00:00:00.000Z",
+    employeeName: "สมชาย ใจดี",
+    createdByName: "ผู้ดูแลระบบ",
+    isEditable: true,
+    revisions: [
+        {
+            id: "rev-1",
+            days: 6,
+            referenceNo: "HR-2027-000",
+            reason: "บันทึกจากสมุดลาฉบับเก่า",
+            correctionReason: null,
+            changedByName: "ผู้ดูแลระบบ",
+            createdAt: "2027-02-01T00:00:00.000Z",
+        },
+        {
+            id: "rev-2",
+            days: 5,
+            referenceNo: "HR-2027-001",
+            reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
+            correctionReason: "พบเอกสารฉบับแก้ไข",
+            changedByName: "เจ้าหน้าที่บุคคล",
+            createdAt: "2027-02-03T02:30:00.000Z",
+        },
+    ],
+};
+
+const overview: LeaveCarryCreditOverview = {
+    year: 2027,
+    employees: [
+        { id: CURRENT_EMPLOYEE_ID, name: "ผู้ดูแล ระบบ", departmentName: "งานบุคคล", position: "HR" },
+        { id: 42, name: "สมชาย ใจดี", departmentName: "งานกลาง", position: "เจ้าหน้าที่" },
+        { id: 43, name: "สมหญิง รักงาน", departmentName: "การเงิน", position: "นักบัญชี" },
+    ],
+    credits: [
+        credit,
+        { ...credit, id: "credit-old", employeeId: 43, employeeName: "สมหญิง รักงาน", year: 2026, isEditable: false, isSelfGrant: true },
+    ],
+};
+
+function preview(overrides: Partial<LeaveCarryCreditPreview> = {}): LeaveCarryCreditPreview {
+    return {
+        year: 2027,
+        employeeId: 43,
+        employeeName: "สมหญิง รักงาน",
+        leaveType: "PERSONAL",
+        isSelfGrant: false,
+        existingCredit: null,
+        effectiveEntitlementBeforeDays: 10,
+        effectiveEntitlementAfterDays: 12.5,
+        ...overrides,
+    };
+}
+
+function renderManagement(): void {
+    render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+            <LeaveCarryCreditManagement />
+        </SWRConfig>,
+    );
+}
+
+async function openGrantFor(name: string): Promise<HTMLElement> {
+    fireEvent.click(await screen.findByRole("button", { name: `เพิ่มยอดลาสะสมเดิมให้ ${name}` }));
+    return screen.findByRole("dialog");
+}
+
+async function chooseLeaveType(dialog: HTMLElement, label: string): Promise<void> {
+    fireEvent.keyDown(within(dialog).getByRole("combobox", { name: "ประเภทการลา" }), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: label }));
+}
+
+function fill(dialog: HTMLElement, label: string, value: string): void {
+    fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
+}
+
+afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+});
+
+beforeEach(() => {
+    // Radix Select scrolls the active option into view; jsdom has no layout.
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: vi.fn(), configurable: true });
+    vi.clearAllMocks();
+    vi.mocked(useDashboardDataContext).mockReturnValue({
+        user: { employeeId: CURRENT_EMPLOYEE_ID },
+    } as never);
+    vi.mocked(fetchLeaveCarryCreditOverview).mockResolvedValue(overview);
+    vi.mocked(fetchLeaveCarryCreditPreview).mockResolvedValue(preview());
+    vi.mocked(grantLeaveCarryCredit).mockResolvedValue({} as never);
+    vi.mocked(updateLeaveCarryCredit).mockResolvedValue({} as never);
+});
+
+describe("LeaveCarryCreditManagement", () => {
+    it("lists employees with their credits and keeps past-year records read-only", async () => {
+        renderManagement();
+
+        expect(await screen.findByText("ปีการลา 2027")).toBeInTheDocument();
+        const list = screen.getByRole("list", { name: "รายชื่อพนักงาน" });
+        expect(within(list).getAllByText("ลาพักร้อน +5 วัน")).toHaveLength(2);
+        const table = screen.getByRole("table");
+        expect(within(table).getAllByText("HR-2027-001")).toHaveLength(2);
+        expect(within(table).getByText("เพิ่มให้ตนเอง")).toBeInTheDocument();
+        expect(within(table).getByText("อ่านอย่างเดียว")).toBeInTheDocument();
+        expect(within(table).getAllByRole("button", { name: /แก้ไขยอดลาสะสมเดิม/ })).toHaveLength(1);
+    });
+
+    it("filters employees by name, position or department", async () => {
+        renderManagement();
+        const search = await screen.findByRole("searchbox", { name: "ค้นหาพนักงาน" });
+
+        fireEvent.change(search, { target: { value: "การเงิน" } });
+
+        const list = screen.getByRole("list", { name: "รายชื่อพนักงาน" });
+        expect(within(list).getByText("สมหญิง รักงาน")).toBeInTheDocument();
+        expect(within(list).queryByText("สมชาย ใจดี")).not.toBeInTheDocument();
+    });
+
+    it("validates the form with the shared schema before sending", async () => {
+        renderManagement();
+        const dialog = await openGrantFor("สมหญิง รักงาน");
+
+        fill(dialog, "จำนวนวัน", "1.3");
+        fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่มยอดลาสะสมเดิม" }));
+
+        expect(await within(dialog).findByText("ยอดลาสะสมเดิมใช้ได้เฉพาะลากิจและลาพักร้อน")).toBeInTheDocument();
+        expect(within(dialog).getByText(/เพิ่มทีละครึ่งวัน$/)).toBeInTheDocument();
+        expect(within(dialog).getByText(/กรุณาระบุเลขที่อ้างอิง/)).toBeInTheDocument();
+        expect(within(dialog).getByText(/กรุณาระบุเหตุผล/)).toBeInTheDocument();
+        expect(within(dialog).getByLabelText("จำนวนวัน")).toHaveAttribute("aria-invalid", "true");
+        expect(grantLeaveCarryCredit).not.toHaveBeenCalled();
+        expect(fetchLeaveCarryCreditPreview).not.toHaveBeenCalled();
+    });
+
+    it("shows the server preview and grants with the validated payload", async () => {
+        renderManagement();
+        const dialog = await openGrantFor("สมหญิง รักงาน");
+
+        expect(within(dialog).getByText("เลือกประเภทการลาและระบุจำนวนวันเพื่อดูผลก่อนบันทึก")).toBeInTheDocument();
+        await chooseLeaveType(dialog, "ลากิจ");
+        fill(dialog, "จำนวนวัน", "2.5");
+        expect(await within(dialog).findByText("12.5 วัน")).toBeInTheDocument();
+        expect(within(dialog).getByText("10 วัน")).toBeInTheDocument();
+        expect(fetchLeaveCarryCreditPreview).toHaveBeenLastCalledWith({ employeeId: 43, leaveType: "PERSONAL", days: 2.5 });
+
+        fill(dialog, "เลขที่อ้างอิง", "  HR-2027-009 ");
+        fill(dialog, "เหตุผลและหลักฐานที่ตรวจสอบ", "ตรวจสอบจากสมุดลาเดิมแล้ว");
+        fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่มยอดลาสะสมเดิม" }));
+
+        await waitFor(() => expect(grantLeaveCarryCredit).toHaveBeenCalledWith({
+            employeeId: 43,
+            leaveType: "PERSONAL",
+            days: 2.5,
+            referenceNo: "HR-2027-009",
+            reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
+        }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(fetchLeaveCarryCreditOverview).toHaveBeenCalledTimes(2);
+    });
+
+    it("warns without blocking when the target is the current user", async () => {
+        renderManagement();
+        const dialog = await openGrantFor("ผู้ดูแล ระบบ");
+
+        expect(within(dialog).getByRole("alert")).toHaveTextContent("คุณกำลังบันทึกยอดลาสะสมเดิมให้ตนเอง");
+        expect(within(dialog).getByRole("button", { name: "เพิ่มยอดลาสะสมเดิม" })).toBeEnabled();
+    });
+
+    it("blocks a second grant of the same type and points to correction", async () => {
+        vi.mocked(fetchLeaveCarryCreditPreview).mockResolvedValue(preview({
+            existingCredit: { ...credit, employeeId: 43, leaveType: "PERSONAL" },
+        }));
+        renderManagement();
+        const dialog = await openGrantFor("สมหญิง รักงาน");
+
+        await chooseLeaveType(dialog, "ลากิจ");
+        fill(dialog, "จำนวนวัน", "1");
+
+        expect(await within(dialog).findByText(/มียอดลาสะสมเดิมประเภทนี้แล้ว/)).toBeInTheDocument();
+        expect(within(dialog).getByRole("button", { name: "เพิ่มยอดลาสะสมเดิม" })).toBeDisabled();
+    });
+
+    it("shows preview and save failures as safe Thai messages", async () => {
+        vi.mocked(fetchLeaveCarryCreditPreview).mockRejectedValue(new Error("เพิ่มยอดลาสะสมเดิมได้เฉพาะพนักงานที่ยังปฏิบัติงานอยู่"));
+        vi.mocked(grantLeaveCarryCredit).mockRejectedValue(new Error("เคยเพิ่มยอดลาสะสมเดิมประเภทนี้ให้พนักงานคนนี้แล้ว"));
+        renderManagement();
+        const dialog = await openGrantFor("สมหญิง รักงาน");
+
+        await chooseLeaveType(dialog, "ลาพักร้อน");
+        fill(dialog, "จำนวนวัน", "1");
+        expect(await within(dialog).findByText("เพิ่มยอดลาสะสมเดิมได้เฉพาะพนักงานที่ยังปฏิบัติงานอยู่")).toBeInTheDocument();
+
+        fill(dialog, "เลขที่อ้างอิง", "HR-1");
+        fill(dialog, "เหตุผลและหลักฐานที่ตรวจสอบ", "ตรวจสอบจากสมุดลาเดิมแล้ว");
+        fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่มยอดลาสะสมเดิม" }));
+
+        expect(await within(dialog).findByRole("alert")).toHaveTextContent("เคยเพิ่มยอดลาสะสมเดิมประเภทนี้ให้พนักงานคนนี้แล้ว");
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+
+    it("shows the read-only revision history oldest first in the edit dialog", async () => {
+        vi.mocked(fetchLeaveCarryCreditPreview).mockResolvedValue(preview({ employeeId: 42, existingCredit: credit }));
+        renderManagement();
+        fireEvent.click(await screen.findByRole("button", { name: "แก้ไขยอดลาสะสมเดิมของ สมชาย ใจดี" }));
+        const dialog = await screen.findByRole("dialog");
+
+        const history = within(dialog).getByRole("region", { name: "ประวัติการบันทึกและแก้ไข" });
+        const entries = within(history).getAllByRole("listitem");
+        expect(entries).toHaveLength(2);
+        expect(entries[0]).toHaveTextContent("บันทึกครั้งแรก");
+        expect(entries[0]).toHaveTextContent("6 วัน · อ้างอิง HR-2027-000");
+        expect(entries[0]).toHaveTextContent("บันทึกจากสมุดลาฉบับเก่า");
+        expect(entries[0]).not.toHaveTextContent("เหตุผลการแก้ไข");
+        expect(entries[1]).toHaveTextContent("แก้ไขครั้งที่ 1");
+        expect(entries[1]).toHaveTextContent("เจ้าหน้าที่บุคคล");
+        expect(entries[1]).toHaveTextContent("เหตุผลการแก้ไข: พบเอกสารฉบับแก้ไข");
+        expect(within(history).queryByRole("textbox")).not.toBeInTheDocument();
+        expect(within(history).queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("requires a correction reason and updates the current-year credit", async () => {
+        vi.mocked(fetchLeaveCarryCreditPreview).mockResolvedValue(preview({
+            employeeId: 42,
+            leaveType: "VACATION",
+            existingCredit: credit,
+            effectiveEntitlementBeforeDays: 11,
+            effectiveEntitlementAfterDays: 10,
+        }));
+        renderManagement();
+        fireEvent.click(await screen.findByRole("button", { name: "แก้ไขยอดลาสะสมเดิมของ สมชาย ใจดี" }));
+        const dialog = await screen.findByRole("dialog");
+
+        expect(within(dialog).getByRole("combobox", { name: "ประเภทการลา" })).toBeDisabled();
+        fill(dialog, "จำนวนวัน", "4");
+        fireEvent.click(within(dialog).getByRole("button", { name: "บันทึกการแก้ไข" }));
+        expect(await within(dialog).findByText(/กรุณาระบุเหตุผลการแก้ไข/)).toBeInTheDocument();
+        expect(updateLeaveCarryCredit).not.toHaveBeenCalled();
+
+        fill(dialog, "เหตุผลการแก้ไข", "บันทึกจำนวนวันผิด");
+        fireEvent.click(within(dialog).getByRole("button", { name: "บันทึกการแก้ไข" }));
+
+        await waitFor(() => expect(updateLeaveCarryCredit).toHaveBeenCalledWith({
+            carryCreditId: "credit-1",
+            days: 4,
+            referenceNo: "HR-2027-001",
+            reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
+            correctionReason: "บันทึกจำนวนวันผิด",
+        }));
+    });
+});

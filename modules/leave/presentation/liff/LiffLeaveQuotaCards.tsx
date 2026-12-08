@@ -48,6 +48,7 @@ function QuotaCard({
     quota: LiffLeaveQuotaSummary | undefined;
 }): ReactElement {
     const remaining = quota?.remainingDays ?? 0;
+    const carryCredit = quota?.carryCreditDays ?? 0;
     const used = quota?.usedDays ?? 0;
     const total = quota?.effectiveTotalDays ?? 0;
     const progressMax = Math.max(total, used, 1);
@@ -87,6 +88,11 @@ function QuotaCard({
             <p className="mt-1.5 text-xs font-medium leading-4 text-content-muted">
                 ใช้แล้ว {formatLeaveDays(used)} วัน
             </p>
+            {carryCredit > 0 ? (
+                <p className="mt-0.5 text-xs font-medium leading-4 text-content-muted">
+                    รวมยอดสะสมเดิม +{formatLeaveDays(carryCredit)} วัน
+                </p>
+            ) : null}
         </article>
     );
 }

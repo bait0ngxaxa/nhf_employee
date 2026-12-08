@@ -86,6 +86,7 @@ const CAPABILITY_ADMINISTRATION_METADATA: Readonly<
     "leave.cancellation.decide": CENTRAL_WITH_DEFAULT_POLICY,
     "leave.request.not_taken": CENTRAL_WITH_DEFAULT_POLICY,
     "leave.approver.manage": CENTRAL_ONLY,
+    "leave.carry_credit.manage": CENTRAL_ONLY,
     "leave.recovery.manage": CENTRAL_ONLY,
 
     "audit.read": CENTRAL_ONLY,

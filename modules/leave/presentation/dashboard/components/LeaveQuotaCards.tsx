@@ -15,6 +15,7 @@ interface QuotaCardProps {
     total: number;
     annualTotal: number;
     carryBalance?: number;
+    carryCredit?: number;
     note: string;
     theme: {
         valueColor: string;
@@ -29,6 +30,7 @@ function QuotaCard({
     total,
     annualTotal,
     carryBalance,
+    carryCredit,
     note,
     theme,
 }: QuotaCardProps) {
@@ -71,6 +73,11 @@ function QuotaCard({
                         >
                             {carryBalance < 0 ? "ยอดเกินสิทธิ์ยกมา" : "ยอดยกมา"}{" "}
                             {formatSignedDays(carryBalance)} วัน
+                        </p>
+                    ) : null}
+                    {carryCredit !== undefined && carryCredit > 0 ? (
+                        <p className="break-words tabular-nums text-content-muted">
+                            รวมยอดลาสะสมเดิม {formatSignedDays(carryCredit)} วัน
                         </p>
                     ) : null}
                 </div>
@@ -127,6 +134,7 @@ export function LeaveQuotaCards({ sickQuota, personalQuota, vacationQuota }: Lea
                 total={personalQuota.effectiveTotalDays}
                 annualTotal={personalQuota.totalDays}
                 carryBalance={personalQuota.carryBalanceDays}
+                carryCredit={personalQuota.carryCreditDays}
                 note="สิทธิรวมหลังยอดยกมา"
                 theme={{
                     valueColor: "text-content-strong",
@@ -140,6 +148,7 @@ export function LeaveQuotaCards({ sickQuota, personalQuota, vacationQuota }: Lea
                 total={vacationQuota.effectiveTotalDays}
                 annualTotal={vacationQuota.totalDays}
                 carryBalance={vacationQuota.carryBalanceDays}
+                carryCredit={vacationQuota.carryCreditDays}
                 note="สิทธิรวมหลังยอดยกมา"
                 theme={{
                     valueColor: "text-content-strong",

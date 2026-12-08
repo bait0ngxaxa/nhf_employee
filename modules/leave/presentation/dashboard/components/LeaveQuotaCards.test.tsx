@@ -7,6 +7,7 @@ import type { LeaveQuotaBalance } from "../hooks/useLeaveProfile";
 const SICK_QUOTA: LeaveQuotaBalance = {
     totalDays: 30,
     carryBalanceDays: 0,
+    carryCreditDays: 0,
     effectiveTotalDays: 30,
     usedDays: 20,
     remainingDays: 10,
@@ -17,6 +18,7 @@ function renderCards(
     vacationQuota: LeaveQuotaBalance = {
         totalDays: 6,
         carryBalanceDays: 0,
+        carryCreditDays: 0,
         effectiveTotalDays: 6,
         usedDays: 0,
         remainingDays: 6,
@@ -32,10 +34,42 @@ function renderCards(
 }
 
 describe("LeaveQuotaCards", () => {
+    it("shows the legacy carry credit included in the carry only when present", () => {
+        renderCards(
+            {
+                totalDays: 10,
+                carryBalanceDays: 0,
+                carryCreditDays: 0,
+                effectiveTotalDays: 10,
+                usedDays: 0,
+                remainingDays: 10,
+            },
+            {
+                totalDays: 6,
+                carryBalanceDays: 5,
+                carryCreditDays: 5,
+                effectiveTotalDays: 11,
+                usedDays: 0,
+                remainingDays: 11,
+            },
+        );
+
+        const vacationCard = screen.getByText("ลาพักร้อน").closest("[data-slot='card']");
+        const personalCard = screen.getByText("ลากิจ").closest("[data-slot='card']");
+        if (!(vacationCard instanceof HTMLElement) || !(personalCard instanceof HTMLElement)) {
+            throw new Error("ไม่พบการ์ดโควต้า");
+        }
+        expect(within(vacationCard).getByText("ยอดยกมา +5 วัน")).toBeInTheDocument();
+        expect(within(vacationCard).getByText("รวมยอดลาสะสมเดิม +5 วัน")).toBeInTheDocument();
+        expect(within(vacationCard).getByText("11")).toBeInTheDocument();
+        expect(within(personalCard).queryByText(/ยอดลาสะสมเดิม/)).not.toBeInTheDocument();
+    });
+
     it("shows positive carry and the authoritative remaining balance", () => {
         renderCards({
             totalDays: 10,
             carryBalanceDays: 7,
+            carryCreditDays: 0,
             effectiveTotalDays: 17,
             usedDays: 5,
             remainingDays: 12,
@@ -54,6 +88,7 @@ describe("LeaveQuotaCards", () => {
         renderCards({
             totalDays: 10,
             carryBalanceDays: -2,
+            carryCreditDays: 0,
             effectiveTotalDays: 8,
             usedDays: 7,
             remainingDays: 1,
@@ -66,6 +101,7 @@ describe("LeaveQuotaCards", () => {
         renderCards({
             totalDays: 10,
             carryBalanceDays: -12,
+            carryCreditDays: 0,
             effectiveTotalDays: -2,
             usedDays: 0,
             remainingDays: -2,
@@ -84,6 +120,7 @@ describe("LeaveQuotaCards", () => {
         renderCards({
             totalDays: 10,
             carryBalanceDays: -12,
+            carryCreditDays: 0,
             effectiveTotalDays: -2,
             usedDays: 1,
             remainingDays: -3,

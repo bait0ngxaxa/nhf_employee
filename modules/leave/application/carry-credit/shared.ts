@@ -1,0 +1,175 @@
+import type { LeaveCarryCredit, LeaveQuota, Prisma } from "@prisma/client";
+
+import { getEmployeeDisplayName } from "@/modules/employee";
+import type { LeaveAuthorizationContext } from "@/modules/leave/application/authorization";
+import { projectLeaveQuotas } from "@/modules/leave/application/queries/quota-projection";
+import { signedHalfDaysToDays, halfDaysToDays } from "@/modules/leave/domain/half-days";
+import { calculateEffectiveEntitlementHalfDays } from "@/modules/leave/domain/quota-accounting";
+import type { CarryCreditLeaveType } from "@/modules/leave/domain/carry-credit";
+import { lockEmployeeRows } from "@/modules/leave/infrastructure/persistence/transaction";
+
+export const LEAVE_CARRY_CREDIT_CAPABILITY = "leave.carry_credit.manage";
+
+export const LEAVE_CARRY_CREDIT_ERROR_MESSAGES = Object.freeze({
+    employeeNotFound: "ไม่พบข้อมูลพนักงาน",
+    employeeInactive: "เพิ่มยอดลาสะสมเดิมได้เฉพาะพนักงานที่ยังปฏิบัติงานอยู่",
+    duplicate: "เคยเพิ่มยอดลาสะสมเดิมประเภทนี้ให้พนักงานคนนี้แล้ว",
+    creditNotFound: "ไม่พบรายการยอดลาสะสมเดิม",
+    pastYearReadOnly: "รายการยอดลาสะสมเดิมของปีที่ผ่านมาแก้ไขไม่ได้",
+    forbidden: "คุณไม่มีสิทธิ์จัดการยอดลาสะสมเดิม",
+    failed: "บันทึกยอดลาสะสมเดิมไม่สำเร็จ กรุณาลองใหม่",
+    loadFailed: "โหลดข้อมูลยอดลาสะสมเดิมไม่สำเร็จ กรุณาลองใหม่",
+});
+
+/** A safe, client-facing failure; technical detail stays in server logs. */
+export class LeaveCarryCreditError extends Error {
+    readonly statusCode: number;
+
+    constructor(message: string, statusCode: number) {
+        super(message);
+        this.name = "LeaveCarryCreditError";
+        this.statusCode = statusCode;
+    }
+}
+
+export type LeaveCarryCreditActor = {
+    userEmail: string;
+    authorization: LeaveAuthorizationContext;
+};
+
+export type LeaveCarryCreditView = {
+    id: string;
+    employeeId: number;
+    leaveType: CarryCreditLeaveType;
+    year: number;
+    days: number;
+    referenceNo: string;
+    reason: string;
+    isSelfGrant: boolean;
+    createdAt: string;
+    updatedAt: string;
+};
+
+export type LeaveCarryCreditMutationResult = {
+    credit: LeaveCarryCreditView;
+    changed: boolean;
+    effectiveEntitlementBeforeDays: number;
+    effectiveEntitlementAfterDays: number;
+};
+
+type TargetEmployee = {
+    id: number;
+    firstName: string;
+    lastName: string;
+    nickname: string | null;
+    status: string;
+    deletedAt: Date | null;
+};
+
+export function toCarryCreditLeaveType(leaveType: LeaveCarryCredit["leaveType"]): CarryCreditLeaveType {
+    if (leaveType === "PERSONAL" || leaveType === "VACATION") {
+        return leaveType;
+    }
+    throw new RangeError("ยอดลาสะสมเดิมต้องเป็นลากิจหรือลาพักร้อน");
+}
+
+export function toLeaveCarryCreditView(credit: LeaveCarryCredit): LeaveCarryCreditView {
+    return {
+        id: credit.id,
+        employeeId: credit.employeeId,
+        leaveType: toCarryCreditLeaveType(credit.leaveType),
+        year: credit.year,
+        days: halfDaysToDays(credit.halfDays),
+        referenceNo: credit.referenceNo,
+        reason: credit.reason,
+        isSelfGrant: credit.isSelfGrant,
+        createdAt: credit.createdAt.toISOString(),
+        updatedAt: credit.updatedAt.toISOString(),
+    };
+}
+
+/**
+ * Effective entitlement of the credit's leave type in `year`, computed
+ * read-only from persisted quota rows and the given credit of that type with
+ * the same inputs ensureLeaveQuotaForYear uses (projectLeaveQuotas).
+ *
+ * Writes nothing and takes no lock on the current-year quota row beyond the
+ * shared read lock, so callers can write the credit before touching quotas.
+ * One credit exists per employee and leave type, so `creditHalfDays` (or none)
+ * is the complete credit input for that type.
+ */
+export async function projectEffectiveEntitlementDaysInTransaction(
+    tx: Prisma.TransactionClient,
+    input: {
+        employeeId: number;
+        year: number;
+        leaveType: CarryCreditLeaveType;
+        creditHalfDays: number | null;
+    },
+): Promise<number> {
+    const { employeeId, year, leaveType, creditHalfDays } = input;
+    const records = await tx.leaveQuota.findMany({
+        where: { employeeId, leaveType, year: { lte: year } },
+    });
+    const credits = creditHalfDays === null
+        ? []
+        : [{ leaveType, year, halfDays: creditHalfDays }];
+    const quota = projectLeaveQuotas(employeeId, year, records, credits)
+        .find((projected) => projected.leaveType === leaveType);
+    if (!quota) {
+        throw new RangeError("ไม่พบประเภทการลาที่ต้องการคำนวณ");
+    }
+    return quota.effectiveTotalDays;
+}
+
+/**
+ * Append one immutable revision row. Revisions are never updated or deleted;
+ * they are the durable history behind the overwritten credit row (ADR 0004).
+ */
+export async function appendLeaveCarryCreditRevision(
+    tx: Prisma.TransactionClient,
+    revision: {
+        carryCreditId: string;
+        halfDays: number;
+        referenceNo: string;
+        reason: string;
+        correctionReason: string | null;
+        changedById: number;
+    },
+): Promise<void> {
+    await tx.leaveCarryCreditRevision.create({ data: revision });
+}
+
+export function toEffectiveEntitlementDays(
+    quota: Pick<LeaveQuota, "totalHalfDays" | "carryBalanceHalfDays">,
+): number {
+    return signedHalfDaysToDays(
+        calculateEffectiveEntitlementHalfDays(
+            quota.totalHalfDays,
+            quota.carryBalanceHalfDays,
+        ),
+    );
+}
+
+/** Lock the target employee row first so grants for one employee serialize. */
+export async function lockTargetEmployee(
+    tx: Prisma.TransactionClient,
+    employeeId: number,
+): Promise<TargetEmployee & { displayName: string }> {
+    await lockEmployeeRows(tx, [employeeId]);
+    const employee = await tx.employee.findUnique({
+        where: { id: employeeId },
+        select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+            nickname: true,
+            status: true,
+            deletedAt: true,
+        },
+    });
+    if (!employee || employee.deletedAt !== null) {
+        throw new LeaveCarryCreditError(LEAVE_CARRY_CREDIT_ERROR_MESSAGES.employeeNotFound, 404);
+    }
+    return { ...employee, displayName: getEmployeeDisplayName(employee) };
+}
