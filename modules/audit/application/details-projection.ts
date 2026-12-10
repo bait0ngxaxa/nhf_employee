@@ -92,12 +92,11 @@ function projectLeaveSpecialReasonUpdate(details: AuditDetailsRecord): AuditDeta
 }
 
 const CARRY_CREDIT_LEAVE_TYPES = new Set(["PERSONAL", "VACATION"]);
-const CARRY_CREDIT_CHANGED_FIELDS = new Set(["days", "referenceNo", "reason"]);
-const MAX_REFERENCE_NO_LENGTH = 100;
-
-function boundedLongText(value: unknown, maxLength: number): string | undefined {
-    return typeof value === "string" && value.length <= maxLength ? value : undefined;
-}
+/**
+ * Current changedFields vocabulary. Rows written before the reference number
+ * was removed may still list "referenceNo"; it is filtered out here (fail closed).
+ */
+const CARRY_CREDIT_CHANGED_FIELDS = new Set(["days", "reason"]);
 
 function booleanValue(value: unknown): boolean | undefined {
     return typeof value === "boolean" ? value : undefined;
@@ -114,13 +113,14 @@ function changedFieldList(value: unknown): string[] | undefined {
 /**
  * Carry credit values without free text. `reason` is never projected, even
  * from rows written before the producer was data-minimized (ADR 0004); the
- * durable reason history lives in leave_carry_credit_revisions.
+ * durable reason history lives in leave_carry_credit_revisions. A stored
+ * `referenceNo` from rows written before the reference number was removed is
+ * not projected either (ADR 0004 amendment 2026-12-10).
  */
 function projectCarryCreditValues(section: AuditDetailsRecord): AuditDetailsRecord {
     return withoutUndefined({
         effectiveEntitlementDays: finiteNumber(section.effectiveEntitlementDays),
         creditDays: finiteNumber(section.creditDays),
-        referenceNo: boundedLongText(section.referenceNo, MAX_REFERENCE_NO_LENGTH),
     });
 }
 

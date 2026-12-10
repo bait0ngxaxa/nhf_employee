@@ -37,7 +37,6 @@ const validGrant = {
     employeeId: 42,
     leaveType: "VACATION",
     days: 5,
-    referenceNo: "HR-2027-001",
     reason: "ยืนยันจากสมุดลาเดิม",
 };
 
@@ -98,7 +97,7 @@ describe("POST /api/leave/carry-credits", () => {
 
     it.each([
         ["a non half-day step", { ...validGrant, days: 1.3 }, "เพิ่มทีละครึ่งวัน"],
-        ["an empty reference number", { ...validGrant, referenceNo: "  " }, "เลขที่อ้างอิง"],
+        ["a removed referenceNo field (strict schema)", { ...validGrant, referenceNo: "HR-2027-001" }, null],
         ["a client-supplied year", { ...validGrant, year: 2020 }, null],
         ["sick leave", { ...validGrant, leaveType: "SICK" }, "ลากิจและลาพักร้อน"],
     ])("returns 400 for %s without calling the command", async (_label, body, messagePart) => {
@@ -160,7 +159,6 @@ describe("PATCH /api/leave/carry-credits", () => {
     const validUpdate = {
         carryCreditId: "credit-1",
         days: 4.5,
-        referenceNo: "HR-2027-002",
         reason: "ยืนยันจากสมุดลาเดิม",
         correctionReason: "บันทึกจำนวนวันผิด",
     };
@@ -172,6 +170,13 @@ describe("PATCH /api/leave/carry-credits", () => {
 
         expect(response.status).toBe(200);
         expect(updateLeaveCarryCredit).toHaveBeenCalledWith(expect.anything(), validUpdate);
+    });
+
+    it("rejects an update that still sends the removed referenceNo field", async () => {
+        const response = await PATCH(jsonRequest("PATCH", { ...validUpdate, referenceNo: "HR-2027-002" }));
+
+        expect(response.status).toBe(400);
+        expect(updateLeaveCarryCredit).not.toHaveBeenCalled();
     });
 
     it("requires a correction reason", async () => {

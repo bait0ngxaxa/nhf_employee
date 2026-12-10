@@ -243,7 +243,6 @@ describe.sequential("legacy carry credit with real MySQL", () => {
         employeeId: fixture.employeeId,
         leaveType: "VACATION" as const,
         days: 5,
-        referenceNo: "HR-2031-001",
         reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
     });
     const vacationQuota = (year = LEAVE_YEAR) => prisma.leaveQuota.findUniqueOrThrow({
@@ -361,14 +360,13 @@ describe.sequential("legacy carry credit with real MySQL", () => {
         expect(audits[0]?.userId).toBe(fixture.hrUserId);
         expect(JSON.parse(audits[0]?.details ?? "null")).toMatchObject({
             before: { effectiveEntitlementDays: 6 },
-            after: { effectiveEntitlementDays: 11, creditDays: 5, referenceNo: "HR-2031-001" },
+            after: { effectiveEntitlementDays: 11, creditDays: 5 },
             metadata: { employeeId: fixture.employeeId, leaveType: "VACATION", year: LEAVE_YEAR, isSelfGrant: false },
         });
 
         await updateLeaveCarryCredit(hrActor(), {
             carryCreditId: result.credit.id,
             days: 3,
-            referenceNo: "HR-2031-001",
             reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
             correctionReason: "บันทึกจำนวนวันผิด",
         }, GRANT_NOW);
@@ -383,12 +381,11 @@ describe.sequential("legacy carry credit with real MySQL", () => {
         const granted = await grantLeaveCarryCredit(hrActor(), grantInput(), GRANT_NOW);
         const finalCorrection = {
             days: 4.5,
-            referenceNo: "HR-2031-003",
             reason: "ตรวจสอบจากทะเบียนประวัติฉบับจริง",
             correctionReason: "พบเอกสารฉบับแก้ไข",
         };
         const corrections = [
-            { days: 4, referenceNo: "HR-2031-002", reason: "ตรวจสอบจากสมุดลาเดิมแล้ว", correctionReason: "บันทึกจำนวนวันผิด" },
+            { days: 4, reason: "ตรวจสอบจากสมุดลาเดิมแล้ว", correctionReason: "บันทึกจำนวนวันผิด" },
             finalCorrection,
         ];
         for (const correction of corrections) {
@@ -408,17 +405,17 @@ describe.sequential("legacy carry credit with real MySQL", () => {
             where: { carryCreditId: granted.credit.id },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         });
-        expect(revisions.map(({ halfDays, referenceNo, reason, correctionReason, changedById }) => ({
-            halfDays, referenceNo, reason, correctionReason, changedById,
+        expect(revisions.map(({ halfDays, reason, correctionReason, changedById }) => ({
+            halfDays, reason, correctionReason, changedById,
         }))).toEqual([
-            { halfDays: 10, referenceNo: "HR-2031-001", reason: "ตรวจสอบจากสมุดลาเดิมแล้ว", correctionReason: null, changedById: fixture.hrUserId },
-            { halfDays: 8, referenceNo: "HR-2031-002", reason: "ตรวจสอบจากสมุดลาเดิมแล้ว", correctionReason: "บันทึกจำนวนวันผิด", changedById: fixture.hrUserId },
-            { halfDays: 9, referenceNo: "HR-2031-003", reason: "ตรวจสอบจากทะเบียนประวัติฉบับจริง", correctionReason: "พบเอกสารฉบับแก้ไข", changedById: fixture.hrUserId },
+            { halfDays: 10, reason: "ตรวจสอบจากสมุดลาเดิมแล้ว", correctionReason: null, changedById: fixture.hrUserId },
+            { halfDays: 8, reason: "ตรวจสอบจากสมุดลาเดิมแล้ว", correctionReason: "บันทึกจำนวนวันผิด", changedById: fixture.hrUserId },
+            { halfDays: 9, reason: "ตรวจสอบจากทะเบียนประวัติฉบับจริง", correctionReason: "พบเอกสารฉบับแก้ไข", changedById: fixture.hrUserId },
         ]);
         const credit = await prisma.leaveCarryCredit.findUniqueOrThrow({ where: { id: granted.credit.id } });
         const last = revisions.at(-1);
-        expect({ halfDays: credit.halfDays, referenceNo: credit.referenceNo, reason: credit.reason }).toEqual({
-            halfDays: last?.halfDays, referenceNo: last?.referenceNo, reason: last?.reason,
+        expect({ halfDays: credit.halfDays, reason: credit.reason }).toEqual({
+            halfDays: last?.halfDays, reason: last?.reason,
         });
         expect((await vacationQuota()).carryBalanceHalfDays).toBe(9);
 

@@ -73,8 +73,7 @@ export interface EmployeeApproverAuditDetails extends AuditDetails {
 
 /**
  * Legacy carry credit audit records carry only non-text facts (days,
- * reference number, self-grant/self-correction flags and which fields
- * changed). The generic audit trail is read by `audit.read` holders outside
+ * self-grant/self-correction flags and which fields changed). The generic audit trail is read by `audit.read` holders outside
  * the Leave relationship and is purged after 90 days (ADR 0003), so the
  * free-text reason and correction reason live only in the append-only
  * `leave_carry_credit_revisions` history (ADR 0004). Day values are signed
@@ -82,7 +81,7 @@ export interface EmployeeApproverAuditDetails extends AuditDetails {
  */
 export type LeaveCarryCreditLeaveType = "PERSONAL" | "VACATION";
 
-export type LeaveCarryCreditChangedField = "days" | "referenceNo" | "reason";
+export type LeaveCarryCreditChangedField = "days" | "reason";
 
 export interface LeaveCarryCreditAuditContext extends Record<string, unknown> {
     carryCreditId: string;
@@ -98,7 +97,6 @@ export interface LeaveCarryCreditGrantAuditDetails extends AuditDetails {
     after: {
         effectiveEntitlementDays: number;
         creditDays: number;
-        referenceNo: string;
         reason?: never;
     };
     metadata: LeaveCarryCreditAuditContext;
@@ -107,7 +105,6 @@ export interface LeaveCarryCreditGrantAuditDetails extends AuditDetails {
 export interface LeaveCarryCreditValueSnapshot extends Record<string, unknown> {
     effectiveEntitlementDays: number;
     creditDays: number;
-    referenceNo: string;
     reason?: never;
 }
 

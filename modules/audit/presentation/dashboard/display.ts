@@ -621,21 +621,18 @@ function formatLeaveCarryCreditAction(
         : "";
     const employeeName = getText(metadata, "employeeName");
     const employee = employeeName ? ` ให้ ${employeeName}` : "";
-    const referenceNo = getText(after, "referenceNo");
-    const reference = referenceNo ? ` (อ้างอิง ${referenceNo})` : "";
     const selfGrant = metadata.isSelfGrant === true ? " · เพิ่มให้ตนเอง" : "";
     const days = formatCarryCreditDays(after.creditDays);
     if (action === "LEAVE_CARRY_CREDIT_GRANT") {
-        return `เพิ่มยอดลาสะสมเดิม${leaveTypeLabel}${employee}${days ? ` ${days} วัน` : ""}${reference}${selfGrant}`;
+        return `เพิ่มยอดลาสะสมเดิม${leaveTypeLabel}${employee}${days ? ` ${days} วัน` : ""}${selfGrant}`;
     }
     const previousDays = formatCarryCreditDays(before.creditDays);
     const change = previousDays && days ? ` ${previousDays} → ${days} วัน` : "";
-    return `แก้ไขยอดลาสะสมเดิม${leaveTypeLabel}${employee}${change}${reference}${selfGrant}`;
+    return `แก้ไขยอดลาสะสมเดิม${leaveTypeLabel}${employee}${change}${selfGrant}`;
 }
 
 const CARRY_CREDIT_CHANGED_FIELD_LABELS: Readonly<Record<string, string>> = {
     days: "จำนวนวัน",
-    referenceNo: "เลขที่อ้างอิง",
     reason: "เหตุผลและหลักฐาน",
 };
 
@@ -657,11 +654,6 @@ function getCarryCreditChangedFields(
     const afterTotal = formatCarryCreditDays(after.effectiveEntitlementDays);
     if (beforeTotal && afterTotal) {
         fields.push(`สิทธิรวมปีนี้: ${beforeTotal} → ${afterTotal} วัน`);
-    }
-    const beforeReference = getText(before, "referenceNo");
-    const afterReference = getText(after, "referenceNo");
-    if (beforeReference && afterReference && beforeReference !== afterReference) {
-        fields.push(`เลขที่อ้างอิง: ${beforeReference} → ${afterReference}`);
     }
     const changedFieldLabels = getCarryCreditChangedFieldLabels(metadata.changedFields);
     if (changedFieldLabels.length > 0) {

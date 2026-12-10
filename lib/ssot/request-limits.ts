@@ -37,8 +37,8 @@ export const DEFAULT_JSON_MUTATION_MAX_BYTES = 16 * 1024;
 export const STOCK_JSON_MUTATION_MAX_BYTES = 32 * 1024;
 export const LEAVE_JSON_MUTATION_MAX_BYTES = 32 * 1024;
 // Leave legacy carry credit grant/update: reason ≤ 1,000 + correction reason
-// ≤ 500 + reference ≤ 100 + id ≤ 64 chars. Even at the 6-byte JSON escape of a
-// control character per code unit that is < 10 KiB plus ids/enums/numbers;
+// ≤ 500 + id ≤ 64 chars. Even at the 6-byte JSON escape of a control
+// character per code unit that is < 10 KiB plus ids/enums/numbers;
 // proven against the maximal Thai payload by __tests__/lib/request-limits.test.ts.
 export const LEAVE_CARRY_CREDIT_JSON_MAX_REQUEST_BYTES = 16 * 1024;
 export const ROUTINE_MAX_REQUEST_BYTES = 64 * 1024;

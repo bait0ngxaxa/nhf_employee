@@ -43,7 +43,6 @@ export type LeaveCarryCreditView = {
     leaveType: CarryCreditLeaveType;
     year: number;
     days: number;
-    referenceNo: string;
     reason: string;
     isSelfGrant: boolean;
     createdAt: string;
@@ -80,7 +79,6 @@ export function toLeaveCarryCreditView(credit: LeaveCarryCredit): LeaveCarryCred
         leaveType: toCarryCreditLeaveType(credit.leaveType),
         year: credit.year,
         days: halfDaysToDays(credit.halfDays),
-        referenceNo: credit.referenceNo,
         reason: credit.reason,
         isSelfGrant: credit.isSelfGrant,
         createdAt: credit.createdAt.toISOString(),
@@ -131,7 +129,6 @@ export async function appendLeaveCarryCreditRevision(
     revision: {
         carryCreditId: string;
         halfDays: number;
-        referenceNo: string;
         reason: string;
         correctionReason: string | null;
         changedById: number;

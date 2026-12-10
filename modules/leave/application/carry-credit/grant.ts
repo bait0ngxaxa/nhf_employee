@@ -97,7 +97,6 @@ export async function grantLeaveCarryCredit(
                 year,
                 halfDays,
                 reason: data.reason,
-                referenceNo: data.referenceNo,
                 createdById: userId,
                 isSelfGrant,
             },
@@ -110,7 +109,6 @@ export async function grantLeaveCarryCredit(
         await appendLeaveCarryCreditRevision(tx, {
             carryCreditId: credit.id,
             halfDays,
-            referenceNo: data.referenceNo,
             reason: data.reason,
             correctionReason: null,
             changedById: userId,
@@ -141,7 +139,6 @@ export async function grantLeaveCarryCredit(
                 after: {
                     effectiveEntitlementDays: effectiveEntitlementAfterDays,
                     creditDays: data.days,
-                    referenceNo: data.referenceNo,
                 },
                 metadata: {
                     carryCreditId: credit.id,

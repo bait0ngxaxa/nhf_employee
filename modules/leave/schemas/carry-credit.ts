@@ -7,7 +7,6 @@ export const LEAVE_CARRY_CREDIT_LIMITS = Object.freeze({
     maxDays: 365,
     reasonMinLength: 5,
     reasonMaxLength: 1000,
-    referenceNoMaxLength: 100,
     correctionReasonMinLength: 5,
     correctionReasonMaxLength: 500,
     carryCreditIdMaxLength: 64,
@@ -17,7 +16,6 @@ export const LEAVE_CARRY_CREDIT_MESSAGES = Object.freeze({
     employeeRequired: "กรุณาเลือกพนักงาน",
     leaveType: "ยอดลาสะสมเดิมใช้ได้เฉพาะลากิจและลาพักร้อน",
     days: `จำนวนวันต้องมากกว่า 0 ไม่เกิน ${LEAVE_CARRY_CREDIT_LIMITS.maxDays} วัน และเพิ่มทีละครึ่งวัน`,
-    referenceNo: `กรุณาระบุเลขที่อ้างอิงไม่เกิน ${LEAVE_CARRY_CREDIT_LIMITS.referenceNoMaxLength} ตัวอักษร`,
     reason: `กรุณาระบุเหตุผล ${LEAVE_CARRY_CREDIT_LIMITS.reasonMinLength}–${LEAVE_CARRY_CREDIT_LIMITS.reasonMaxLength} ตัวอักษร`,
     correctionReason: `กรุณาระบุเหตุผลการแก้ไข ${LEAVE_CARRY_CREDIT_LIMITS.correctionReasonMinLength}–${LEAVE_CARRY_CREDIT_LIMITS.correctionReasonMaxLength} ตัวอักษร`,
 });
@@ -41,14 +39,6 @@ const employeeIdSchema = z
     .int({ error: LEAVE_CARRY_CREDIT_MESSAGES.employeeRequired })
     .positive({ error: LEAVE_CARRY_CREDIT_MESSAGES.employeeRequired });
 
-const referenceNoSchema = z
-    .string({ error: LEAVE_CARRY_CREDIT_MESSAGES.referenceNo })
-    .trim()
-    .min(1, { error: LEAVE_CARRY_CREDIT_MESSAGES.referenceNo })
-    .max(LEAVE_CARRY_CREDIT_LIMITS.referenceNoMaxLength, {
-        error: LEAVE_CARRY_CREDIT_MESSAGES.referenceNo,
-    });
-
 const reasonSchema = z
     .string({ error: LEAVE_CARRY_CREDIT_MESSAGES.reason })
     .trim()
@@ -70,7 +60,6 @@ export const leaveCarryCreditGrantSchema = z.strictObject({
     employeeId: employeeIdSchema,
     leaveType: leaveCarryCreditLeaveTypeSchema,
     days: leaveCarryCreditDaysSchema,
-    referenceNo: referenceNoSchema,
     reason: reasonSchema,
 });
 
@@ -81,7 +70,6 @@ export const leaveCarryCreditUpdateSchema = z.strictObject({
         .min(1)
         .max(LEAVE_CARRY_CREDIT_LIMITS.carryCreditIdMaxLength),
     days: leaveCarryCreditDaysSchema,
-    referenceNo: referenceNoSchema,
     reason: reasonSchema,
     correctionReason: correctionReasonSchema,
 });

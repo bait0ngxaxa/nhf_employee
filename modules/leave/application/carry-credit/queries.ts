@@ -33,7 +33,6 @@ export type LeaveCarryCreditEmployeeOption = {
 export type LeaveCarryCreditRevisionItem = {
     id: string;
     days: number;
-    referenceNo: string;
     reason: string;
     /** null for the initial grant. */
     correctionReason: string | null;
@@ -97,7 +96,6 @@ export async function getLeaveCarryCreditOverview(
                     select: {
                         id: true,
                         halfDays: true,
-                        referenceNo: true,
                         reason: true,
                         correctionReason: true,
                         changedById: true,
@@ -137,7 +135,6 @@ export async function getLeaveCarryCreditOverview(
             revisions: revisions.map((revision) => ({
                 id: revision.id,
                 days: halfDaysToDays(revision.halfDays),
-                referenceNo: revision.referenceNo,
                 reason: revision.reason,
                 correctionReason: revision.correctionReason,
                 changedByName: userNames.get(revision.changedById) ?? null,
