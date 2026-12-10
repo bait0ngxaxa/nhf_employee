@@ -30,7 +30,10 @@ import {
     formatAuditLogDisplay,
     type AuditLogDisplay,
 } from "./display";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { formatThaiDateTime } from "@/lib/helpers/date-helpers";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import { getUserDisplayName } from "@/shared/identity/display";
 import { AuditActionBadge } from "./AuditActionBadge";
 import { AuditLogViewerSkeleton } from "./AuditLogSkeletons";
@@ -143,9 +146,12 @@ export function AuditLogViewer({ className }: AuditLogViewerProps) {
         searchTerm,
         setSearchTerm,
         refresh,
-        handlePreviousPage,
-        handleNextPage,
     } = useAuditLogsContext();
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage,
+        totalPages,
+        onPageChange: setCurrentPage,
+    });
 
     const isInitialLoading =
         isLoading
@@ -185,7 +191,10 @@ export function AuditLogViewer({ className }: AuditLogViewerProps) {
     };
 
     return (
-        <Card className={className ?? "rounded-xl border-border-subtle shadow-none"}>
+        <Card
+            ref={anchorRef}
+            className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, className ?? "rounded-xl border-border-subtle shadow-none")}
+        >
             <CardContent className="space-y-5 pt-6">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="min-w-0">
@@ -389,9 +398,9 @@ export function AuditLogViewer({ className }: AuditLogViewerProps) {
                         currentPage={currentPage}
                         totalPages={totalPages}
                         itemsPerPage={15}
-                        onPageChange={setCurrentPage}
-                        onPreviousPage={handlePreviousPage}
-                        onNextPage={handleNextPage}
+                        onPageChange={goToPage}
+                        onPreviousPage={() => goToPage(currentPage - 1)}
+                        onNextPage={() => goToPage(currentPage + 1)}
                     />
                 )}
             </CardContent>

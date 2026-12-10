@@ -22,6 +22,9 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { createIdempotencyKey } from "@/lib/client/idempotency-key";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 
 import {
     IT_TICKET_DESCRIPTION_MAX_LENGTH,
@@ -116,6 +119,11 @@ export function ITTicketSelfService({
     const list = currentListState?.kind === "loaded" ? currentListState.list : null;
     const listError = currentListState?.kind === "error" ? currentListState.message : null;
     const loading = capabilities.canReadOwnTickets && currentListState === null;
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLElement>({
+        currentPage: page,
+        totalPages: list?.pagination.totalPages ?? 1,
+        onPageChange: setPage,
+    });
 
     const handleAttachmentSelection = (event: ChangeEvent<HTMLInputElement>): void => {
         const input = event.currentTarget;
@@ -299,7 +307,11 @@ export function ITTicketSelfService({
                 ) : null}
 
                 {capabilities.canReadOwnTickets ? (
-                    <section aria-labelledby="it-ticket-list-heading" className="space-y-3">
+                    <section
+                        ref={anchorRef}
+                        aria-labelledby="it-ticket-list-heading"
+                        className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "space-y-3")}
+                    >
                         <div className="flex items-end justify-between gap-3">
                             <div>
                                 <h2 id="it-ticket-list-heading" className="text-lg font-semibold text-content-heading">
@@ -377,7 +389,7 @@ export function ITTicketSelfService({
                                     size="sm"
                                     variant="outline"
                                     disabled={list.pagination.page <= 1}
-                                    onClick={() => setPage((current) => Math.max(1, current - 1))}
+                                    onClick={() => goToPage(page - 1)}
                                 >
                                     <ArrowLeft aria-hidden="true" />
                                     ก่อนหน้า
@@ -390,7 +402,7 @@ export function ITTicketSelfService({
                                     size="sm"
                                     variant="outline"
                                     disabled={list.pagination.page >= list.pagination.totalPages}
-                                    onClick={() => setPage((current) => current + 1)}
+                                    onClick={() => goToPage(page + 1)}
                                 >
                                     ถัดไป
                                     <ArrowRight aria-hidden="true" />

@@ -25,6 +25,9 @@ import {
 import { useEmailRequestHistory } from "./useEmailRequestHistory";
 import { formatThaiDateTime } from "@/lib/helpers/date-helpers";
 import { useAuth } from "@/modules/auth/client";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 
 function AccessSummary({ request }: { request: EmailRequest }): ReactElement {
     const decision = (label: string, value: AccessDecision): ReactElement => (
@@ -65,6 +68,11 @@ export function EmailRequestHistory(): ReactElement | null {
         setCurrentPage,
         refresh,
     } = useEmailRequestHistory();
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage,
+        totalPages: pagination.totalPages,
+        onPageChange: setCurrentPage,
+    });
 
     if (!user) {
         return null;
@@ -75,7 +83,10 @@ export function EmailRequestHistory(): ReactElement | null {
         : "mr-2 h-4 w-4";
 
     return (
-        <Card className="rounded-xl border-border-subtle bg-surface-raised shadow-none">
+        <Card
+            ref={anchorRef}
+            className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "rounded-xl border-border-subtle bg-surface-raised shadow-none")}
+        >
             <CardHeader>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
@@ -193,9 +204,7 @@ export function EmailRequestHistory(): ReactElement | null {
                                         type="button"
                                         variant="outline"
                                         size="sm"
-                                        onClick={() =>
-                                            setCurrentPage(currentPage - 1)
-                                        }
+                                        onClick={() => goToPage(currentPage - 1)}
                                         disabled={currentPage <= 1}
                                     >
                                         <ChevronLeft className="h-4 w-4" />
@@ -209,9 +218,7 @@ export function EmailRequestHistory(): ReactElement | null {
                                         type="button"
                                         variant="outline"
                                         size="sm"
-                                        onClick={() =>
-                                            setCurrentPage(currentPage + 1)
-                                        }
+                                        onClick={() => goToPage(currentPage + 1)}
                                         disabled={
                                             currentPage >= pagination.totalPages
                                         }

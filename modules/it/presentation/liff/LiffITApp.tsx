@@ -38,6 +38,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { createIdempotencyKey } from "@/lib/client/idempotency-key";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import { APP_ROUTES } from "@/lib/ssot/routes";
 import { LiffApiError } from "@/modules/line/client";
 import {
@@ -197,6 +200,11 @@ function LiffITTicketList(): ReactElement {
     const currentList = listState?.key === requestKey ? listState : null;
     const loadedList = currentList?.kind === "loaded" ? currentList.list : null;
     const listError = currentList?.kind === "error" ? currentList.message : null;
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLElement>({
+        currentPage: page,
+        totalPages: loadedList?.pagination.totalPages ?? 1,
+        onPageChange: setPage,
+    });
 
     useEffect(() => {
         const controller = new AbortController();
@@ -512,7 +520,11 @@ function LiffITTicketList(): ReactElement {
                 </div>
             ) : null}
 
-            <section aria-labelledby="liff-it-ticket-list-heading" className="space-y-3">
+            <section
+                ref={anchorRef}
+                aria-labelledby="liff-it-ticket-list-heading"
+                className={cn(LIFF_SCROLL_ANCHOR_CLASS, "space-y-3")}
+            >
                 <div className="flex items-end justify-between gap-3">
                     <div className="space-y-1">
                         <h2 id="liff-it-ticket-list-heading" className="text-lg font-semibold text-content-heading">รายการคำขอ</h2>
@@ -580,12 +592,12 @@ function LiffITTicketList(): ReactElement {
 
                 {loadedList && loadedList.pagination.totalPages > 1 ? (
                     <nav aria-label="แบ่งหน้ารายการคำขอ" className="flex items-center justify-between gap-3 pt-2">
-                        <Button type="button" variant="outline" className="min-h-11 flex-1" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>
+                        <Button type="button" variant="outline" className="min-h-11 flex-1" disabled={page <= 1} onClick={() => goToPage(page - 1)}>
                             <ArrowLeft aria-hidden="true" className="size-4" />
                             ก่อนหน้า
                         </Button>
                         <span aria-live="polite" className="shrink-0 text-sm tabular-nums text-content-secondary">หน้า {loadedList.pagination.page} จาก {loadedList.pagination.totalPages}</span>
-                        <Button type="button" variant="outline" className="min-h-11 flex-1" disabled={page >= loadedList.pagination.totalPages} onClick={() => setPage((value) => Math.min(loadedList.pagination.totalPages, value + 1))}>
+                        <Button type="button" variant="outline" className="min-h-11 flex-1" disabled={page >= loadedList.pagination.totalPages} onClick={() => goToPage(page + 1)}>
                             ถัดไป
                             <ArrowRight aria-hidden="true" className="size-4" />
                         </Button>

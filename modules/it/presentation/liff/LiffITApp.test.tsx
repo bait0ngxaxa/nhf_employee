@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 import type * as LiffApi from "./api";
 
 const mocks = vi.hoisted(() => ({
@@ -23,6 +24,7 @@ vi.mock("./api", () => ({
 }));
 
 import { APP_ROUTES } from "@/lib/ssot/routes";
+import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { LiffApiError } from "@/modules/line/client";
 import { LiffITApp } from "./LiffITApp";
 
@@ -97,6 +99,23 @@ function fillCreateForm(title = "ขอความช่วยเหลือ�
         target: { value: "โปรดช่วยตรวจสอบการใช้งาน" },
     });
 }
+
+// jsdom has neither scrollIntoView nor matchMedia; list pagination scrolls its section.
+let scrollIntoView: Mock<(arg?: boolean | ScrollIntoViewOptions) => void>;
+
+beforeEach(() => {
+    scrollIntoView = vi.fn<(arg?: boolean | ScrollIntoViewOptions) => void>();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+        value: scrollIntoView,
+        configurable: true,
+    });
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+});
+
+afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    vi.unstubAllGlobals();
+});
 
 describe("LiffITApp requester experience", () => {
     beforeEach(() => {
@@ -197,6 +216,48 @@ describe("LiffITApp requester experience", () => {
         expect(screen.getByText("หน้า 2 จาก 2")).toBeInTheDocument();
         expect(mocks.fetchTickets).toHaveBeenNthCalledWith(1, 1, expect.any(AbortSignal));
         expect(mocks.fetchTickets).toHaveBeenNthCalledWith(2, 2, expect.any(AbortSignal));
+    });
+
+    it("scrolls the ticket list section when paging with the next control", async () => {
+        const nextTicket = { ...TICKET, id: 43, title: "ขอใช้งานโปรแกรม" };
+        // Page-keyed implementations: beforeEach replaces them, so a failure here cannot leak queued values.
+        mocks.fetchTickets.mockImplementation(async (page: number) => page === 2
+            ? { tickets: [nextTicket], pagination: { page: 2, limit: 10, total: 11, totalPages: 2 } }
+            : { ...LIST, pagination: { page: 1, limit: 10, total: 11, totalPages: 2 } });
+        render(<LiffITApp />);
+        await screen.findByRole("heading", { name: TICKET.title });
+        const section = screen.getByRole("region", { name: "รายการคำขอ" });
+        expect(section).toHaveClass(LIFF_SCROLL_ANCHOR_CLASS);
+
+        fireEvent.click(screen.getByRole("button", { name: "ถัดไป" }));
+
+        expect(await screen.findByRole("heading", { name: nextTicket.title })).toBeInTheDocument();
+        expect(mocks.fetchTickets).toHaveBeenNthCalledWith(2, 2, expect.any(AbortSignal));
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView.mock.contexts[0]).toBe(section);
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+    });
+
+    it("does not scroll when creating a ticket resets the list to page 1", async () => {
+        const nextTicket = { ...TICKET, id: 43, title: "ขอใช้งานโปรแกรม" };
+        mocks.fetchTickets.mockImplementation(async (page: number) => page === 2
+            ? { tickets: [nextTicket], pagination: { page: 2, limit: 10, total: 11, totalPages: 2 } }
+            : { ...LIST, pagination: { page: 1, limit: 10, total: 11, totalPages: 2 } });
+        mocks.createTicket.mockResolvedValue({ ...TICKET, id: 74, title: "ขอความช่วยเหลือเรื่องระบบ" });
+        render(<LiffITApp />);
+        await screen.findByRole("heading", { name: TICKET.title });
+        fireEvent.click(screen.getByRole("button", { name: "ถัดไป" }));
+        await screen.findByRole("heading", { name: nextTicket.title });
+        scrollIntoView.mockClear();
+
+        await openCreateForm();
+        fillCreateForm();
+        fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอ" }));
+
+        expect(await screen.findByRole("status")).toHaveTextContent("ส่งคำขอ #74 เรียบร้อยแล้ว");
+        await waitFor(() => expect(mocks.fetchTickets).toHaveBeenLastCalledWith(1, expect.any(AbortSignal)));
+        expect(await screen.findByText("หน้า 1 จาก 2")).toBeInTheDocument();
+        expect(scrollIntoView).not.toHaveBeenCalled();
     });
 
     it("associates the create form character counters with their fields", async () => {
