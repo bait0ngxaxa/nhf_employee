@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { apiPatch } from "@/lib/client/api-client";
 import { API_ROUTES } from "@/lib/ssot/routes";
 import { EmployeeDataContext, EmployeeUIContext } from "./context/EmployeeContext";
@@ -175,5 +177,65 @@ describe("EmployeeList details session", () => {
         rerender(directory({}, false, false));
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
         expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    });
+});
+
+describe("EmployeeList pagination scroll", () => {
+    let scrollIntoView: Mock<(arg?: boolean | ScrollIntoViewOptions) => void>;
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        scrollIntoView = vi.fn<(arg?: boolean | ScrollIntoViewOptions) => void>();
+        Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+            value: scrollIntoView,
+            configurable: true,
+        });
+        vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+    });
+
+    afterEach(() => {
+        Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+        vi.unstubAllGlobals();
+    });
+
+    it("changes page through the provider and scrolls the directory from next and page-number controls", () => {
+        const handlePageChange = vi.fn();
+        render(directory({ handlePageChange }, true, true, { totalEmployees: 60, totalPages: 3 }));
+        const region = screen.getByRole("region", { name: "รายชื่อพนักงาน" });
+        expect(region).toHaveClass(...DASHBOARD_SCROLL_ANCHOR_CLASS.split(" "));
+
+        fireEvent.click(screen.getByRole("button", { name: "ไปยังหน้าถัดไป" }));
+        expect(handlePageChange).toHaveBeenLastCalledWith(2);
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView.mock.contexts[0]).toBe(region);
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+
+        fireEvent.click(screen.getByRole("button", { name: "ไปยังหน้า 3" }));
+        expect(handlePageChange).toHaveBeenLastCalledWith(3);
+        expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not scroll when a search resets the directory to page 1", () => {
+        const handlePageChange = vi.fn();
+        const paged = { totalEmployees: 60, totalPages: 3 };
+        const { rerender } = render(directory({ handlePageChange, currentPage: 2 }, true, true, paged));
+
+        rerender(directory({ handlePageChange, currentPage: 1, debouncedSearchTerm: "สมใจ" }, true, true, paged));
+
+        expect(screen.getByRole("button", { name: "ไปยังหน้า 1" })).toHaveAttribute("aria-current", "page");
+        expect(handlePageChange).not.toHaveBeenCalled();
+        expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it("keeps the directory region as the details focus fallback after paging", async () => {
+        const paged = { totalEmployees: 60, totalPages: 3 };
+        const { rerender } = render(directory({}, true, true, paged));
+        fireEvent.click(screen.getByRole("button", { name: "ไปยังหน้าถัดไป" }));
+        openDetails();
+
+        rerender(directory({ currentPage: 2 }, true, true, paged));
+
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        await waitFor(() => expect(screen.getByRole("region", { name: "รายชื่อพนักงาน" })).toHaveFocus());
     });
 });

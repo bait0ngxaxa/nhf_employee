@@ -6,6 +6,9 @@ import { AlertCircle, CheckCircle, ChevronLeft, ChevronRight, Loader2, Pencil, X
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import {
     Card,
     CardContent,
@@ -114,6 +117,11 @@ export function PreviewStep({
     const validations = validateEmployeeImportRows(parsedData);
     const issuesByIndex = getIssueMap(validations);
     const pageCount = Math.max(1, Math.ceil(parsedData.length / PREVIEW_PAGE_SIZE));
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage,
+        totalPages: pageCount,
+        onPageChange: setCurrentPage,
+    });
     const pageStartIndex = (currentPage - 1) * PREVIEW_PAGE_SIZE;
     const visibleRows = parsedData.slice(pageStartIndex, pageStartIndex + PREVIEW_PAGE_SIZE);
     const validRowCount = parsedData.length - validations.length;
@@ -144,7 +152,10 @@ export function PreviewStep({
         : issuesByIndex.get(editingIndex) ?? [];
 
     return (
-        <Card className="rounded-2xl border-border-subtle bg-surface-raised shadow-sm">
+        <Card
+            ref={anchorRef}
+            className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "rounded-2xl border-border-subtle bg-surface-raised shadow-sm")}
+        >
             <CardHeader>
                 <CardTitle className="text-xl font-bold text-content-heading">
                     ตรวจสอบข้อมูลก่อนนำเข้า
@@ -355,7 +366,7 @@ export function PreviewStep({
                             variant="outline"
                             className="min-h-11"
                             disabled={currentPage <= 1 || isLoading}
-                            onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                            onClick={() => goToPage(currentPage - 1)}
                         >
                             <ChevronLeft className="h-4 w-4" />
                             หน้าก่อน
@@ -368,7 +379,7 @@ export function PreviewStep({
                             variant="outline"
                             className="min-h-11"
                             disabled={currentPage >= pageCount || isLoading}
-                            onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}
+                            onClick={() => goToPage(currentPage + 1)}
                         >
                             หน้าถัดไป
                             <ChevronRight className="h-4 w-4" />

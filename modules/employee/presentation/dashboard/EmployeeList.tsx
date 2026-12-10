@@ -5,17 +5,19 @@ import { EmployeeTable } from "./EmployeeTable";
 import { EmployeeSearchControls } from "./EmployeeSearchControls";
 import { EmployeeModals } from "./EmployeeModals";
 import { Pagination } from "@/components/Pagination";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import type { EmployeeListProps } from "./types";
 import { AlertCircle, SearchX, Sparkles, UsersRound } from "lucide-react";
 
 import { getEmployeeStatusLabel } from "./formatters";
-import { useCallback, useRef, useState, type RefObject } from "react";
+import { useCallback, useState, type RefObject } from "react";
 import { useEmployeeDataContext, useEmployeeUIContext } from "./context/EmployeeContext";
 import { EmployeeListSkeleton } from "./EmployeeSkeletons";
 import type { Employee } from "./types";
 
 export function EmployeeList({ employeeCapabilities }: EmployeeListProps) {
-    const directoryRef = useRef<HTMLDivElement>(null);
     const {
         employees,
         currentEmployees,
@@ -34,10 +36,15 @@ export function EmployeeList({ employeeCapabilities }: EmployeeListProps) {
         currentPage,
         itemsPerPage,
         handlePageChange,
-        handlePreviousPage,
-        handleNextPage,
         handleExportXlsx,
     } = useEmployeeUIContext();
+    // The directory region is both the pagination scroll anchor and the
+    // details dialogs' focus fallback, so it carries the hook's ref only.
+    const { anchorRef: directoryRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage,
+        totalPages,
+        onPageChange: handlePageChange,
+    });
     const canReadEmployees = employeeCapabilities?.canReadEmployees === true;
     const canUpdateEmployees = employeeCapabilities?.canUpdateEmployees === true;
 
@@ -85,7 +92,10 @@ export function EmployeeList({ employeeCapabilities }: EmployeeListProps) {
             role="region"
             aria-label="รายชื่อพนักงาน"
             tabIndex={-1}
-            className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className={cn(
+                DASHBOARD_SCROLL_ANCHOR_CLASS,
+                "rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+            )}
         >
             {isInitialLoading ? <EmployeeListSkeleton /> : null}
             {/* Keep the edit session mounted even when the directory shows its loading shell. */}
@@ -162,9 +172,9 @@ export function EmployeeList({ employeeCapabilities }: EmployeeListProps) {
                 currentPage={currentPage}
                 totalPages={totalPages}
                 itemsPerPage={itemsPerPage}
-                onPageChange={handlePageChange}
-                onPreviousPage={handlePreviousPage}
-                onNextPage={handleNextPage}
+                onPageChange={goToPage}
+                onPreviousPage={() => goToPage(currentPage - 1)}
+                onNextPage={() => goToPage(currentPage + 1)}
             />
             </div>
         </div>

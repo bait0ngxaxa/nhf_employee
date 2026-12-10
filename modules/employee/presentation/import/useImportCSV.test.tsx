@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 
 const { apiPostMock } = vi.hoisted(() => ({
     apiPostMock: vi.fn(),
@@ -23,6 +24,23 @@ import { ImportEmployeeCSV } from "./ImportEmployeeCSV";
 import { API_ROUTES } from "@/lib/ssot/routes";
 import type { ImportResult } from "./types";
 import { toast } from "sonner";
+
+// jsdom has neither scrollIntoView nor matchMedia; pagination scrolls its section.
+let scrollIntoView: Mock<(arg?: boolean | ScrollIntoViewOptions) => void>;
+
+beforeEach(() => {
+    scrollIntoView = vi.fn<(arg?: boolean | ScrollIntoViewOptions) => void>();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+        value: scrollIntoView,
+        configurable: true,
+    });
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+});
+
+afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    vi.unstubAllGlobals();
+});
 
 type ImportResponse = {
     success: boolean;

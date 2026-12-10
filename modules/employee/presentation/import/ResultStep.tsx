@@ -5,6 +5,9 @@ import { AlertTriangle, CheckCircle, ChevronLeft, ChevronRight, Download, Rotate
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import {
     Card,
     CardContent,
@@ -49,6 +52,12 @@ export function ResultStep({
     const attemptedCount = importedCount + rejectedCount;
     const resultStatus = getImportResultStatus(importResult);
     const pageCount = Math.max(1, Math.ceil(rejectedCount / ERROR_PAGE_SIZE));
+    // Anchors the rejected-rows card; the hook runs even when that card is absent.
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage,
+        totalPages: pageCount,
+        onPageChange: setCurrentPage,
+    });
     const visibleErrors = importResult.errors.slice(
         (currentPage - 1) * ERROR_PAGE_SIZE,
         currentPage * ERROR_PAGE_SIZE,
@@ -119,7 +128,10 @@ export function ResultStep({
             </Card>
 
             {rejectedCount > 0 ? (
-                <Card className="rounded-2xl border-status-error-border bg-surface-raised shadow-sm">
+                <Card
+                    ref={anchorRef}
+                    className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "rounded-2xl border-status-error-border bg-surface-raised shadow-sm")}
+                >
                     <CardHeader>
                         <CardTitle className="flex min-w-0 items-center gap-2 text-xl font-bold text-status-error-foreground">
                             <AlertTriangle className="h-5 w-5 shrink-0" />
@@ -209,7 +221,7 @@ export function ResultStep({
                                     variant="outline"
                                     className="min-h-11"
                                     disabled={currentPage <= 1}
-                                    onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                                    onClick={() => goToPage(currentPage - 1)}
                                 >
                                     <ChevronLeft className="h-4 w-4" />
                                     หน้าก่อน
@@ -222,7 +234,7 @@ export function ResultStep({
                                     variant="outline"
                                     className="min-h-11"
                                     disabled={currentPage >= pageCount}
-                                    onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}
+                                    onClick={() => goToPage(currentPage + 1)}
                                 >
                                     หน้าถัดไป
                                     <ChevronRight className="h-4 w-4" />
