@@ -14,9 +14,12 @@ import { SectionTabs, type SectionTabItem } from "@/components/ui/section-tabs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { API_ROUTES, APP_ROUTES } from "@/lib/ssot/routes";
 import { withAuthMutationHeaders } from "@/lib/auth/mutation-headers";
 import { downloadXlsx } from "@/lib/client/xlsx-download";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import type { RoutineTaskStatusFilter } from "../../schemas/routine";
 
 import { RoutineKpiGrid } from "./RoutineKpiGrid";
@@ -146,9 +149,16 @@ function RoutineOccurrencePanel({
     );
     const filterUnits = uniqueRoutineUnits(reference?.units ?? []);
     const canUpdateTasks = routineCapabilities?.canUpdateTasks === true;
+    // Only the list's own controls scroll; the query-identity reset and
+    // reconcilePage change the page without it.
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage: page,
+        totalPages: data?.pagination.pages ?? 1,
+        onPageChange: setPage,
+    });
 
     return (
-        <div className="space-y-5">
+        <div ref={anchorRef} className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "space-y-5")}>
             <div className="space-y-1">
                 <h2 className="text-xl font-semibold tracking-tight text-brand-strong">ติดตามรายการตามกำหนด</h2>
                 <p className="max-w-prose text-sm leading-6 text-content-secondary">ค้นหารายการ ตรวจสถานะ และปรับเฉพาะรอบที่ต้องการได้จากหน้านี้</p>
@@ -268,7 +278,7 @@ function RoutineOccurrencePanel({
                 focusTaskId={taskId}
                 focusOccurrenceId={occurrenceId}
                 onRetry={() => void mutate()}
-                onPageChange={setPage}
+                onPageChange={goToPage}
                 onEditTask={() => undefined}
                 renderEditAction={canUpdateTasks ? (task) => (
                     <RoutineOperationalEditCapabilitySession
@@ -410,6 +420,11 @@ function RoutineTaskSettings({
     const canUpdateTasks = routineCapabilities?.canUpdateTasks === true;
     const canUpdateAllTasks = routineCapabilities?.canUpdateAllTasks === true;
     const canDeleteTasks = routineCapabilities?.canDeleteTasks === true;
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage: taskPage,
+        totalPages: tasks?.pagination.pages ?? 1,
+        onPageChange: setTaskPage,
+    });
 
     async function updateTaskActive(task: RoutineTask): Promise<void> {
         if (!canUpdateTasks || task.canDelete !== true) return;
@@ -461,7 +476,7 @@ function RoutineTaskSettings({
     }
 
     return (
-        <div className="space-y-5">
+        <div ref={anchorRef} className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "space-y-5")}>
             <div className="space-y-1">
                 <h2 className="text-xl font-semibold tracking-tight text-brand-strong">จัดการแม่แบบงาน Routine</h2>
                 <p className="max-w-prose text-sm leading-6 text-content-secondary">สร้างแม่แบบ กำหนดผู้รับผิดชอบ และติดตามงานแต่ละรอบ</p>
@@ -503,7 +518,7 @@ function RoutineTaskSettings({
                 onToggleActive={updateTaskActive}
                 onDelete={deleteTask}
                 pendingTaskId={pendingTaskId}
-                onPageChange={setTaskPage}
+                onPageChange={goToPage}
                 units={reference?.units ?? []}
                 categories={reference?.categories ?? []}
                 search={taskSearch}

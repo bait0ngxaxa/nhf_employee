@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { toast } from "sonner";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { RoutineSection } from "./RoutineSection";
 import type { RoutinePresentationCapabilities } from "../../application/types";
 import type {
@@ -309,6 +311,23 @@ vi.mock("./RoutineTaskList", () => ({
     ),
 }));
 
+// jsdom has neither scrollIntoView nor matchMedia; list pagination scrolls its panel.
+let scrollIntoView: Mock<(arg?: boolean | ScrollIntoViewOptions) => void>;
+
+beforeEach(() => {
+    scrollIntoView = vi.fn<(arg?: boolean | ScrollIntoViewOptions) => void>();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+        value: scrollIntoView,
+        configurable: true,
+    });
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+});
+
+afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    vi.unstubAllGlobals();
+});
+
 describe("RoutineSection tabs", () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -316,7 +335,14 @@ describe("RoutineSection tabs", () => {
         navigationMocks.listeners.clear();
         mocks.useSearchParams.mockImplementation(useMockSearchParams);
         mocks.useSWR.mockImplementation((key: unknown) => ({
-            data: key === "/api/routines/reference" ? routineReference : undefined,
+            // The list stubs page forward, so list keys return three pages as the API would.
+            data: key === "/api/routines/reference"
+                ? routineReference
+                : typeof key === "string" && key.startsWith("/api/routines/occurrences?")
+                    ? routineResponse(3)
+                    : typeof key === "string" && key.startsWith("/api/routines/tasks?")
+                        ? { tasks: [], pagination: { page: 1, limit: 20, total: 60, pages: 3 } }
+                        : undefined,
             error: undefined,
             isLoading: false,
             mutate: typeof key === "string" && key.startsWith("/api/routines/tasks?")
@@ -1040,5 +1066,94 @@ describe("RoutineSection tabs", () => {
             "/api/routines/occurrences?scope=mine&page=1&limit=12&view=tasks",
         );
         vi.useRealTimers();
+    });
+});
+
+describe("RoutineSection pagination scroll", () => {
+    /** The panel root is the element that contains the panel heading block. */
+    function panelOf(heading: string): HTMLElement {
+        const panel = screen.getByRole("heading", { name: heading }).parentElement?.parentElement;
+        if (!panel) throw new Error(`missing panel for ${heading}`);
+        return panel;
+    }
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        navigationMocks.state.searchParams = new URLSearchParams();
+        navigationMocks.listeners.clear();
+        mocks.useSearchParams.mockImplementation(useMockSearchParams);
+        mocks.useSWR.mockImplementation((key: unknown) => ({
+            data: key === "/api/routines/reference"
+                ? routineReference
+                : typeof key === "string" && key.startsWith("/api/routines/occurrences?")
+                    ? routineResponse(3)
+                    : typeof key === "string" && key.startsWith("/api/routines/tasks?")
+                        ? { tasks: [], pagination: { page: 1, limit: 20, total: 60, pages: 3 } }
+                        : undefined,
+            error: undefined,
+            isLoading: false,
+            mutate: vi.fn(),
+        }));
+    });
+
+    it("scrolls the occurrence panel when its list pages forward", () => {
+        mockRoutineUser("USER");
+        render(<RoutineSection />);
+        const panel = panelOf("ติดตามรายการตามกำหนด");
+        expect(panel).toHaveClass(...DASHBOARD_SCROLL_ANCHOR_CLASS.split(" "));
+
+        fireEvent.click(screen.getByRole("button", { name: "ไปหน้ารายการ Routine ถัดไป" }));
+
+        expect(getLatestOccurrenceKey()).toContain("scope=mine&page=2");
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView.mock.contexts[0]).toBe(panel);
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+    });
+
+    it("does not scroll the occurrence panel on a filter reset or a response-driven clamp", () => {
+        mockRoutineUser("USER");
+        render(<RoutineSection />);
+        fireEvent.click(screen.getByRole("button", { name: "ไปหน้ารายการ Routine ถัดไป" }));
+        scrollIntoView.mockClear();
+
+        fireEvent.change(screen.getByRole("combobox", { name: "หน่วยงาน" }), { target: { value: "3" } });
+        expect(getLatestOccurrenceKey()).toContain("page=1");
+
+        fireEvent.click(screen.getByRole("button", { name: "ไปหน้ารายการ Routine ถัดไป" }));
+        scrollIntoView.mockClear();
+        const pageTwoKey = getLatestOccurrenceKey();
+        act(() => getOccurrenceSuccess(pageTwoKey)(routineResponse(1), pageTwoKey));
+
+        expect(getLatestOccurrenceKey()).toContain("page=1");
+        expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it("scrolls the task settings panel when its list pages forward", () => {
+        mockRoutineUser("ADMIN");
+        render(<RoutineSection />);
+        fireEvent.click(screen.getByRole("button", { name: "จัดการงาน" }));
+        const panel = panelOf("จัดการแม่แบบงาน Routine");
+        expect(panel).toHaveClass(...DASHBOARD_SCROLL_ANCHOR_CLASS.split(" "));
+
+        fireEvent.click(within(screen.getByTestId("routine-task-list")).getByRole("button", { name: "ไปหน้าถัดไป" }));
+
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView.mock.contexts[0]).toBe(panel);
+    });
+
+    it("does not scroll the task settings panel when a filter resets it to page 1", () => {
+        mockRoutineUser("ADMIN");
+        render(<RoutineSection />);
+        fireEvent.click(screen.getByRole("button", { name: "จัดการงาน" }));
+        fireEvent.click(within(screen.getByTestId("routine-task-list")).getByRole("button", { name: "ไปหน้าถัดไป" }));
+        scrollIntoView.mockClear();
+
+        fireEvent.change(screen.getByRole("combobox", { name: "หมวดหมู่งาน" }), { target: { value: "5" } });
+
+        const taskKeys = (mocks.useSWR.mock.calls as unknown as Array<[unknown]>)
+            .map(([key]) => typeof key === "string" ? key : "")
+            .filter((key) => key.includes("/api/routines/tasks"));
+        expect(taskKeys.at(-1)).toContain("page=1");
+        expect(scrollIntoView).not.toHaveBeenCalled();
     });
 });
