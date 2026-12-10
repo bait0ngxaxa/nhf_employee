@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 
 import { LiffLeaveApprovals } from "./LiffLeaveApprovals";
 import { LiffLeaveDecisionSheet } from "./LiffLeaveDecisionSheet";
@@ -7,6 +8,9 @@ import { LiffLeaveHistory } from "./LiffLeaveHistory";
 import { LiffLeaveQuotaCards } from "./LiffLeaveQuotaCards";
 import { LiffLeaveRequestDetail } from "./LiffLeaveRequestDetail";
 import { canUseLiffLeaveAction } from "./LiffLeaveApp";
+import type { ReactElement } from "react";
+
+import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import type { LeavePresentationCapabilities } from "../../application/types";
 import type { LiffEmployeeLeaveRequest, LiffLeaveApprovalsResponse, LiffLeaveProfileResponse, LiffLeaveQuotaSummary, LiffLeaveRequestDetail as LiffLeaveRequestDetailData } from "../types";
 
@@ -93,6 +97,23 @@ const EMPTY_APPROVALS: LiffLeaveApprovalsResponse = {
     },
     hasActionableWork: false,
 };
+
+// jsdom has neither scrollIntoView nor matchMedia; LIFF pagination scrolls its section.
+let scrollIntoView: Mock<(arg?: boolean | ScrollIntoViewOptions) => void>;
+
+beforeEach(() => {
+    scrollIntoView = vi.fn<(arg?: boolean | ScrollIntoViewOptions) => void>();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+        value: scrollIntoView,
+        configurable: true,
+    });
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+});
+
+afterEach(() => {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+    vi.unstubAllGlobals();
+});
 
 const LIFF_CAPABILITIES: LeavePresentationCapabilities = {
     canReadOwnRequests: true,
@@ -543,3 +564,131 @@ it("explains consistent stored duration in approval cards and direct detail", ()
     expect(screen.queryByText(/จำนวนวันตามปฏิทิน/)).not.toBeInTheDocument();
     expect(screen.getByText(/4 วัน/)).toBeInTheDocument();
 });
+
+describe("LIFF Leave pagination scroll", () => {
+    const APPROVAL_ITEM = {
+        ...HISTORY_ITEM,
+        employee: { firstName: "พนักงาน", lastName: "ทดสอบ", nickname: null, position: "เจ้าหน้าที่", departmentId: 1, dept: null },
+        availableActions: ["APPROVE", "REJECT"] as ("APPROVE" | "REJECT")[],
+    };
+
+    function renderHistory(currentPage: number, onPageChange: (page: number) => void): ReactElement {
+        return (
+            <LiffLeaveHistory
+                profile={{ ...PROFILE, metadata: { ...PROFILE.metadata, currentPage, totalPages: 3 } }}
+                filters={{}}
+                isLoading={false}
+                onApplyFilters={vi.fn()}
+                onPageChange={onPageChange}
+                onOpenDetail={vi.fn()}
+                onAction={vi.fn()}
+            />
+        );
+    }
+
+    function approvalsWith(cancellationItems: number): LiffLeaveApprovalsResponse {
+        return {
+            ...EMPTY_APPROVALS,
+            pending: [APPROVAL_ITEM],
+            notTakenPending: [{ ...APPROVAL_ITEM, id: "leave_2" }],
+            cancellationPending: cancellationItems > 0 ? [{ ...APPROVAL_ITEM, id: "leave_3" }] : [],
+            metadata: {
+                pending: { currentPage: 1, totalPages: 2, totalItems: 11, itemsPerPage: 10 },
+                notTakenPending: { currentPage: 2, totalPages: 3, totalItems: 21, itemsPerPage: 10 },
+                cancellationPending: {
+                    currentPage: 1,
+                    totalPages: cancellationItems > 0 ? 2 : 0,
+                    totalItems: cancellationItems,
+                    itemsPerPage: 10,
+                },
+            },
+            hasActionableWork: true,
+        };
+    }
+
+    function sectionOf(title: string): HTMLElement {
+        const section = screen.getByRole("heading", { name: title }).closest("section");
+        if (!section) throw new Error(`missing section for ${title}`);
+        return section;
+    }
+
+    it("changes history page and scrolls the history section from the next control", () => {
+        const onPageChange = vi.fn();
+        render(renderHistory(1, onPageChange));
+        const section = screen.getByRole("region", { name: "คำขอลาของฉัน" });
+        expect(section).toHaveClass(LIFF_SCROLL_ANCHOR_CLASS);
+
+        fireEvent.click(screen.getByRole("button", { name: "หน้าถัดไป" }));
+
+        expect(onPageChange).toHaveBeenCalledTimes(1);
+        expect(onPageChange).toHaveBeenCalledWith(2);
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView.mock.contexts[0]).toBe(section);
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+    });
+
+    it("does not scroll when the parent changes the history page", () => {
+        const onPageChange = vi.fn();
+        const view = render(renderHistory(1, onPageChange));
+
+        view.rerender(renderHistory(2, onPageChange));
+
+        expect(screen.getByText("หน้า 2 / 3")).toBeInTheDocument();
+        expect(onPageChange).not.toHaveBeenCalled();
+        expect(scrollIntoView).not.toHaveBeenCalled();
+    });
+
+    it("pages one approval category and scrolls only that section", () => {
+        const onPageChange = vi.fn();
+        render(
+            <LiffLeaveApprovals
+                approvals={approvalsWith(1)}
+                isLoading={false}
+                onOpenDetail={vi.fn()}
+                onAction={vi.fn()}
+                onPageChange={onPageChange}
+            />,
+        );
+        const notTaken = sectionOf("รอยืนยันไม่ได้ใช้วันลา");
+        expect(notTaken).toHaveClass(LIFF_SCROLL_ANCHOR_CLASS);
+
+        fireEvent.click(within(notTaken).getByRole("button", { name: "หน้าก่อนหน้าของรอยืนยันไม่ได้ใช้วันลา" }));
+
+        expect(onPageChange).toHaveBeenCalledTimes(1);
+        expect(onPageChange).toHaveBeenCalledWith("notTakenPending", 1);
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView.mock.contexts[0]).toBe(notTaken);
+    });
+
+    it("keeps hook order when an empty category later receives items", () => {
+        const onPageChange = vi.fn();
+        const view = render(
+            <LiffLeaveApprovals
+                approvals={approvalsWith(0)}
+                isLoading={false}
+                onOpenDetail={vi.fn()}
+                onAction={vi.fn()}
+                onPageChange={onPageChange}
+            />,
+        );
+        expect(screen.queryByRole("heading", { name: "รอยืนยันยกเลิกวันลา" })).not.toBeInTheDocument();
+
+        view.rerender(
+            <LiffLeaveApprovals
+                approvals={approvalsWith(11)}
+                isLoading={false}
+                onOpenDetail={vi.fn()}
+                onAction={vi.fn()}
+                onPageChange={onPageChange}
+            />,
+        );
+        const cancellation = sectionOf("รอยืนยันยกเลิกวันลา");
+        expect(scrollIntoView).not.toHaveBeenCalled();
+
+        fireEvent.click(within(cancellation).getByRole("button", { name: "หน้าถัดไปของรอยืนยันยกเลิกวันลา" }));
+
+        expect(onPageChange).toHaveBeenCalledWith("cancellationPending", 2);
+        expect(scrollIntoView.mock.contexts[0]).toBe(cancellation);
+    });
+});
+

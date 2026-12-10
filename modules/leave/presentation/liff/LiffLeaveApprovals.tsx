@@ -8,9 +8,12 @@ import {
     RotateCcw,
     X,
 } from "lucide-react";
-import type { ReactElement } from "react";
+import { useCallback, type ReactElement } from "react";
 
 import { Button } from "@/components/ui/button";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import type { ApproverLeaveAction, LiffLeaveApprovalItem, LiffLeaveApprovalsResponse, LeavePaginationMetadata } from "../types";
 
 import {
@@ -125,10 +128,20 @@ function ApprovalSection({
     onPageChange: LiffLeaveApprovalsProps["onPageChange"];
     canUseAction: (action: ApproverLeaveAction) => boolean;
 }): ReactElement | null {
+    const changeCategoryPage = useCallback(
+        (page: number) => onPageChange(category, page),
+        [category, onPageChange],
+    );
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLElement>({
+        currentPage: metadata.currentPage,
+        totalPages: metadata.totalPages,
+        onPageChange: changeCategoryPage,
+    });
+
     if (metadata.totalItems === 0) return null;
 
     return (
-        <section className="space-y-3">
+        <section ref={anchorRef} className={cn(LIFF_SCROLL_ANCHOR_CLASS, "space-y-3")}>
             <div>
                 <div className="flex items-center justify-between gap-3">
                     <h2 className="text-lg font-bold tracking-tight text-content-heading">
@@ -162,7 +175,7 @@ function ApprovalSection({
                         size="icon"
                         aria-label={`หน้าก่อนหน้าของ${title}`}
                         disabled={disabled || metadata.currentPage <= 1}
-                        onClick={() => onPageChange(category, metadata.currentPage - 1)}
+                        onClick={() => goToPage(metadata.currentPage - 1)}
                     >
                         <ChevronLeft aria-hidden="true" />
                     </Button>
@@ -175,7 +188,7 @@ function ApprovalSection({
                         size="icon"
                         aria-label={`หน้าถัดไปของ${title}`}
                         disabled={disabled || metadata.currentPage >= metadata.totalPages}
-                        onClick={() => onPageChange(category, metadata.currentPage + 1)}
+                        onClick={() => goToPage(metadata.currentPage + 1)}
                     >
                         <ChevronRight aria-hidden="true" />
                     </Button>

@@ -14,7 +14,10 @@ import {
     SheetScrollArea,
     SheetTitle,
 } from "@/components/ui/sheet";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
+import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import type { LeaveHistoryFilters } from "../../application/queries/history-filters";
 import type { EmployeeLeaveAction, LiffEmployeeLeaveRequest, LiffLeaveProfileResponse, LeaveStatusValue, LeaveTypeValue } from "../types";
 
@@ -49,6 +52,11 @@ export function LiffLeaveHistory({
 }: LiffLeaveHistoryProps): ReactElement {
     const [filterOpen, setFilterOpen] = useState(false);
     const [filterSessionId, setFilterSessionId] = useState(0);
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLElement>({
+        currentPage: profile.metadata.currentPage,
+        totalPages: profile.metadata.totalPages,
+        onPageChange,
+    });
     const hasFilters = Boolean(
         filters.query || filters.leaveType || filters.status || filters.year,
     );
@@ -59,7 +67,11 @@ export function LiffLeaveHistory({
     };
 
     return (
-        <section aria-labelledby="liff-leave-history-heading" className="space-y-3">
+        <section
+            ref={anchorRef}
+            aria-labelledby="liff-leave-history-heading"
+            className={cn(LIFF_SCROLL_ANCHOR_CLASS, "space-y-3")}
+        >
             <div className="flex items-end justify-between gap-3">
                 <div>
                     <h2
@@ -118,7 +130,7 @@ export function LiffLeaveHistory({
                         size="icon"
                         aria-label="หน้าก่อนหน้า"
                         disabled={isLoading || profile.metadata.currentPage <= 1}
-                        onClick={() => onPageChange(profile.metadata.currentPage - 1)}
+                        onClick={() => goToPage(profile.metadata.currentPage - 1)}
                     >
                         <ChevronLeft aria-hidden="true" />
                     </Button>
@@ -131,7 +143,7 @@ export function LiffLeaveHistory({
                         size="icon"
                         aria-label="หน้าถัดไป"
                         disabled={isLoading || profile.metadata.currentPage >= profile.metadata.totalPages}
-                        onClick={() => onPageChange(profile.metadata.currentPage + 1)}
+                        onClick={() => goToPage(profile.metadata.currentPage + 1)}
                     >
                         <ChevronRight aria-hidden="true" />
                     </Button>
