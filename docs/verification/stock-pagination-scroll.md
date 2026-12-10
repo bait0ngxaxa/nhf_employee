@@ -1,7 +1,7 @@
 # NHF Employee — Stock: เลื่อนกลับไปต้นรายการเมื่อเปลี่ยนหน้า
 
 Base: `main` @ `025163d8`
-Branch: `fix/stock-pagination-scroll` · PR: (เพิ่มหลังเปิด PR)
+Branch: `fix/stock-pagination-scroll` · Draft PR: [#39](https://github.com/bait0ngxaxa/nhf_employee/pull/39)
 วันที่ตรวจ: 10 ธันวาคม 2026
 ขอบเขต: การเปลี่ยนหน้าของรายการในโมดูล Stock ทั้ง Dashboard (4 รายการ) และ LINE LIFF (3 รายการ); ไม่มีการ merge หรือ deploy
 
@@ -88,7 +88,16 @@ Branch: `fix/stock-pagination-scroll` · PR: (เพิ่มหลังเป�
 
 ## GitHub CI
 
-(เพิ่มหลัง CI ของ HEAD ล่าสุดทำงานเสร็จ)
+Run: [48503759355](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/48503759355) · SHA ที่ทดสอบ: `78ba5754f4b8d38ad7f20d9be675cd25e3c2c84c` (commit 4 ก่อนเพิ่มผล CI ในบันทึกนี้)
+
+| Job | ผลลัพธ์ |
+| --- | --- |
+| Code Quality (รวม architecture checker) | success |
+| Unit Tests | success — 488 files, 5802 tests ผ่าน |
+| Full MySQL Integration | success — 29 files, 256 tests ผ่าน; cleanup ฐานข้อมูลชั่วคราวยืนยันแล้ว (`nhf-integration-48503759355-1` และ `-probe`) |
+| Production Build | success |
+
+commit ที่เพิ่มผล CI นี้เปลี่ยนเฉพาะไฟล์บันทึกฉบับนี้ CI ของ HEAD ใหม่ต้องตรวจซ้ำบน PR
 
 ## การตรวจด้วยมือ (manual verification)
 
