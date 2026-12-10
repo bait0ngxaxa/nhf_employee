@@ -204,7 +204,6 @@ describe("request body limit derivations", () => {
         const limits = LEAVE_CARRY_CREDIT_LIMITS;
         const shared = {
             days: limits.maxDays - 0.5,
-            referenceNo: text(limits.referenceNoMaxLength),
             reason: text(limits.reasonMaxLength),
         };
         expectFits(leaveCarryCreditGrantSchema, {

@@ -595,6 +595,20 @@ Release นี้เพิ่มความสามารถ `leave.report.rea
 
 Rollback: ไม่มีการเปลี่ยน schema จึง rollback application ได้ตรง ๆ grant `leave.report.*` ที่มอบไว้จะไม่ถูกใช้โดยรุ่นก่อน (ถอนได้ภายหลังผ่าน Authorization Administration)
 
+### Leave legacy carry credit — ทำใน release ที่ยกเลิกเลขที่อ้างอิง
+
+Release นี้ใช้ migration `20261210090000_leave_carry_credit_drop_reference_no` ([ADR 0004](../adr/0004-leave-legacy-carry-credit.md) ส่วนแก้ไขเพิ่มเติม 2026-12-10) ซึ่ง **แก้ข้อมูลเดิมและลบคอลัมน์**: นำเลขที่อ้างอิงที่ไม่ว่างไปต่อท้าย `reason` ของ `leave_carry_credits` และ `leave_carry_credit_revisions` เป็นบรรทัด `(เลขที่อ้างอิงเดิม: ...)` แทนที่ CHECK `leave_carry_credits_values_valid` แล้วลบคอลัมน์ `referenceNo` ของทั้งสองตาราง
+
+1. **Backup ฐานข้อมูลก่อน** ตามขั้นตอนที่ 7 ของลำดับ deploy ด้านบน และเก็บสำเนาสองตารางนี้แยกไว้เป็นหลักฐาน (`mysqldump` เฉพาะ `leave_carry_credits` และ `leave_carry_credit_revisions`)
+2. รัน `npx prisma migrate deploy` แล้วยืนยันว่า `npx prisma migrate status` ไม่มี migration ค้าง
+3. ตรวจผล: จำนวนแถวของทั้งสองตารางเท่ากับก่อน migration และ `SELECT COUNT(*) FROM leave_carry_credits WHERE reason LIKE '%เลขที่อ้างอิงเดิม:%'` เท่ากับจำนวนรายการที่มีเลขที่อ้างอิงก่อน migration (ทุกแถวเดิมมีเลขที่อ้างอิงเพราะ CHECK เดิมบังคับ)
+4. หลัง smoke test ให้ผู้มี `leave.carry_credit.manage` โหลดแท็บ **NHF Leave › ยอดลาสะสมเดิม** ใหม่ หน้าที่เปิดค้างไว้จากรุ่นก่อนยังส่งช่องที่ยกเลิกแล้วและจะได้ 400 จนกว่าจะโหลดหน้าใหม่
+5. บันทึกผลใน [production acceptance](./production-acceptance.md)
+
+ถ้า migration ล้มเหลวกลางทาง: MySQL ไม่ย้อน DDL อัตโนมัติ และการรันคำสั่ง `UPDATE` ซ้ำจะต่อท้าย `reason` ซ้ำ ห้ามใช้ `prisma migrate resolve --applied` หรือรันซ้ำโดยไม่ตรวจ ให้ restore จาก backup ข้อ 1 แล้วจึงรันใหม่
+
+Rollback: application รุ่นก่อนอ่านและเขียน `referenceNo` จึงใช้กับ schema ใหม่ไม่ได้ การ rollback application ต้อง restore สองตารางนี้จาก backup ข้อ 1 ด้วย (รายการที่บันทึกหรือแก้ไขหลัง release จะหายและต้องบันทึกใหม่) หรือ roll forward ด้วยการแก้ไขบน branch ใหม่
+
 ## 10. Rich Menu rollback
 
 ### 10.1 Evidence ที่ต้อง capture ก่อน launch

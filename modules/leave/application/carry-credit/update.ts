@@ -37,12 +37,11 @@ import {
 
 /** Which stored values a correction changes; empty means an identical retry. */
 function getChangedFields(
-    current: Pick<LeaveCarryCredit, "halfDays" | "referenceNo" | "reason">,
-    next: Pick<LeaveCarryCredit, "halfDays" | "referenceNo" | "reason">,
+    current: Pick<LeaveCarryCredit, "halfDays" | "reason">,
+    next: Pick<LeaveCarryCredit, "halfDays" | "reason">,
 ): LeaveCarryCreditChangedField[] {
     const fields: LeaveCarryCreditChangedField[] = [];
     if (current.halfDays !== next.halfDays) fields.push("days");
-    if (current.referenceNo !== next.referenceNo) fields.push("referenceNo");
     if (current.reason !== next.reason) fields.push("reason");
     return fields;
 }
@@ -51,7 +50,7 @@ function getChangedFields(
  * Correct a mistaken legacy carry credit of the current leave year. There is
  * no hard delete and past-year records are read-only.
  *
- * Idempotency: an identical retry (same days, reference number and reason) is
+ * Idempotency: an identical retry (same days and reason) is
  * a no-op without quota writes, revision or audit; any change requires a
  * correction reason and appends one revision row in the same transaction.
  */
@@ -104,7 +103,6 @@ export async function updateLeaveCarryCredit(
         const leaveType = toCarryCreditLeaveType(credit.leaveType);
         const changedFields = getChangedFields(credit, {
             halfDays,
-            referenceNo: data.referenceNo,
             reason: data.reason,
         });
         if (changedFields.length === 0) {
@@ -129,7 +127,6 @@ export async function updateLeaveCarryCredit(
             where: { id: credit.id },
             data: {
                 halfDays,
-                referenceNo: data.referenceNo,
                 reason: data.reason,
                 updatedById: userId,
             },
@@ -137,7 +134,6 @@ export async function updateLeaveCarryCredit(
         await appendLeaveCarryCreditRevision(tx, {
             carryCreditId: credit.id,
             halfDays,
-            referenceNo: data.referenceNo,
             reason: data.reason,
             correctionReason: data.correctionReason,
             changedById: userId,
@@ -164,12 +160,10 @@ export async function updateLeaveCarryCredit(
                 before: {
                     effectiveEntitlementDays: effectiveEntitlementBeforeDays,
                     creditDays: halfDaysToDays(credit.halfDays),
-                    referenceNo: credit.referenceNo,
                 },
                 after: {
                     effectiveEntitlementDays: effectiveEntitlementAfterDays,
                     creditDays: data.days,
-                    referenceNo: data.referenceNo,
                 },
                 metadata: {
                     carryCreditId: credit.id,

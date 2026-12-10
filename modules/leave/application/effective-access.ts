@@ -80,7 +80,7 @@ const LIMITATIONS: Readonly<
     "leave.carry_credit.manage": Object.freeze([
         Object.freeze({
             code: "leave.carry_credit.workflow",
-            label: "เพิ่มยอดลาสะสมเดิมได้หนึ่งรายการต่อพนักงานต่อประเภทการลา เฉพาะปีการลาปัจจุบัน และต้องระบุเลขที่อ้างอิงทุกครั้ง",
+            label: "เพิ่มยอดลาสะสมเดิมได้หนึ่งรายการต่อพนักงานต่อประเภทการลา เฉพาะปีการลาปัจจุบัน และต้องระบุเหตุผลทุกครั้ง",
         }),
     ]),
     "leave.report.read": Object.freeze([

@@ -83,7 +83,6 @@ function storedCredit(overrides: Partial<LeaveCarryCredit> = {}): LeaveCarryCred
         year: 2027,
         halfDays: 10,
         reason: "ยืนยันจากสมุดลาเดิม",
-        referenceNo: "HR-2027-001",
         createdById: HR_USER_ID,
         isSelfGrant: false,
         updatedById: null,
@@ -97,7 +96,6 @@ const grantInput = {
     employeeId: TARGET_EMPLOYEE_ID,
     leaveType: "VACATION" as const,
     days: 5,
-    referenceNo: "HR-2027-001",
     reason: "ยืนยันจากสมุดลาเดิม",
 };
 
@@ -139,7 +137,6 @@ describe("grantLeaveCarryCredit", () => {
                 year: 2027,
                 halfDays: 10,
                 reason: grantInput.reason,
-                referenceNo: grantInput.referenceNo,
                 createdById: HR_USER_ID,
                 isSelfGrant: false,
             },
@@ -152,7 +149,6 @@ describe("grantLeaveCarryCredit", () => {
             data: {
                 carryCreditId: "credit-1",
                 halfDays: 10,
-                referenceNo: grantInput.referenceNo,
                 reason: grantInput.reason,
                 correctionReason: null,
                 changedById: HR_USER_ID,
@@ -174,7 +170,6 @@ describe("grantLeaveCarryCredit", () => {
                 after: {
                     effectiveEntitlementDays: 11,
                     creditDays: 5,
-                    referenceNo: "HR-2027-001",
                 },
                 metadata: {
                     carryCreditId: "credit-1",
@@ -249,7 +244,7 @@ describe("grantLeaveCarryCredit", () => {
     });
 
     it.each([
-        ["an empty reference number", { referenceNo: "   " }],
+        ["a removed referenceNo field (strict schema)", { referenceNo: "HR-2027-001" }],
         ["a non half-day step", { days: 1.25 }],
         ["zero days", { days: 0 }],
         ["sick leave", { leaveType: "SICK" }],
@@ -305,7 +300,6 @@ describe("updateLeaveCarryCredit", () => {
     const updateInput = {
         carryCreditId: "credit-1",
         days: 4.5,
-        referenceNo: "HR-2027-002",
         reason: "ยืนยันจากสมุดลาเดิมฉบับแก้ไข",
         correctionReason: "บันทึกจำนวนวันผิด",
     };
@@ -325,7 +319,6 @@ describe("updateLeaveCarryCredit", () => {
             where: { id: "credit-1" },
             data: {
                 halfDays: 9,
-                referenceNo: "HR-2027-002",
                 reason: updateInput.reason,
                 updatedById: HR_USER_ID,
             },
@@ -337,7 +330,6 @@ describe("updateLeaveCarryCredit", () => {
             data: {
                 carryCreditId: "credit-1",
                 halfDays: 9,
-                referenceNo: "HR-2027-002",
                 reason: updateInput.reason,
                 correctionReason: "บันทึกจำนวนวันผิด",
                 changedById: HR_USER_ID,
@@ -348,8 +340,8 @@ describe("updateLeaveCarryCredit", () => {
             "LEAVE_CARRY_CREDIT_UPDATE",
             { userId: HR_USER_ID, userEmail: "hr@example.test" },
             {
-                before: { effectiveEntitlementDays: 11, creditDays: 5, referenceNo: "HR-2027-001" },
-                after: { effectiveEntitlementDays: 10.5, creditDays: 4.5, referenceNo: "HR-2027-002" },
+                before: { effectiveEntitlementDays: 11, creditDays: 5 },
+                after: { effectiveEntitlementDays: 10.5, creditDays: 4.5 },
                 metadata: {
                     carryCreditId: "credit-1",
                     employeeId: TARGET_EMPLOYEE_ID,
@@ -357,7 +349,7 @@ describe("updateLeaveCarryCredit", () => {
                     leaveType: "VACATION",
                     year: 2027,
                     isSelfGrant: false,
-                    changedFields: ["days", "referenceNo", "reason"],
+                    changedFields: ["days", "reason"],
                     hasCorrectionReason: true,
                     isSelfCorrection: false,
                 },
@@ -367,7 +359,7 @@ describe("updateLeaveCarryCredit", () => {
 
     it("treats an identical retry as a no-op without writes or audit", async () => {
         const result = await updateLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), {
-            ...updateInput, days: 5, referenceNo: "HR-2027-001", reason: "ยืนยันจากสมุดลาเดิม",
+            ...updateInput, days: 5, reason: "ยืนยันจากสมุดลาเดิม",
         }, NOW);
 
         expect(result).toMatchObject({
@@ -397,7 +389,7 @@ describe("updateLeaveCarryCredit", () => {
 
     it("records only the fields that changed", async () => {
         await updateLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), {
-            ...updateInput, days: 5, referenceNo: "HR-2027-001",
+            ...updateInput, days: 5,
         }, NOW);
 
         const details = vi.mocked(createLeaveCarryCreditAuditInTransaction).mock.calls[0]?.[3];

@@ -146,7 +146,6 @@ describe("leave carry credit audit projection", () => {
         after: {
             effectiveEntitlementDays: 11,
             creditDays: 5,
-            referenceNo: "HR-2027-001",
         },
         metadata: {
             carryCreditId: "cm0credit0001",
@@ -235,6 +234,32 @@ describe("leave carry credit audit projection", () => {
         expect(JSON.stringify(projected)).not.toContain("ข้อความอิสระ");
         expect(serialized).not.toContain("ข้อความอิสระ");
         expect(serialized === null ? null : JSON.parse(serialized)).toEqual(projected);
+    });
+
+    it("projects a stored legacy record that still contains referenceNo", () => {
+        const stored = {
+            before: { ...grantDetails.after, referenceNo: "HR-2026-LEGACY" },
+            after: { ...grantDetails.after, creditDays: 4, referenceNo: "HR-2026-LEGACY-2" },
+            metadata: {
+                ...grantDetails.metadata,
+                changedFields: ["referenceNo", "reason"],
+                hasCorrectionReason: true,
+                isSelfCorrection: false,
+            },
+        };
+
+        const projected = projectAuditDetails("LEAVE_CARRY_CREDIT_UPDATE", stored);
+        const serialized = projectSerializedAuditDetails("LEAVE_CARRY_CREDIT_UPDATE", JSON.stringify(stored));
+
+        expect(projected?.before).toEqual({ effectiveEntitlementDays: 11, creditDays: 5 });
+        expect(projected?.after).toEqual({ effectiveEntitlementDays: 11, creditDays: 4 });
+        expect(projected?.metadata).toMatchObject({ changedFields: ["reason"] });
+        expect(JSON.stringify(projected)).not.toContain("referenceNo");
+        expect(serialized).not.toContain("HR-2026-LEGACY");
+        expect(projectAuditDetails("LEAVE_CARRY_CREDIT_GRANT", {
+            ...grantDetails,
+            after: { ...grantDetails.after, referenceNo: "HR-2026-LEGACY" },
+        })?.after).toEqual(grantDetails.after);
     });
 
     it("fails closed for a non-object stored record", () => {

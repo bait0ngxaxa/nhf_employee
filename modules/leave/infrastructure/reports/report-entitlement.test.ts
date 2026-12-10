@@ -15,7 +15,7 @@ describe("report entitlement", () => {
 
     it("loads legacy carry credits for all reported employees in one query", async () => {
         vi.mocked(prisma.leaveCarryCredit.findMany).mockResolvedValueOnce([
-            { employeeId: 301, leaveType: "VACATION", year: 2031, halfDays: 10, referenceNo: "HR-1", createdById: 5, isSelfGrant: false, createdAt: new Date("2031-03-01T00:00:00.000Z") },
+            { employeeId: 301, leaveType: "VACATION", year: 2031, halfDays: 10, createdById: 5, isSelfGrant: false, createdAt: new Date("2031-03-01T00:00:00.000Z") },
         ] as never);
         vi.mocked(prisma.user.findMany).mockResolvedValueOnce([{ id: 5, name: "HR" }] as never);
 

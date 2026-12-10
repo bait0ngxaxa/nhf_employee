@@ -207,7 +207,7 @@ function RecordedCredits({
             </CardHeader>
             <CardContent>
                 {credits.length === 0 ? (
-                    <EmptyState compact title="ยังไม่มีรายการยอดลาสะสมเดิม" description="เมื่อบันทึกแล้ว รายการจะแสดงที่นี่พร้อมเลขที่อ้างอิงและผู้บันทึก" />
+                    <EmptyState compact title="ยังไม่มีรายการยอดลาสะสมเดิม" description="เมื่อบันทึกแล้ว รายการจะแสดงที่นี่พร้อมผู้บันทึกและประวัติการแก้ไข" />
                 ) : (
                     <Table>
                         <TableHeader>
@@ -216,7 +216,6 @@ function RecordedCredits({
                                 <TableHead>ประเภท</TableHead>
                                 <TableHead className="text-right">จำนวนวัน</TableHead>
                                 <TableHead>ปีการลา</TableHead>
-                                <TableHead>เลขที่อ้างอิง</TableHead>
                                 <TableHead>ผู้บันทึก</TableHead>
                                 <TableHead>วันที่บันทึก</TableHead>
                                 <TableHead><span className="sr-only">การดำเนินการ</span></TableHead>
@@ -229,7 +228,6 @@ function RecordedCredits({
                                     <TableCell className="whitespace-nowrap">{CARRY_CREDIT_LEAVE_TYPE_LABELS[credit.leaveType]}</TableCell>
                                     <TableCell className="text-right tabular-nums">{formatCarryCreditDays(credit.days)}</TableCell>
                                     <TableCell className="tabular-nums">{credit.year}</TableCell>
-                                    <TableCell className="break-all">{credit.referenceNo}</TableCell>
                                     <TableCell className="min-w-32">
                                         <span className="break-words">{credit.createdByName ?? "ไม่พบผู้ใช้"}</span>
                                         {credit.isSelfGrant ? (

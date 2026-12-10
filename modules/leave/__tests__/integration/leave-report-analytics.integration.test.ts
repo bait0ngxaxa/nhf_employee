@@ -284,7 +284,6 @@ describe.sequential("Leave report analytics with real MySQL", () => {
                 year: YEAR,
                 halfDays: 6,
                 reason: "ตรวจสอบแล้ว",
-                referenceNo: "HR-2031-REPORT",
                 createdById: fixture.approverAUserId,
             },
         });

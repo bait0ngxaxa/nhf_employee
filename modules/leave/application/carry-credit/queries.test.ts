@@ -21,7 +21,6 @@ function storedCredit(overrides: Record<string, unknown> = {}) {
         year: 2027,
         halfDays: 9,
         reason: "ยืนยันจากสมุดลาเดิมฉบับแก้ไข",
-        referenceNo: "HR-2027-002",
         createdById: 10,
         isSelfGrant: false,
         updatedById: 11,
@@ -32,7 +31,6 @@ function storedCredit(overrides: Record<string, unknown> = {}) {
             {
                 id: "rev-1",
                 halfDays: 10,
-                referenceNo: "HR-2027-001",
                 reason: "ยืนยันจากสมุดลาเดิม",
                 correctionReason: null,
                 changedById: 10,
@@ -41,7 +39,6 @@ function storedCredit(overrides: Record<string, unknown> = {}) {
             {
                 id: "rev-2",
                 halfDays: 9,
-                referenceNo: "HR-2027-002",
                 reason: "ยืนยันจากสมุดลาเดิมฉบับแก้ไข",
                 correctionReason: "บันทึกจำนวนวันผิด",
                 changedById: 11,
@@ -85,7 +82,6 @@ describe("getLeaveCarryCreditOverview", () => {
                     {
                         id: "rev-1",
                         days: 5,
-                        referenceNo: "HR-2027-001",
                         reason: "ยืนยันจากสมุดลาเดิม",
                         correctionReason: null,
                         changedByName: "เจ้าหน้าที่ HR หนึ่ง",
@@ -94,7 +90,6 @@ describe("getLeaveCarryCreditOverview", () => {
                     {
                         id: "rev-2",
                         days: 4.5,
-                        referenceNo: "HR-2027-002",
                         reason: "ยืนยันจากสมุดลาเดิมฉบับแก้ไข",
                         correctionReason: "บันทึกจำนวนวันผิด",
                         changedByName: "เจ้าหน้าที่ HR สอง",

@@ -155,7 +155,6 @@ function addCarryCreditSheet(workbook: ExcelJS.Workbook, rows: LeaveCarryCreditR
         { header: "ประเภทการลา", key: "leaveType", width: 16 },
         { header: "จำนวนวัน", key: "days", width: 12 },
         { header: "ปีการลา", key: "year", width: 10 },
-        { header: "เลขที่อ้างอิง", key: "referenceNo", width: 22 },
         { header: "ผู้บันทึก", key: "createdByName", width: 24 },
         { header: "วันที่บันทึก", key: "createdAt", width: 14 },
         { header: "เพิ่มให้ตนเอง", key: "selfGrant", width: 14 },

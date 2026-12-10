@@ -19,7 +19,6 @@ import type { LeaveCarryCreditDialogTarget } from "./useLeaveCarryCreditModel";
 export type LeaveCarryCreditFormField =
     | "leaveType"
     | "days"
-    | "referenceNo"
     | "reason"
     | "correctionReason";
 
@@ -39,8 +38,6 @@ export interface LeaveCarryCreditFormModel {
     setLeaveType: (value: CarryCreditLeaveType) => void;
     daysText: string;
     setDaysText: (value: string) => void;
-    referenceNo: string;
-    setReferenceNo: (value: string) => void;
     reason: string;
     setReason: (value: string) => void;
     correctionReason: string;
@@ -59,7 +56,6 @@ export interface LeaveCarryCreditFormModel {
 const FORM_FIELDS: readonly LeaveCarryCreditFormField[] = [
     "leaveType",
     "days",
-    "referenceNo",
     "reason",
     "correctionReason",
 ];
@@ -108,7 +104,6 @@ export function useLeaveCarryCreditFormModel(input: {
 
     const [leaveType, setLeaveType] = useState<CarryCreditLeaveType | null>(editCredit?.leaveType ?? null);
     const [daysText, setDaysText] = useState(editCredit ? String(editCredit.days) : "");
-    const [referenceNo, setReferenceNo] = useState(editCredit?.referenceNo ?? "");
     const [reason, setReason] = useState(editCredit?.reason ?? "");
     const [correctionReason, setCorrectionReason] = useState("");
     const [fieldErrors, setFieldErrors] = useState<LeaveCarryCreditFieldErrors>({});
@@ -157,7 +152,6 @@ export function useLeaveCarryCreditFormModel(input: {
             ? leaveCarryCreditUpdateSchema.safeParse({
                 carryCreditId: target.credit.id,
                 days,
-                referenceNo,
                 reason,
                 correctionReason,
             })
@@ -165,7 +159,6 @@ export function useLeaveCarryCreditFormModel(input: {
                 employeeId,
                 leaveType: leaveType ?? undefined,
                 days,
-                referenceNo,
                 reason,
             });
         if (!parsed.success) {
@@ -204,11 +197,6 @@ export function useLeaveCarryCreditFormModel(input: {
         setDaysText: (value) => {
             setDaysText(value);
             clearFieldError("days");
-        },
-        referenceNo,
-        setReferenceNo: (value) => {
-            setReferenceNo(value);
-            clearFieldError("referenceNo");
         },
         reason,
         setReason: (value) => {

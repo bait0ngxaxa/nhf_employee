@@ -464,14 +464,13 @@ describe("formatAuditLogDisplay", () => {
                     after: {
                         effectiveEntitlementDays: 11,
                         creditDays: 5,
-                        referenceNo: "HR-2027-001",
                     },
                     metadata,
                 },
             });
 
             expect(result.entityLabel).toBe("ยอดลาสะสมเดิม");
-            expect(result.summary).toBe("เพิ่มยอดลาสะสมเดิม (ลาพักร้อน) ให้ สมชาย ใจดี 5 วัน (อ้างอิง HR-2027-001) · เพิ่มให้ตนเอง");
+            expect(result.summary).toBe("เพิ่มยอดลาสะสมเดิม (ลาพักร้อน) ให้ สมชาย ใจดี 5 วัน · เพิ่มให้ตนเอง");
             expect(result.changedFields).toEqual([
                 "สิทธิรวมปีนี้: 6 → 11 วัน",
                 "พนักงานเป้าหมายเป็นผู้บันทึกเอง",
@@ -484,23 +483,22 @@ describe("formatAuditLogDisplay", () => {
                 entityType: "LeaveCarryCredit",
                 entityId: null,
                 details: {
-                    before: { effectiveEntitlementDays: 11, creditDays: 5, referenceNo: "HR-1" },
-                    after: { effectiveEntitlementDays: 10.5, creditDays: 4.5, referenceNo: "HR-2" },
+                    before: { effectiveEntitlementDays: 11, creditDays: 5 },
+                    after: { effectiveEntitlementDays: 10.5, creditDays: 4.5 },
                     metadata: {
                         ...metadata,
                         isSelfGrant: false,
-                        changedFields: ["days", "referenceNo", "reason"],
+                        changedFields: ["days", "reason"],
                         hasCorrectionReason: true,
                         isSelfCorrection: true,
                     },
                 },
             });
 
-            expect(result.summary).toBe("แก้ไขยอดลาสะสมเดิม (ลาพักร้อน) ให้ สมชาย ใจดี 5 → 4.5 วัน (อ้างอิง HR-2)");
+            expect(result.summary).toBe("แก้ไขยอดลาสะสมเดิม (ลาพักร้อน) ให้ สมชาย ใจดี 5 → 4.5 วัน");
             expect(result.changedFields).toEqual([
                 "สิทธิรวมปีนี้: 11 → 10.5 วัน",
-                "เลขที่อ้างอิง: HR-1 → HR-2",
-                "แก้ไข: จำนวนวัน, เลขที่อ้างอิง, เหตุผลและหลักฐาน",
+                "แก้ไข: จำนวนวัน, เหตุผลและหลักฐาน",
                 "ระบุเหตุผลการแก้ไขแล้ว (ดูได้ในประวัติยอดลาสะสมเดิม)",
                 "พนักงานเป้าหมายเป็นผู้แก้ไขเอง",
             ]);
@@ -512,8 +510,8 @@ describe("formatAuditLogDisplay", () => {
                 entityType: "LeaveCarryCredit",
                 entityId: null,
                 details: {
-                    before: { effectiveEntitlementDays: 11, creditDays: 5, referenceNo: "HR-1", reason: "ข้อความเดิม" },
-                    after: { effectiveEntitlementDays: 10.5, creditDays: 4.5, referenceNo: "HR-1", reason: "ข้อความใหม่" },
+                    before: { effectiveEntitlementDays: 11, creditDays: 5, reason: "ข้อความเดิม" },
+                    after: { effectiveEntitlementDays: 10.5, creditDays: 4.5, reason: "ข้อความใหม่" },
                     metadata: { ...metadata, isSelfGrant: false, correctionReason: "ข้อความเหตุผล" },
                 },
             });
