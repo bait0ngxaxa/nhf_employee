@@ -6,6 +6,7 @@ import type { ReactElement } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorState, LoadingState } from "@/components/ui/state";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import type {
     LiffStockRequestAction,
     LiffStockRequestsResponse,
@@ -49,8 +50,18 @@ export function LiffStockProcessorQueue({
     canCancelAnyRequests,
     canReadAllRequests,
 }: LiffStockProcessorQueueProps): ReactElement {
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLElement>({
+        currentPage: response.page,
+        totalPages: response.totalPages,
+        onPageChange,
+    });
+
     return (
-        <section aria-labelledby="liff-stock-processing-heading" className="space-y-4">
+        <section
+            ref={anchorRef}
+            aria-labelledby="liff-stock-processing-heading"
+            className="scroll-mt-[calc(4.75rem+env(safe-area-inset-top))] space-y-4"
+        >
             <div>
                 <h2
                     id="liff-stock-processing-heading"
@@ -137,7 +148,7 @@ export function LiffStockProcessorQueue({
                     <LiffStockPagination
                         page={response.page}
                         totalPages={response.totalPages}
-                        onPageChange={onPageChange}
+                        onPageChange={goToPage}
                     />
                 </>
             )}

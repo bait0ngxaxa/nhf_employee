@@ -5,6 +5,7 @@ import { ClipboardList } from "lucide-react";
 import type { ReactElement } from "react";
 
 import { ErrorState, LoadingState } from "@/components/ui/state";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import type {
     LiffStockRequestAction,
     LiffStockRequestsResponse,
@@ -49,8 +50,18 @@ export function LiffStockMyRequests({
     onAction,
     canCancelOwnRequests,
 }: LiffStockMyRequestsProps): ReactElement {
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLElement>({
+        currentPage: response.page,
+        totalPages: response.totalPages,
+        onPageChange,
+    });
+
     return (
-        <section aria-labelledby="liff-stock-history-heading" className="space-y-4">
+        <section
+            ref={anchorRef}
+            aria-labelledby="liff-stock-history-heading"
+            className="scroll-mt-[calc(4.75rem+env(safe-area-inset-top))] space-y-4"
+        >
             <div>
                 <h2
                     id="liff-stock-history-heading"
@@ -110,7 +121,7 @@ export function LiffStockMyRequests({
                     <LiffStockPagination
                         page={response.page}
                         totalPages={response.totalPages}
-                        onPageChange={onPageChange}
+                        onPageChange={goToPage}
                     />
                 </>
             )}
