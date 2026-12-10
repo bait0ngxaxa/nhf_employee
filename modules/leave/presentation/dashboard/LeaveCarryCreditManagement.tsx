@@ -19,7 +19,10 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { formatThaiDate } from "@/lib/helpers/date-helpers";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 
 import type { LeaveCarryCreditEmployeeOption, LeaveCarryCreditListItem } from "./api";
 import {
@@ -32,6 +35,11 @@ import { useLeaveCarryCreditModel, type LeaveCarryCreditModel } from "./hooks/us
 export function LeaveCarryCreditManagement(): ReactElement {
     const model = useLeaveCarryCreditModel();
     const { user } = useDashboardDataContext();
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage: model.currentPage,
+        totalPages: model.totalPages,
+        onPageChange: model.setCurrentPage,
+    });
 
     if (model.isLoading) {
         return (
@@ -56,7 +64,7 @@ export function LeaveCarryCreditManagement(): ReactElement {
 
     return (
         <div className="space-y-6">
-            <Card className="border-border-subtle shadow-sm">
+            <Card ref={anchorRef} className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "border-border-subtle shadow-sm")}>
                 <CardHeader className="pb-4">
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                         <div className="min-w-0">
@@ -85,7 +93,7 @@ export function LeaveCarryCreditManagement(): ReactElement {
                     </div>
                 </CardHeader>
                 <CardContent>
-                    <EmployeeList model={model} />
+                    <EmployeeList model={model} onPageChange={goToPage} />
                 </CardContent>
             </Card>
 
@@ -105,7 +113,13 @@ export function LeaveCarryCreditManagement(): ReactElement {
     );
 }
 
-function EmployeeList({ model }: { model: LeaveCarryCreditModel }): ReactElement {
+function EmployeeList({
+    model,
+    onPageChange,
+}: {
+    model: LeaveCarryCreditModel;
+    onPageChange: (page: number) => void;
+}): ReactElement {
     if (model.filteredCount === 0) {
         return (
             <EmptyState
@@ -134,9 +148,9 @@ function EmployeeList({ model }: { model: LeaveCarryCreditModel }): ReactElement
                     currentPage={model.currentPage}
                     totalPages={model.totalPages}
                     itemsPerPage={model.itemsPerPage}
-                    onPageChange={model.setCurrentPage}
-                    onPreviousPage={model.handlePreviousPage}
-                    onNextPage={model.handleNextPage}
+                    onPageChange={onPageChange}
+                    onPreviousPage={() => onPageChange(model.currentPage - 1)}
+                    onNextPage={() => onPageChange(model.currentPage + 1)}
                 />
             </div>
         </div>

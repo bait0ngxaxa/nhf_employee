@@ -1,7 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { LeaveCarryCreditManagement } from "./LeaveCarryCreditManagement";
 import { useDashboardDataContext } from "@/components/dashboard/context/dashboard/DashboardContext";
 import {
@@ -281,5 +283,67 @@ describe("LeaveCarryCreditManagement", () => {
             reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
             correctionReason: "บันทึกจำนวนวันผิด",
         }));
+    });
+});
+
+describe("LeaveCarryCreditManagement pagination scroll", () => {
+    // 30 employees with 25 per page give two pages.
+    const manyEmployees: LeaveCarryCreditOverview = {
+        year: 2027,
+        employees: Array.from({ length: 30 }, (_, index) => ({
+            id: 100 + index,
+            name: `พนักงาน${index + 1} ทดสอบ`,
+            departmentName: "งานกลาง",
+            position: "เจ้าหน้าที่",
+        })),
+        credits: [],
+    };
+    let scrollIntoView: Mock<(arg?: boolean | ScrollIntoViewOptions) => void>;
+
+    function getCard(): HTMLElement {
+        const card = screen.getByText("เพิ่มยอดลาสะสมเดิม").closest<HTMLElement>("[data-slot='card']");
+        if (!card) throw new Error("missing carry credit card");
+        return card;
+    }
+
+    beforeEach(() => {
+        scrollIntoView = vi.fn<(arg?: boolean | ScrollIntoViewOptions) => void>();
+        Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+            value: scrollIntoView,
+            configurable: true,
+        });
+        vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+        vi.mocked(fetchLeaveCarryCreditOverview).mockResolvedValue(manyEmployees);
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it("changes page and scrolls the employee card from the next control", async () => {
+        renderManagement();
+        fireEvent.click(await screen.findByRole("button", { name: "ไปยังหน้าถัดไป" }));
+
+        expect(screen.getByRole("button", { name: "ไปยังหน้า 2" })).toHaveAttribute("aria-current", "page");
+        expect(screen.getByText("พนักงาน26 ทดสอบ")).toBeInTheDocument();
+        const card = getCard();
+        expect(card).toHaveClass(...DASHBOARD_SCROLL_ANCHOR_CLASS.split(" "));
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView.mock.contexts[0]).toBe(card);
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+    });
+
+    it("does not scroll when search resets the list to page 1", async () => {
+        renderManagement();
+        fireEvent.click(await screen.findByRole("button", { name: "ไปยังหน้า 2" }));
+        scrollIntoView.mockClear();
+
+        fireEvent.change(screen.getByRole("searchbox", { name: "ค้นหาพนักงาน" }), {
+            target: { value: "พนักงาน1" },
+        });
+
+        expect(screen.getByText("พนักงาน1 ทดสอบ")).toBeInTheDocument();
+        expect(screen.queryByRole("navigation", { name: "การแบ่งหน้า" })).not.toBeInTheDocument();
+        expect(scrollIntoView).not.toHaveBeenCalled();
     });
 });

@@ -1,10 +1,42 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { Pagination } from "@/components/Pagination";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import type { LeaveApprovalPaginationMetadata } from "../hooks/useLeaveApprovals";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { cn } from "@/lib/ui/utils";
 
-export function ApprovalPagination({
+/**
+ * One paginated approval section: its own scroll anchor wraps the header,
+ * filters and list (`children`), with the pagination rendered last. Sections
+ * that sit side by side each scroll back to their own top.
+ */
+export function ApprovalPaginatedSection({
+    metadata,
+    onPageChange,
+    className,
+    children,
+}: {
+    metadata?: LeaveApprovalPaginationMetadata;
+    onPageChange: (page: number) => void;
+    className?: string;
+    children: ReactNode;
+}): ReactElement {
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage: metadata?.currentPage ?? 1,
+        totalPages: metadata?.totalPages ?? 1,
+        onPageChange,
+    });
+
+    return (
+        <div ref={anchorRef} className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, className)}>
+            {children}
+            <ApprovalPagination metadata={metadata} onPageChange={goToPage} />
+        </div>
+    );
+}
+
+function ApprovalPagination({
     metadata,
     onPageChange,
 }: {
@@ -22,8 +54,8 @@ export function ApprovalPagination({
                 totalPages={metadata.totalPages}
                 itemsPerPage={metadata.itemsPerPage}
                 onPageChange={onPageChange}
-                onPreviousPage={() => onPageChange(Math.max(1, metadata.currentPage - 1))}
-                onNextPage={() => onPageChange(Math.min(metadata.totalPages, metadata.currentPage + 1))}
+                onPreviousPage={() => onPageChange(metadata.currentPage - 1)}
+                onNextPage={() => onPageChange(metadata.currentPage + 1)}
             />
         </div>
     );

@@ -26,8 +26,6 @@ export interface LeaveCarryCreditModel {
     totalPages: number;
     itemsPerPage: number;
     setCurrentPage: (page: number) => void;
-    handlePreviousPage: () => void;
-    handleNextPage: () => void;
     filteredCount: number;
     pagedEmployees: LeaveCarryCreditEmployeeOption[];
     credits: LeaveCarryCreditListItem[];
@@ -109,8 +107,6 @@ export function useLeaveCarryCreditModel(): LeaveCarryCreditModel {
         totalPages,
         itemsPerPage: CARRY_CREDIT_EMPLOYEES_PER_PAGE,
         setCurrentPage,
-        handlePreviousPage: () => setCurrentPage(Math.max(1, safePage - 1)),
-        handleNextPage: () => setCurrentPage(Math.min(totalPages, safePage + 1)),
         filteredCount: filteredEmployees.length,
         pagedEmployees,
         credits,

@@ -3,6 +3,9 @@
 import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import { ALL_LEAVE_STATUSES } from "../../domain/constants";
 import { LeaveRequestForm } from "./LeaveRequestForm";
 import { LEAVE_THEME_BUTTON_CLASS } from "./leaveTheme";
@@ -28,6 +31,11 @@ export function EmployeeLeaveDashboard({
     leaveCapabilities,
 }: EmployeeLeaveDashboardProps) {
     const model = useEmployeeLeaveDashboardModel(leaveCapabilities);
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage: model.metadata?.currentPage ?? 1,
+        totalPages: model.metadata?.totalPages ?? 1,
+        onPageChange: model.setPage,
+    });
 
     if (model.isLoading) {
         return <EmployeeLeaveDashboardSkeleton />;
@@ -70,7 +78,7 @@ export function EmployeeLeaveDashboard({
                 vacationQuota={model.vacationQuota}
             />
 
-            <div className="mt-2 space-y-4">
+            <div ref={anchorRef} className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "mt-2 space-y-4")}>
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                     <div className="min-w-0">
                         <h2 className="text-xl/7 font-semibold tracking-tight text-content-heading">
@@ -100,7 +108,7 @@ export function EmployeeLeaveDashboard({
                     onYearChange={model.setHistoryYear}
                     onReset={model.resetHistoryFilters}
                 />
-                <LeaveHistoryActionCapabilitySurface model={model} />
+                <LeaveHistoryActionCapabilitySurface model={model} onPageChange={goToPage} />
             </div>
         </div>
     );
@@ -148,8 +156,10 @@ interface NotTakenSessionRenderProps {
 
 function LeaveHistoryActionCapabilitySurface({
     model,
+    onPageChange,
 }: {
     model: EmployeeLeaveDashboardModel;
+    onPageChange: (page: number) => void;
 }) {
     const renderHistory = (
         onCancelRequest: (request: LeaveRequest) => void,
@@ -164,7 +174,7 @@ function LeaveHistoryActionCapabilitySurface({
                 isSubmitting={model.isSubmitting}
                 onCancelRequest={onCancelRequest}
                 onNotTakenRequest={onNotTakenRequest}
-                onPageChange={model.setPage}
+                onPageChange={onPageChange}
                 canAmendOwnRequests={model.canCreateOwnRequests}
                 onAmendSuccess={model.onRequestSuccess}
                 canCancelOwnRequests={model.canCancelOwnRequests}

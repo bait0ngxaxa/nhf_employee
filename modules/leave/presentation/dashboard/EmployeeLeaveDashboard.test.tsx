@@ -1,5 +1,8 @@
 import { render, screen, fireEvent } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
+
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 
 import type { EmployeeLeaveDashboardModel } from "./hooks/useEmployeeLeaveDashboardModel";
 import { useEmployeeLeaveDashboardModel } from "./hooks/useEmployeeLeaveDashboardModel";
@@ -26,14 +29,26 @@ vi.mock("./components/LeaveHistoryFilters", () => ({
 vi.mock("./components/EmployeeLeaveHistoryList", () => ({
     EmployeeLeaveHistoryList: ({
         history,
+        metadata,
         onCancelRequest,
         onNotTakenRequest,
+        onPageChange,
     }: {
         history: LeaveRequest[];
+        metadata?: { currentPage: number };
         onCancelRequest: (request: LeaveRequest) => void;
         onNotTakenRequest: (leaveId: string) => void;
+        onPageChange: (page: number) => void;
     }) => (
         <div>
+            {metadata ? (
+                <>
+                    <output data-testid="history-page">{metadata.currentPage}</output>
+                    <button type="button" onClick={() => onPageChange(metadata.currentPage + 1)}>
+                        ไปยังหน้าถัดไป
+                    </button>
+                </>
+            ) : null}
             <button
                 type="button"
                 onClick={() => {
@@ -282,5 +297,67 @@ describe("EmployeeLeaveDashboard capability-owned workflows", () => {
         rerender(<EmployeeLeaveDashboard />);
         expect(screen.getByTestId("cancel-dialog")).toHaveTextContent("false");
         expect(screen.getByTestId("not-taken-dialog")).toHaveTextContent("false");
+    });
+});
+
+describe("EmployeeLeaveDashboard history pagination scroll", () => {
+    let scrollIntoView: Mock<(arg?: boolean | ScrollIntoViewOptions) => void>;
+
+    function historyModel(currentPage: number, setPage = vi.fn()): EmployeeLeaveDashboardModel {
+        return modelWith({
+            history: requestHistory,
+            metadata: { currentPage, totalPages: 3, totalItems: 30, itemsPerPage: 10, availableYears: [] },
+            page: currentPage,
+            setPage,
+        });
+    }
+
+    function getHistorySection(): HTMLElement {
+        const section = screen.getByRole("heading", { name: "ประวัติการลา" }).closest<HTMLElement>(".space-y-4");
+        if (!section) throw new Error("missing history section");
+        return section;
+    }
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        scrollIntoView = vi.fn<(arg?: boolean | ScrollIntoViewOptions) => void>();
+        Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+            value: scrollIntoView,
+            configurable: true,
+        });
+        vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+    });
+
+    afterEach(() => {
+        Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+        vi.unstubAllGlobals();
+    });
+
+    it("changes page and scrolls the history section from the list's pagination", () => {
+        const setPage = vi.fn();
+        vi.mocked(useEmployeeLeaveDashboardModel).mockReturnValue(historyModel(1, setPage));
+        render(<EmployeeLeaveDashboard />);
+        const section = getHistorySection();
+        expect(section).toHaveClass(...DASHBOARD_SCROLL_ANCHOR_CLASS.split(" "));
+
+        fireEvent.click(screen.getByRole("button", { name: "ไปยังหน้าถัดไป" }));
+
+        expect(setPage).toHaveBeenCalledWith(2);
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView.mock.contexts[0]).toBe(section);
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+    });
+
+    it("does not scroll when the page changes without a pagination action", () => {
+        const setPage = vi.fn();
+        vi.mocked(useEmployeeLeaveDashboardModel).mockReturnValue(historyModel(1, setPage));
+        const { rerender } = render(<EmployeeLeaveDashboard />);
+
+        vi.mocked(useEmployeeLeaveDashboardModel).mockReturnValue(historyModel(2, setPage));
+        rerender(<EmployeeLeaveDashboard />);
+
+        expect(screen.getByTestId("history-page")).toHaveTextContent("2");
+        expect(setPage).not.toHaveBeenCalled();
+        expect(scrollIntoView).not.toHaveBeenCalled();
     });
 });
