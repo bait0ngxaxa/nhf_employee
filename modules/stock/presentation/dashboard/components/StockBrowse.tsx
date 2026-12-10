@@ -6,6 +6,7 @@ import { Package } from "lucide-react";
 import { Pagination } from "@/components/Pagination";
 import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { useAuth } from "@/modules/auth/client";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { cn } from "@/lib/ui/utils";
 import { useStockDataContext, useStockUIContext } from "../context";
 import { STOCK_BROWSE_LIMIT as ITEMS_PER_PAGE } from "../context/provider.shared";
@@ -92,6 +93,7 @@ export function StockBrowse() {
         <div
             ref={anchorRef}
             className={cn(
+                DASHBOARD_SCROLL_ANCHOR_CLASS,
                 "space-y-6",
                 cartCount > 0 &&
                     "pb-[calc(6rem+env(safe-area-inset-bottom))]",

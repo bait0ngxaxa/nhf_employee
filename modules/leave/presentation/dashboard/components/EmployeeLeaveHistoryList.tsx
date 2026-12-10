@@ -82,8 +82,8 @@ export function EmployeeLeaveHistoryList({
                         totalPages={metadata.totalPages}
                         itemsPerPage={metadata.itemsPerPage}
                         onPageChange={onPageChange}
-                        onPreviousPage={() => onPageChange(Math.max(1, metadata.currentPage - 1))}
-                        onNextPage={() => onPageChange(Math.min(metadata.totalPages, metadata.currentPage + 1))}
+                        onPreviousPage={() => onPageChange(metadata.currentPage - 1)}
+                        onNextPage={() => onPageChange(metadata.currentPage + 1)}
                     />
                 </div>
             ) : null}

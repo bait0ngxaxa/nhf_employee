@@ -110,11 +110,10 @@ commit ที่เพิ่มผล CI นี้เปลี่ยนเฉพ
 
 ## นอกขอบเขต / งานต่อ
 
-รายการอื่นที่ใช้ `components/Pagination` มีรูปแบบปัญหาเดียวกันและนำ hook นี้ไปใช้ภายหลังได้ ไม่ได้แก้ใน PR นี้:
+สถานะของทุกรายการที่ตรวจแล้ว (เสร็จแล้ว / รอทำ / ไม่ต้องทำ) ย้ายไปอยู่ในตาราง “สถานะการนำไปใช้” ของ [docs/engineering/pagination-scroll.md](../engineering/pagination-scroll.md) ซึ่งเป็นแหล่งอ้างอิงเดียวที่อัปเดตต่อเนื่อง รายการเดิมในหัวข้อนี้ระบุไว้เพียง 6 รายการ
 
-- `modules/audit/presentation/dashboard/AuditLogViewer.tsx`
-- `modules/employee/presentation/dashboard/EmployeeList.tsx`
-- `modules/leave/presentation/dashboard/ApproverManagement.tsx`
-- `modules/leave/presentation/dashboard/LeaveCarryCreditManagement.tsx`
-- `modules/leave/presentation/dashboard/components/EmployeeLeaveHistoryList.tsx`
-- `modules/leave/presentation/dashboard/components/ApprovalDashboardPrimitives.tsx`
+## งานต่อเนื่องของ Stock ใน PR ถัดไป (`fix/leave-pagination-scroll`)
+
+- anchor ทั้งสี่ของ Stock Dashboard ใช้ `DASHBOARD_SCROLL_ANCHOR_CLASS` (`scroll-mt-4 lg:scroll-mt-6 2xl:scroll-mt-8`) เพราะ `block: "start"` ไม่สนใจ padding ของ `<main>` หลังเลื่อน anchor จึงเคยชิดกับ navbar ตอนนี้เว้นช่องว่างเท่า padding เดิม
+- section ทั้งสามของ Stock LIFF ใช้ `LIFF_SCROLL_ANCHOR_CLASS` แทน class `scroll-mt-[calc(4.75rem+env(safe-area-inset-top))]` ที่เคยเขียนซ้ำสามไฟล์ ค่าทั้งสองอยู่ที่ `lib/ui/scroll-anchor.ts`
+- รายละเอียดและผลตรวจอยู่ใน [leave-pagination-scroll.md](./leave-pagination-scroll.md)

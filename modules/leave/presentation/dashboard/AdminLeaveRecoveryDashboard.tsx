@@ -10,7 +10,7 @@ import {
 } from "./components/AdminRecoveryReasonDialog";
 import { CancellationPendingList } from "./components/CancellationPendingList";
 import {
-    ApprovalPagination,
+    ApprovalPaginatedSection,
     ApprovalSectionHeader,
 } from "./components/ApprovalDashboardPrimitives";
 import { NotTakenPendingList } from "./components/NotTakenPendingList";
@@ -87,7 +87,11 @@ export function AdminLeaveRecoveryDashboard(): ReactElement {
                 </p>
             </div>
 
-            <div className="space-y-3">
+            <ApprovalPaginatedSection
+                metadata={model.metadata?.notTakenPending}
+                onPageChange={model.setNotTakenPage}
+                className="space-y-3"
+            >
                 <ApprovalSectionHeader
                     title="รายการกู้คืนไม่ได้ใช้วันลา"
                     description="ยืนยันคืนโควต้าแทนผู้อนุมัติเดิมที่ไม่พร้อมใช้งาน"
@@ -101,13 +105,13 @@ export function AdminLeaveRecoveryDashboard(): ReactElement {
                     onConfirm={(leaveId) => openRecoveryDialog("NOT_TAKEN", leaveId)}
                     canConfirmAssignedNotTaken
                 />
-                <ApprovalPagination
-                    metadata={model.metadata?.notTakenPending}
-                    onPageChange={model.setNotTakenPage}
-                />
-            </div>
+            </ApprovalPaginatedSection>
 
-            <div className="space-y-3 pt-2">
+            <ApprovalPaginatedSection
+                metadata={model.metadata?.cancellationPending}
+                onPageChange={model.setCancellationPage}
+                className="space-y-3 pt-2"
+            >
                 <ApprovalSectionHeader
                     title="รายการกู้คืนคำขอยกเลิกวันลา"
                     description="ยืนยันเพื่อคืนโควต้า หรือปิดคำขอเพื่อคงสถานะอนุมัติเดิม"
@@ -124,11 +128,7 @@ export function AdminLeaveRecoveryDashboard(): ReactElement {
                         openRecoveryDialog("REJECT_CANCELLATION", leaveId)}
                     canDecideAssignedCancellations
                 />
-                <ApprovalPagination
-                    metadata={model.metadata?.cancellationPending}
-                    onPageChange={model.setCancellationPage}
-                />
-            </div>
+            </ApprovalPaginatedSection>
 
             <AdminRecoveryReasonDialog
                 open={recoveryAction !== null}

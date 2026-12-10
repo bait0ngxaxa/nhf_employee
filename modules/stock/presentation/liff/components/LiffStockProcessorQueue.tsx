@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ErrorState, LoadingState } from "@/components/ui/state";
 import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import type {
     LiffStockRequestAction,
     LiffStockRequestsResponse,
@@ -60,7 +62,7 @@ export function LiffStockProcessorQueue({
         <section
             ref={anchorRef}
             aria-labelledby="liff-stock-processing-heading"
-            className="scroll-mt-[calc(4.75rem+env(safe-area-inset-top))] space-y-4"
+            className={cn(LIFF_SCROLL_ANCHOR_CLASS, "space-y-4")}
         >
             <div>
                 <h2

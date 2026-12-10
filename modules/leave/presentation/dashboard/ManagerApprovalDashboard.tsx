@@ -15,7 +15,7 @@ import { ApprovalConfirmDialog } from "./components/ApprovalConfirmDialog";
 import { NotTakenPendingList } from "./components/NotTakenPendingList";
 import { CancellationPendingList } from "./components/CancellationPendingList";
 import {
-    ApprovalPagination,
+    ApprovalPaginatedSection,
     ApprovalSectionHeader,
 } from "./components/ApprovalDashboardPrimitives";
 import { ManagerApprovalDashboardSkeleton } from "./LeaveSkeletons";
@@ -53,7 +53,11 @@ export function ManagerApprovalDashboard({
 
     return (
         <div className="space-y-8">
-            <div className="space-y-3">
+            <ApprovalPaginatedSection
+                metadata={model.metadata?.pending}
+                onPageChange={model.setPendingPage}
+                className="space-y-3"
+            >
                 <ApprovalSectionHeader
                     title="รายการรอพิจารณา"
                     description="คำขอลาคงค้างของพนักงานที่รอรับการอนุมัติจากคุณ"
@@ -84,14 +88,14 @@ export function ManagerApprovalDashboard({
                         canApproveAssignedRequests={false}
                     />
                 )}
-                <ApprovalPagination
-                    metadata={model.metadata?.pending}
-                    onPageChange={model.setPendingPage}
-                />
-            </div>
+            </ApprovalPaginatedSection>
 
             <div className="grid gap-8 border-t border-border-subtle pt-8 xl:grid-cols-2">
-                <div className="space-y-3">
+                <ApprovalPaginatedSection
+                    metadata={model.metadata?.notTakenPending}
+                    onPageChange={model.setNotTakenPage}
+                    className="space-y-3"
+                >
                     <ApprovalSectionHeader
                         title="รายการรอยืนยันไม่ได้ใช้วันลา"
                         description="เมื่อยืนยันแล้วระบบจะคืนโควต้าตามวันลาสุทธิของคำขอเดิม"
@@ -104,13 +108,13 @@ export function ManagerApprovalDashboard({
                         onConfirm={model.confirmNotTaken}
                         canConfirmAssignedNotTaken={model.canConfirmAssignedNotTaken}
                     />
-                    <ApprovalPagination
-                        metadata={model.metadata?.notTakenPending}
-                        onPageChange={model.setNotTakenPage}
-                    />
-                </div>
+                </ApprovalPaginatedSection>
 
-                <div className="space-y-3">
+                <ApprovalPaginatedSection
+                    metadata={model.metadata?.cancellationPending}
+                    onPageChange={model.setCancellationPage}
+                    className="space-y-3"
+                >
                     <ApprovalSectionHeader
                         title="รายการรอยืนยันยกเลิกวันลา"
                         description="ยืนยันเพื่อยกเลิกและคืนโควต้า หรือปิดคำขอเพื่อคงสถานะอนุมัติเดิม"
@@ -124,14 +128,14 @@ export function ManagerApprovalDashboard({
                         onReject={model.rejectCancellation}
                         canDecideAssignedCancellations={model.canDecideAssignedCancellations}
                     />
-                    <ApprovalPagination
-                        metadata={model.metadata?.cancellationPending}
-                        onPageChange={model.setCancellationPage}
-                    />
-                </div>
+                </ApprovalPaginatedSection>
             </div>
 
-            <div className="space-y-3 border-t border-border-subtle pt-8">
+            <ApprovalPaginatedSection
+                metadata={model.metadata?.history}
+                onPageChange={model.setHistoryPage}
+                className="space-y-3 border-t border-border-subtle pt-8"
+            >
                 <ApprovalSectionHeader
                     title="ประวัติการพิจารณา"
                     description="รายการที่มีการตัดสินใจแล้ว"
@@ -158,11 +162,7 @@ export function ManagerApprovalDashboard({
                     history={model.history}
                     isFiltered={model.hasHistoryFilters}
                 />
-                <ApprovalPagination
-                    metadata={model.metadata?.history}
-                    onPageChange={model.setHistoryPage}
-                />
-            </div>
+            </ApprovalPaginatedSection>
 
         </div>
     );

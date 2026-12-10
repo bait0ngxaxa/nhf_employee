@@ -95,14 +95,6 @@ export function useApproverManagementModel() {
         setCurrentPage(1);
     }, []);
 
-    const handlePreviousPage = useCallback(() => {
-        setCurrentPage((prev) => Math.max(1, prev - 1));
-    }, []);
-
-    const handleNextPage = useCallback(() => {
-        setCurrentPage((prev) => Math.min(totalPages, prev + 1));
-    }, [totalPages]);
-
     const handleAssign = (employeeId: number, rawValue: string): void => {
         const managerId = rawValue === NO_APPROVER_VALUE ? null : Number(rawValue);
         const original = employees.find((employee) => employee.id === employeeId)?.managerId ?? null;
@@ -169,8 +161,6 @@ export function useApproverManagementModel() {
         setSearch: handleSearchChange,
         setFilterApprover: handleFilterApproverChange,
         setCurrentPage,
-        handlePreviousPage,
-        handleNextPage,
         handleAssign,
         getManagerId,
         handleSave,

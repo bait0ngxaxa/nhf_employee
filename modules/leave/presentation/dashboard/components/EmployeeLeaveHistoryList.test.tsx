@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { EmployeeLeaveHistoryList } from "./EmployeeLeaveHistoryList";
@@ -109,5 +109,29 @@ describe("EmployeeLeaveHistoryList", () => {
         expect(screen.queryByRole("button", { name: "ยกเลิก" })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "แจ้งไม่ได้ใช้วันลา" }))
             .not.toBeInTheDocument();
+    });
+});
+
+describe("EmployeeLeaveHistoryList pagination", () => {
+    it("asks for the adjacent page from previous and next", () => {
+        const onPageChange = vi.fn();
+        render(
+            <EmployeeLeaveHistoryList
+                history={[createLeaveRequest()]}
+                metadata={{ currentPage: 2, totalPages: 3, totalItems: 30, itemsPerPage: 10 }}
+                isSubmitting={false}
+                onCancelRequest={vi.fn()}
+                onNotTakenRequest={vi.fn()}
+                onPageChange={onPageChange}
+                canCancelOwnRequests
+                canRequestOwnNotTaken
+            />,
+        );
+
+        fireEvent.click(screen.getByRole("button", { name: "ไปยังหน้าก่อนหน้า" }));
+        fireEvent.click(screen.getByRole("button", { name: "ไปยังหน้าถัดไป" }));
+        fireEvent.click(screen.getByRole("button", { name: "ไปยังหน้า 3" }));
+
+        expect(onPageChange.mock.calls).toEqual([[1], [3], [3]]);
     });
 });

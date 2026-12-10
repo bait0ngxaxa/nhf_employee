@@ -10,9 +10,17 @@ import { ApproverStats } from "./components/ApproverStats";
 import { ApproverFilters } from "./components/ApproverFilters";
 import { ApproverTable } from "./components/ApproverTable";
 import { Pagination } from "@/components/Pagination";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 
 export function ApproverManagement() {
     const model = useApproverManagementModel();
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage: model.currentPage,
+        totalPages: model.totalPages,
+        onPageChange: model.setCurrentPage,
+    });
 
     if (model.isLoading) {
         return (
@@ -51,7 +59,7 @@ export function ApproverManagement() {
                 unassignedCount={model.unassignedCount}
             />
 
-            <Card className="border-border-subtle shadow-sm">
+            <Card ref={anchorRef} className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "border-border-subtle shadow-sm")}>
                 <CardHeader className="pb-4">
                     <div className="min-w-0">
                         <CardTitle className="text-lg text-content-heading">
@@ -101,9 +109,9 @@ export function ApproverManagement() {
                             currentPage={model.currentPage}
                             totalPages={model.totalPages}
                             itemsPerPage={model.itemsPerPage}
-                            onPageChange={model.setCurrentPage}
-                            onPreviousPage={model.handlePreviousPage}
-                            onNextPage={model.handleNextPage}
+                            onPageChange={goToPage}
+                            onPreviousPage={() => goToPage(model.currentPage - 1)}
+                            onNextPage={() => goToPage(model.currentPage + 1)}
                         />
                     </div>
                 </CardContent>
