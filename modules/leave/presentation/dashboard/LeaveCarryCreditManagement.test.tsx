@@ -33,7 +33,6 @@ const credit: LeaveCarryCreditListItem = {
     leaveType: "VACATION",
     year: 2027,
     days: 5,
-    referenceNo: "HR-2027-001",
     reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
     isSelfGrant: false,
     createdAt: "2027-02-01T00:00:00.000Z",
@@ -45,7 +44,6 @@ const credit: LeaveCarryCreditListItem = {
         {
             id: "rev-1",
             days: 6,
-            referenceNo: "HR-2027-000",
             reason: "บันทึกจากสมุดลาฉบับเก่า",
             correctionReason: null,
             changedByName: "ผู้ดูแลระบบ",
@@ -54,7 +52,6 @@ const credit: LeaveCarryCreditListItem = {
         {
             id: "rev-2",
             days: 5,
-            referenceNo: "HR-2027-001",
             reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
             correctionReason: "พบเอกสารฉบับแก้ไข",
             changedByName: "เจ้าหน้าที่บุคคล",
@@ -137,7 +134,10 @@ describe("LeaveCarryCreditManagement", () => {
         const list = screen.getByRole("list", { name: "รายชื่อพนักงาน" });
         expect(within(list).getAllByText("ลาพักร้อน +5 วัน")).toHaveLength(2);
         const table = screen.getByRole("table");
-        expect(within(table).getAllByText("HR-2027-001")).toHaveLength(2);
+        expect(within(table).queryByRole("columnheader", { name: /อ้างอิง/ })).not.toBeInTheDocument();
+        expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+            "พนักงาน", "ประเภท", "จำนวนวัน", "ปีการลา", "ผู้บันทึก", "วันที่บันทึก", "การดำเนินการ",
+        ]);
         expect(within(table).getByText("เพิ่มให้ตนเอง")).toBeInTheDocument();
         expect(within(table).getByText("อ่านอย่างเดียว")).toBeInTheDocument();
         expect(within(table).getAllByRole("button", { name: /แก้ไขยอดลาสะสมเดิม/ })).toHaveLength(1);
@@ -163,7 +163,7 @@ describe("LeaveCarryCreditManagement", () => {
 
         expect(await within(dialog).findByText("ยอดลาสะสมเดิมใช้ได้เฉพาะลากิจและลาพักร้อน")).toBeInTheDocument();
         expect(within(dialog).getByText(/เพิ่มทีละครึ่งวัน$/)).toBeInTheDocument();
-        expect(within(dialog).getByText(/กรุณาระบุเลขที่อ้างอิง/)).toBeInTheDocument();
+        expect(within(dialog).queryByLabelText(/อ้างอิง/)).not.toBeInTheDocument();
         expect(within(dialog).getByText(/กรุณาระบุเหตุผล/)).toBeInTheDocument();
         expect(within(dialog).getByLabelText("จำนวนวัน")).toHaveAttribute("aria-invalid", "true");
         expect(grantLeaveCarryCredit).not.toHaveBeenCalled();
@@ -181,15 +181,14 @@ describe("LeaveCarryCreditManagement", () => {
         expect(within(dialog).getByText("10 วัน")).toBeInTheDocument();
         expect(fetchLeaveCarryCreditPreview).toHaveBeenLastCalledWith({ employeeId: 43, leaveType: "PERSONAL", days: 2.5 });
 
-        fill(dialog, "เลขที่อ้างอิง", "  HR-2027-009 ");
-        fill(dialog, "เหตุผลและหลักฐานที่ตรวจสอบ", "ตรวจสอบจากสมุดลาเดิมแล้ว");
+        expect(within(dialog).getByText("อธิบายที่มาของยอด เช่น ตรวจสอบกับ HR แล้ว หรือเลขที่เอกสาร (ถ้ามี)")).toBeInTheDocument();
+        fill(dialog, "เหตุผลและหลักฐานที่ตรวจสอบ", "  ตรวจสอบจากสมุดลาเดิมแล้ว ");
         fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่มยอดลาสะสมเดิม" }));
 
         await waitFor(() => expect(grantLeaveCarryCredit).toHaveBeenCalledWith({
             employeeId: 43,
             leaveType: "PERSONAL",
             days: 2.5,
-            referenceNo: "HR-2027-009",
             reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
         }));
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -228,7 +227,6 @@ describe("LeaveCarryCreditManagement", () => {
         fill(dialog, "จำนวนวัน", "1");
         expect(await within(dialog).findByText("เพิ่มยอดลาสะสมเดิมได้เฉพาะพนักงานที่ยังปฏิบัติงานอยู่")).toBeInTheDocument();
 
-        fill(dialog, "เลขที่อ้างอิง", "HR-1");
         fill(dialog, "เหตุผลและหลักฐานที่ตรวจสอบ", "ตรวจสอบจากสมุดลาเดิมแล้ว");
         fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่มยอดลาสะสมเดิม" }));
 
@@ -246,7 +244,7 @@ describe("LeaveCarryCreditManagement", () => {
         const entries = within(history).getAllByRole("listitem");
         expect(entries).toHaveLength(2);
         expect(entries[0]).toHaveTextContent("บันทึกครั้งแรก");
-        expect(entries[0]).toHaveTextContent("6 วัน · อ้างอิง HR-2027-000");
+        expect(entries[0]).toHaveTextContent("6 วัน");
         expect(entries[0]).toHaveTextContent("บันทึกจากสมุดลาฉบับเก่า");
         expect(entries[0]).not.toHaveTextContent("เหตุผลการแก้ไข");
         expect(entries[1]).toHaveTextContent("แก้ไขครั้งที่ 1");
@@ -280,7 +278,6 @@ describe("LeaveCarryCreditManagement", () => {
         await waitFor(() => expect(updateLeaveCarryCredit).toHaveBeenCalledWith({
             carryCreditId: "credit-1",
             days: 4,
-            referenceNo: "HR-2027-001",
             reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
             correctionReason: "บันทึกจำนวนวันผิด",
         }));

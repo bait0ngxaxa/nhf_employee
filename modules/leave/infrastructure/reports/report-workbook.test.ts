@@ -70,7 +70,6 @@ describe("leave report workbook", () => {
                 leaveType: "VACATION",
                 year: 2031,
                 days: 5,
-                referenceNo: "HR-2031-001",
                 createdByName: null,
                 createdAt: new Date("2031-03-02T03:00:00.000Z"),
                 isSelfGrant: true,
@@ -81,8 +80,10 @@ describe("leave report workbook", () => {
             employees: new Map([[employee.id, employee]]),
         })));
         const sheet = withCredit.getWorksheet(LEAVE_REPORT_SHEET_NAMES.carryCredit);
-        expect(headers(sheet)).toContain("เลขที่อ้างอิง");
-        expect(sheet?.getRow(2).getCell(7).value).toBe("ไม่พบผู้ใช้");
-        expect(sheet?.getRow(2).getCell(9).value).toBe("ใช่");
+        expect(headers(sheet)).toEqual([
+            "ชื่อ-นามสกุล", "แผนก", "ประเภทการลา", "จำนวนวัน", "ปีการลา", "ผู้บันทึก", "วันที่บันทึก", "เพิ่มให้ตนเอง",
+        ]);
+        expect(sheet?.getRow(2).getCell(6).value).toBe("ไม่พบผู้ใช้");
+        expect(sheet?.getRow(2).getCell(8).value).toBe("ใช่");
     });
 });

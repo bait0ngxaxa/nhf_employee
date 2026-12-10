@@ -221,7 +221,6 @@ function buildCarryCreditRows(employee: LeaveExportBalanceEmployee): LeaveCarryC
         leaveType: LEAVE_TYPE_TH[credit.leaveType] ?? credit.leaveType,
         days: credit.days,
         year: credit.year,
-        referenceNo: credit.referenceNo,
         createdByName: credit.createdByName ?? LEAVE_CARRY_CREDIT_UNKNOWN_CREATOR_TH,
         createdAt: credit.createdAt,
         selfGrant: credit.isSelfGrant

@@ -12,7 +12,6 @@ export type LeaveReportCarryCredit = {
     leaveType: LeaveType;
     year: number;
     days: number;
-    referenceNo: string;
     createdByName: string | null;
     createdAt: Date;
     isSelfGrant: boolean;
@@ -133,7 +132,6 @@ export type LeaveCarryCreditRow = {
     leaveType: string;
     days: number;
     year: number;
-    referenceNo: string;
     createdByName: string;
     createdAt: Date;
     selfGrant: string;

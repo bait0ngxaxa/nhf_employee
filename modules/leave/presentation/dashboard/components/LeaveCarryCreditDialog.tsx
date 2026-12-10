@@ -44,7 +44,6 @@ export const CARRY_CREDIT_LEAVE_TYPE_LABELS: Readonly<Record<CarryCreditLeaveTyp
 const FIELD_IDS: Readonly<Record<LeaveCarryCreditFormField, string>> = {
     leaveType: "carry-credit-leave-type",
     days: "carry-credit-days",
-    referenceNo: "carry-credit-reference",
     reason: "carry-credit-reason",
     correctionReason: "carry-credit-correction-reason",
 };
@@ -105,7 +104,7 @@ export function LeaveCarryCreditDialog({
                     {form.isSelfGrant ? (
                         <Notice tone="warning" icon={<AlertTriangle className="h-4 w-4" aria-hidden="true" />}>
                             คุณกำลังบันทึกยอดลาสะสมเดิมให้ตนเอง ระบบอนุญาต แต่จะบันทึกว่าเป็นการเพิ่มให้ตนเองและแสดงในรายงาน
-                            กรุณาตรวจเลขที่อ้างอิงและหลักฐานให้ถูกต้องก่อนบันทึก
+                            กรุณาตรวจเหตุผลและหลักฐานให้ถูกต้องก่อนบันทึก
                         </Notice>
                     ) : null}
 
@@ -126,19 +125,12 @@ export function LeaveCarryCreditDialog({
                         />
                     </Field>
 
-                    <Field form={form} field="referenceNo" label="เลขที่อ้างอิง" hint="เลขที่หนังสือหรือเอกสารที่ HR ใช้ตรวจสอบ">
-                        <Input
-                            id={FIELD_IDS.referenceNo}
-                            value={form.referenceNo}
-                            maxLength={LEAVE_CARRY_CREDIT_LIMITS.referenceNoMaxLength}
-                            onChange={(event) => form.setReferenceNo(event.target.value)}
-                            disabled={form.isSubmitting}
-                            autoComplete="off"
-                            {...fieldA11y("referenceNo", form)}
-                        />
-                    </Field>
-
-                    <Field form={form} field="reason" label="เหตุผลและหลักฐานที่ตรวจสอบ">
+                    <Field
+                        form={form}
+                        field="reason"
+                        label="เหตุผลและหลักฐานที่ตรวจสอบ"
+                        hint="อธิบายที่มาของยอด เช่น ตรวจสอบกับ HR แล้ว หรือเลขที่เอกสาร (ถ้ามี)"
+                    >
                         <Textarea
                             id={FIELD_IDS.reason}
                             value={form.reason}
@@ -336,7 +328,7 @@ function RevisionHistory({
                             </time>
                         </p>
                         <p className="tabular-nums text-content-heading">
-                            {formatCarryCreditDays(revision.days)} วัน · อ้างอิง {revision.referenceNo}
+                            {formatCarryCreditDays(revision.days)} วัน
                         </p>
                         <p className="break-words text-content-secondary">
                             <span className="text-content-muted">เหตุผลและหลักฐาน: </span>

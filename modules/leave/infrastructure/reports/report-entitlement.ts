@@ -111,7 +111,6 @@ export async function loadReportCarryCredits(
         select: {
             employeeId: true,
             ...LEAVE_CARRY_CREDIT_CONTRIBUTION_SELECT,
-            referenceNo: true,
             createdById: true,
             isSelfGrant: true,
             createdAt: true,
@@ -139,7 +138,6 @@ export async function loadReportCarryCredits(
             leaveType: credit.leaveType,
             year: credit.year,
             days: halfDaysToDays(credit.halfDays),
-            referenceNo: credit.referenceNo,
             createdByName: creatorNames.get(credit.createdById) ?? null,
             createdAt: credit.createdAt,
             isSelfGrant: credit.isSelfGrant,
