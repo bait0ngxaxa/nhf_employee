@@ -1,5 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
+
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 
 import { useAuth } from "@/modules/auth/client";
 import { EmailRequestHistory } from "./EmailRequestHistory";
@@ -116,5 +119,95 @@ describe("EmailRequestHistory", () => {
         fireEvent.click(within(screen.getByRole("list", { name: "ประวัติคำร้องพนักงานใหม่สำหรับหน้าจอขนาดเล็ก" })).getByRole("button", { name: "ดูรายละเอียด" }));
         expect(screen.getByRole("dialog")).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "แก้ไขสิทธิ์การใช้งาน" })).not.toBeInTheDocument();
+    });
+});
+
+describe("EmailRequestHistory pagination scroll", () => {
+    let scrollIntoView: Mock<(arg?: boolean | ScrollIntoViewOptions) => void>;
+
+    function mockHistory(currentPage: number, setCurrentPage: (page: number) => void): void {
+        vi.mocked(useEmailRequestHistory).mockReturnValue({
+            emailRequests: [{
+                id: 7,
+                thaiName: "สมหญิง รักงาน",
+                englishName: "Somying Rakngan",
+                phone: "0898765432",
+                nickname: "หญิง",
+                position: "เจ้าหน้าที่",
+                department: "บุคคล",
+                replyEmail: "somying@example.com",
+                needsDocumentSystem: false,
+                documentSystemDecision: "UNDECIDED",
+                sharedDriveDecision: "UNDECIDED",
+                accessVersion: 1,
+                canUpdateAccessRequirements: false,
+                sharedDriveAccess: [],
+                createdAt: "2026-07-02T03:00:00.000Z",
+                updatedAt: "2026-07-02T03:00:00.000Z",
+                requestedBy: 1,
+                user: { id: 1, name: "ผู้ส่งคำร้อง", email: "sender@example.com" },
+            }],
+            pagination: { page: currentPage, limit: 10, total: 25, totalPages: 3 },
+            isLoading: false,
+            error: null,
+            currentPage,
+            setCurrentPage,
+            refresh: vi.fn(),
+        });
+    }
+
+    function getCard(): HTMLElement {
+        const card = screen.getByText("ประวัติคำร้องพนักงานใหม่").closest<HTMLElement>("[data-slot='card']");
+        if (!card) throw new Error("missing email request history card");
+        return card;
+    }
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        vi.mocked(useAuth).mockReturnValue({
+            user: { id: "1", role: "ADMIN", email: "admin@example.com", name: "Admin" },
+            status: "authenticated",
+            refreshUser: vi.fn(),
+            signOut: vi.fn(),
+        });
+        scrollIntoView = vi.fn<(arg?: boolean | ScrollIntoViewOptions) => void>();
+        Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+            value: scrollIntoView,
+            configurable: true,
+        });
+        vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+    });
+
+    afterEach(() => {
+        Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+        vi.unstubAllGlobals();
+    });
+
+    it("changes page and scrolls the history card from the next control", () => {
+        const setCurrentPage = vi.fn();
+        mockHistory(1, setCurrentPage);
+        render(<EmailRequestHistory />);
+        const card = getCard();
+        expect(card).toHaveClass(...DASHBOARD_SCROLL_ANCHOR_CLASS.split(" "));
+
+        fireEvent.click(screen.getByRole("button", { name: "ถัดไป" }));
+
+        expect(setCurrentPage).toHaveBeenCalledWith(2);
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView.mock.contexts[0]).toBe(card);
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+    });
+
+    it("does not scroll when the page changes without a pagination action", () => {
+        const setCurrentPage = vi.fn();
+        mockHistory(1, setCurrentPage);
+        const view = render(<EmailRequestHistory />);
+
+        mockHistory(2, setCurrentPage);
+        view.rerender(<EmailRequestHistory />);
+
+        expect(screen.getByText("หน้า 2 / 3")).toBeInTheDocument();
+        expect(setCurrentPage).not.toHaveBeenCalled();
+        expect(scrollIntoView).not.toHaveBeenCalled();
     });
 });
