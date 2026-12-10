@@ -1,7 +1,7 @@
 # NHF Employee — Pagination scroll: รายการที่เหลือ (IT, Audit, Employee, Routine)
 
 Base: `main` @ `50e2d708` (รวม PR #39 และ PR #40 แล้ว)
-Branch: `fix/pagination-scroll-remaining` · PR: (เพิ่มหลังเปิด PR)
+Branch: `fix/pagination-scroll-remaining` · PR: [#41](https://github.com/bait0ngxaxa/nhf_employee/pull/41)
 วันที่ตรวจ: 10 ธันวาคม 2026
 ขอบเขต: นำ `usePaginationScrollAnchor` ไปใช้กับ 9 รายการสุดท้ายที่มีสถานะ “รอทำ” ในตารางของ [docs/engineering/pagination-scroll.md](../engineering/pagination-scroll.md) หลังงานนี้ทุกแถวในตารางเป็น “เสร็จแล้ว” หรือ “ไม่ต้องทำ”; ไม่มีการ merge หรือ deploy
 
@@ -97,7 +97,16 @@ Branch: `fix/pagination-scroll-remaining` · PR: (เพิ่มหลังเ
 
 ## GitHub CI
 
-(เพิ่มหลัง CI ของ HEAD ล่าสุดทำงานเสร็จ)
+Run: [48519125768](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/48519125768) · SHA ที่ทดสอบ: `af0235a05da6e14c403f592e6ca1f9334d641b8d` (commit 5 ก่อนเพิ่มผล CI ในบันทึกนี้)
+
+| Job | ผลลัพธ์ |
+| --- | --- |
+| Code Quality (รวม architecture checker) | success |
+| Unit Tests | success — 493 files, 5840 tests ผ่าน |
+| Full MySQL Integration | success — 29 files, 256 tests ผ่าน; cleanup ฐานข้อมูลชั่วคราวยืนยันแล้ว (`nhf-integration-48519125768-1` และ `-probe`) |
+| Production Build | success |
+
+commit ที่เพิ่มผล CI นี้เปลี่ยนเฉพาะไฟล์บันทึกฉบับนี้ CI ของ HEAD ใหม่ต้องตรวจซ้ำบน PR
 
 ## การตรวจด้วยมือ (manual verification)
 
