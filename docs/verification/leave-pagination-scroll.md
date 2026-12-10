@@ -1,7 +1,7 @@
 # NHF Employee — Pagination scroll: offset กลาง, งานต่อของ Stock และโมดูล Leave
 
 Base: `main` @ `4538a0b7` (รวม PR #39 แล้ว)
-Branch: `fix/leave-pagination-scroll` · PR: (เพิ่มหลังเปิด PR)
+Branch: `fix/leave-pagination-scroll` · PR: [#40](https://github.com/bait0ngxaxa/nhf_employee/pull/40)
 วันที่ตรวจ: 10 ธันวาคม 2026
 ขอบเขต: แก้ข้อสังเกตจาก review ของ PR #39 สองข้อ (offset ของ anchor ใน Dashboard และ offset ของ LIFF ที่เขียนซ้ำ) และนำ `usePaginationScrollAnchor` ไปใช้กับรายการแบ่งหน้าในโมดูล Leave 9 รายการใน Dashboard และ 4 รายการใน LIFF; ไม่แตะ IT, Employee/Audit และ Routine; ไม่มีการ merge หรือ deploy
 
@@ -98,7 +98,16 @@ stash ไฟล์ component กลับเป็นโค้ดของ `main
 
 ## GitHub CI
 
-(เพิ่มหลัง CI ของ HEAD ล่าสุดทำงานเสร็จ)
+Run: [48510742284](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/48510742284) · SHA ที่ทดสอบ: `7340f7050586a47f8f7dab762f2208b121d032fb` (commit 4 ก่อนเพิ่มผล CI ในบันทึกนี้)
+
+| Job | ผลลัพธ์ |
+| --- | --- |
+| Code Quality (รวม architecture checker) | success |
+| Unit Tests | success — 491 files, 5821 tests ผ่าน |
+| Full MySQL Integration | success — 29 files, 256 tests ผ่าน; cleanup ฐานข้อมูลชั่วคราวยืนยันแล้ว (`nhf-integration-48510742284-1` และ `-probe`) |
+| Production Build | success |
+
+commit ที่เพิ่มผล CI นี้เปลี่ยนเฉพาะไฟล์บันทึกฉบับนี้ CI ของ HEAD ใหม่ต้องตรวจซ้ำบน PR
 
 ## การตรวจด้วยมือ (manual verification)
 
