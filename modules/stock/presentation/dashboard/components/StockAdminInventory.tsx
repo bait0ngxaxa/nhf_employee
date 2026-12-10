@@ -4,6 +4,7 @@ import { useState } from "react";
 import { PackageSearch, PackagePlus, Plus } from "lucide-react";
 import { Pagination } from "@/components/Pagination";
 import { Button } from "@/components/ui/button";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { toast } from "sonner";
 import { useStockDataContext, useStockUIContext } from "../context";
 import { STOCK_ADMIN_ITEMS_LIMIT as ITEMS_PER_PAGE } from "../context/provider.shared";
@@ -37,10 +38,15 @@ export function StockAdminInventory() {
         setSelectedCategoryId,
     } = useStockUIContext();
     const totalPages = Math.max(1, Math.ceil(totalItems / ITEMS_PER_PAGE));
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage: itemsPage,
+        totalPages,
+        onPageChange: setItemsPage,
+    });
     const isInitialLoading = isLoading && items.length === 0;
 
     return (
-        <div className="space-y-4">
+        <div ref={anchorRef} className="space-y-4">
             <StockBrowseFilters
                 searchQuery={searchQuery}
                 onSearchChange={setSearchQuery}
@@ -57,9 +63,9 @@ export function StockAdminInventory() {
                 canManageInventory={canManageInventory}
                 totalPages={totalPages}
                 itemsPage={itemsPage}
-                onPageChange={setItemsPage}
-                onPreviousPage={() => setItemsPage(Math.max(1, itemsPage - 1))}
-                onNextPage={() => setItemsPage(Math.min(totalPages, itemsPage + 1))}
+                onPageChange={goToPage}
+                onPreviousPage={() => goToPage(itemsPage - 1)}
+                onNextPage={() => goToPage(itemsPage + 1)}
                 refreshItems={refreshItems}
                 refreshCategories={refreshCategories}
             />

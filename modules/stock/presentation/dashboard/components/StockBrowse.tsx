@@ -4,6 +4,7 @@ import { useState } from "react";
 import dynamic from "next/dynamic";
 import { Package } from "lucide-react";
 import { Pagination } from "@/components/Pagination";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { useAuth } from "@/modules/auth/client";
 import { cn } from "@/lib/ui/utils";
 import { useStockDataContext, useStockUIContext } from "../context";
@@ -68,6 +69,12 @@ export function StockBrowse() {
         canCreateRequests,
         onSubmitted: refreshRequests,
     });
+    const totalPages = Math.max(1, Math.ceil(totalItems / ITEMS_PER_PAGE));
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage: itemsPage,
+        totalPages,
+        onPageChange: setItemsPage,
+    });
 
     if (!canReadCatalog) {
         return (
@@ -79,11 +86,11 @@ export function StockBrowse() {
             </div>
         );
     }
-    const totalPages = Math.max(1, Math.ceil(totalItems / ITEMS_PER_PAGE));
     const isInitialLoading = isLoading && items.length === 0;
 
     return (
         <div
+            ref={anchorRef}
             className={cn(
                 "space-y-6",
                 cartCount > 0 &&
@@ -119,9 +126,9 @@ export function StockBrowse() {
                     currentPage={itemsPage}
                     totalPages={totalPages}
                     itemsPerPage={ITEMS_PER_PAGE}
-                    onPageChange={setItemsPage}
-                    onPreviousPage={() => setItemsPage(Math.max(1, itemsPage - 1))}
-                    onNextPage={() => setItemsPage(Math.min(totalPages, itemsPage + 1))}
+                    onPageChange={goToPage}
+                    onPreviousPage={() => goToPage(itemsPage - 1)}
+                    onNextPage={() => goToPage(itemsPage + 1)}
                 />
             ) : null}
 

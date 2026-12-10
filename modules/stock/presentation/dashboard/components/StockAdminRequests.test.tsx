@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 
 import { apiGet, apiPost } from "@/lib/client/api-client";
 import type { ApiResponse } from "@/lib/client/api-client";
@@ -15,10 +16,6 @@ const contextMocks = vi.hoisted(() => ({
 vi.mock("../context", () => ({
     useStockDataContext: () => contextMocks.stockData,
     useStockUIContext: () => contextMocks.stockUI,
-}));
-
-vi.mock("@/components/Pagination", () => ({
-    Pagination: () => null,
 }));
 
 vi.mock("@/lib/client/api-client", () => ({
@@ -322,5 +319,67 @@ describe("StockAdminRequests issue confirmation", () => {
         });
         expect(screen.getByRole("button", { name: "ยืนยันจ่ายวัสดุ" })).toBeDisabled();
         expect(apiPost).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("StockAdminRequests pagination scroll", () => {
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    let scrollIntoView: Mock<(arg?: boolean | ScrollIntoViewOptions) => void>;
+
+    function setPagedContexts(requestsPage: number, setRequestsPage: (page: number) => void): void {
+        setContexts();
+        const stockData = contextMocks.stockData as StockDataContextValue;
+        const stockUI = contextMocks.stockUI as StockUIContextValue;
+        // STOCK_REQUESTS_LIMIT is 10, so 30 requests give three pages.
+        contextMocks.stockData = { ...stockData, totalRequests: 30 };
+        contextMocks.stockUI = { ...stockUI, requestsPage, setRequestsPage };
+    }
+
+    function getAnchor(): HTMLElement | null {
+        return screen.getByRole("navigation", { name: "การแบ่งหน้า" }).parentElement;
+    }
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        scrollIntoView = vi.fn<(arg?: boolean | ScrollIntoViewOptions) => void>();
+        Element.prototype.scrollIntoView = scrollIntoView;
+        vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false })));
+    });
+
+    afterEach(() => {
+        Element.prototype.scrollIntoView = originalScrollIntoView;
+        vi.unstubAllGlobals();
+    });
+
+    it("changes page and scrolls the requests section from next and page-number controls", () => {
+        const setRequestsPage = vi.fn();
+        setPagedContexts(1, setRequestsPage);
+        render(<StockAdminRequests />);
+
+        fireEvent.click(screen.getByRole("button", { name: "ไปยังหน้าถัดไป" }));
+        expect(setRequestsPage).toHaveBeenLastCalledWith(2);
+        expect(scrollIntoView).toHaveBeenCalledTimes(1);
+        expect(scrollIntoView.mock.contexts[0]).toBe(getAnchor());
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: "start", behavior: "smooth" });
+
+        fireEvent.click(screen.getByRole("button", { name: "ไปยังหน้า 3" }));
+        expect(setRequestsPage).toHaveBeenLastCalledWith(3);
+        expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not scroll when the page changes without a pagination action", () => {
+        const setRequestsPage = vi.fn();
+        setPagedContexts(1, setRequestsPage);
+        const view = render(<StockAdminRequests />);
+
+        setPagedContexts(2, setRequestsPage);
+        view.rerender(<StockAdminRequests />);
+
+        expect(screen.getByRole("button", { name: "ไปยังหน้า 2" })).toHaveAttribute(
+            "aria-current",
+            "page",
+        );
+        expect(setRequestsPage).not.toHaveBeenCalled();
+        expect(scrollIntoView).not.toHaveBeenCalled();
     });
 });

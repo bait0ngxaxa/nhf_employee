@@ -8,6 +8,7 @@ import { RequestStatusBadge } from "@/components/dashboard/shared/RequestStatusB
 import { getStockRequestStatusMeta } from "../../status-meta";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import {
     Select,
     SelectContent,
@@ -74,6 +75,11 @@ function StockMyRequestsCapabilitySession() {
         onCancelSettled: () => setCancelTarget(null),
     });
     const totalPages = Math.max(1, Math.ceil(totalRequests / REQUESTS_PER_PAGE));
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+        currentPage: requestsPage,
+        totalPages,
+        onPageChange: setRequestsPage,
+    });
     const hasActiveFilters =
         statusFilter !== undefined || requestSearchQuery.trim().length > 0;
     const isInitialLoading = isLoading && requests.length === 0;
@@ -86,7 +92,7 @@ function StockMyRequestsCapabilitySession() {
     }
 
     return (
-        <div className="space-y-4">
+        <div ref={anchorRef} className="space-y-4">
             <RequestFilters
                 requestSearchQuery={requestSearchQuery}
                 onSearchChange={setRequestSearchQuery}
@@ -172,11 +178,9 @@ function StockMyRequestsCapabilitySession() {
                         currentPage={requestsPage}
                         totalPages={totalPages}
                         itemsPerPage={REQUESTS_PER_PAGE}
-                        onPageChange={setRequestsPage}
-                        onPreviousPage={() => setRequestsPage(Math.max(1, requestsPage - 1))}
-                        onNextPage={() =>
-                            setRequestsPage(Math.min(totalPages, requestsPage + 1))
-                        }
+                        onPageChange={goToPage}
+                        onPreviousPage={() => goToPage(requestsPage - 1)}
+                        onNextPage={() => goToPage(requestsPage + 1)}
                     />
                 </>
             )}

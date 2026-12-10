@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ErrorState, LoadingState } from "@/components/ui/state";
+import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import type {
     LiffStockCatalogItem,
     LiffStockCatalogResponse,
@@ -54,8 +55,18 @@ export function LiffStockBrowse({
     onOpenCart,
     canCreateRequests,
 }: LiffStockBrowseProps): ReactElement {
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLElement>({
+        currentPage: catalog.page,
+        totalPages: catalog.totalPages,
+        onPageChange,
+    });
+
     return (
-        <section aria-labelledby="liff-stock-browse-heading" className="space-y-4">
+        <section
+            ref={anchorRef}
+            aria-labelledby="liff-stock-browse-heading"
+            className="scroll-mt-[calc(4.75rem+env(safe-area-inset-top))] space-y-4"
+        >
             <div>
                 <h2
                     id="liff-stock-browse-heading"
@@ -122,7 +133,7 @@ export function LiffStockBrowse({
                     <LiffStockPagination
                         page={catalog.page}
                         totalPages={catalog.totalPages}
-                        onPageChange={onPageChange}
+                        onPageChange={goToPage}
                     />
                 </>
             )}
