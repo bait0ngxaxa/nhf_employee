@@ -5,6 +5,8 @@ import { PackageSearch, PackagePlus, Plus } from "lucide-react";
 import { Pagination } from "@/components/Pagination";
 import { Button } from "@/components/ui/button";
 import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import { toast } from "sonner";
 import { useStockDataContext, useStockUIContext } from "../context";
 import { STOCK_ADMIN_ITEMS_LIMIT as ITEMS_PER_PAGE } from "../context/provider.shared";
@@ -46,7 +48,7 @@ export function StockAdminInventory() {
     const isInitialLoading = isLoading && items.length === 0;
 
     return (
-        <div ref={anchorRef} className="space-y-4">
+        <div ref={anchorRef} className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "space-y-4")}>
             <StockBrowseFilters
                 searchQuery={searchQuery}
                 onSearchChange={setSearchQuery}

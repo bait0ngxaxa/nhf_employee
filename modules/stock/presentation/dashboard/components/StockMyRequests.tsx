@@ -9,6 +9,8 @@ import { getStockRequestStatusMeta } from "../../status-meta";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import {
     Select,
     SelectContent,
@@ -92,7 +94,7 @@ function StockMyRequestsCapabilitySession() {
     }
 
     return (
-        <div ref={anchorRef} className="space-y-4">
+        <div ref={anchorRef} className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "space-y-4")}>
             <RequestFilters
                 requestSearchQuery={requestSearchQuery}
                 onSearchChange={setRequestSearchQuery}

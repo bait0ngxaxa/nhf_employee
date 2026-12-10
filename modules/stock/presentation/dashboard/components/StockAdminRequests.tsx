@@ -9,6 +9,8 @@ import { getStockRequestStatusMeta } from "../../status-meta";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
+import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { cn } from "@/lib/ui/utils";
 import {
     Select,
     SelectContent,
@@ -220,7 +222,7 @@ export function StockAdminRequests() {
     }
 
     return (
-        <div ref={anchorRef} className="space-y-4">
+        <div ref={anchorRef} className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "space-y-4")}>
             {/* Search & Filter bar */}
             <div className="rounded-xl border border-border-subtle bg-surface-subtle/70 p-3">
                 <div className="mb-3 flex flex-col gap-2 px-1 sm:flex-row sm:items-center sm:justify-between">
