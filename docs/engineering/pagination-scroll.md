@@ -1,6 +1,6 @@
 # การเลื่อนกลับไปต้นรายการเมื่อเปลี่ยนหน้า (pagination scroll)
 
-เอกสารอ้างอิงที่ยังใช้งานอยู่ของรูปแบบนี้ ใช้เมื่อเพิ่มหรือแก้รายการที่มีการแบ่งหน้าใน Dashboard หรือ LINE LIFF บันทึกการส่งมอบของแต่ละ PR อยู่ใน [Stock](../verification/stock-pagination-scroll.md) และ [Leave](../verification/leave-pagination-scroll.md)
+เอกสารอ้างอิงที่ยังใช้งานอยู่ของรูปแบบนี้ ใช้เมื่อเพิ่มหรือแก้รายการที่มีการแบ่งหน้าใน Dashboard หรือ LINE LIFF บันทึกการส่งมอบของแต่ละ PR อยู่ใน [Stock](../verification/stock-pagination-scroll.md), [Leave](../verification/leave-pagination-scroll.md) และ [IT, Audit, Employee, Routine](../verification/pagination-scroll-remaining.md)
 
 ## ปัญหาและเหตุผล
 
@@ -38,29 +38,38 @@
 - **`window.scrollTo`** — Dashboard เลื่อนใน `<main>` ไม่ใช่ document และ LIFF จะไม่เผื่อ sticky header
 - **`scroll-padding` บน `<main>`** — จะเลื่อนตำแหน่งของเป้าหมายการเลื่อนที่มี margin ของตัวเองอยู่แล้ว (เช่นหัวข้อใน `StockAnalyticsDetails` ที่ใช้ `scroll-mt-24`) และการเลื่อนตาม focus ด้วย ซึ่งอยู่นอกขอบเขต
 
+### เมื่อเพิ่มรายการแบ่งหน้าใหม่
+
+1. ใช้ `usePaginationScrollAnchor` ส่ง `goToPage` ให้ `onPageChange` และให้ปุ่มก่อนหน้า/ถัดไปเรียก `goToPage(currentPage ± 1)` ไม่ต้อง clamp เอง ไม่เลื่อนจอจาก setter, effect, การรีเซ็ตเมื่อค้นหา/กรอง, การ clamp ตามผลตอบกลับ หรือ flow สร้าง/รีเฟรช
+2. เลือก anchor เป็นด้านบนของ section ของรายการนั้นเอง (หัวข้อที่อยู่เหนือรายการโดยตรง ตัวกรอง/แถบเครื่องมือ และผลลัพธ์) ไม่ใช่หัวหน้าเพจหรือแถบแท็บ ถ้า wrapper อยู่ใน component แม่ ให้สร้าง hook ที่แม่แล้วส่ง `goToPage` ลงไป ถ้า element นั้นมี ref อยู่แล้วให้ใช้ `anchorRef` ของ hook แทน ไม่ซ้อน ref
+3. ใส่ `DASHBOARD_SCROLL_ANCHOR_CLASS` (Dashboard) หรือ `LIFF_SCROLL_ANCHOR_CLASS` (LIFF) จาก `lib/ui/scroll-anchor.ts` ด้วย `cn(...)` ห้ามเขียนค่า offset เอง
+4. เรียก hook ก่อน early return ทุกจุด (loading, error, ไม่มีสิทธิ์, ไม่มีข้อมูล)
+5. Tests: stub `scrollIntoView` และ `matchMedia` แล้วคืนค่าหลัง test (ถ้า test เดิมในไฟล์กดปุ่มเปลี่ยนหน้า ให้ stub ทั้งไฟล์); มีอย่างน้อยหนึ่ง test ว่ากดตัวเปลี่ยนหน้าแล้วเรียก setter และเลื่อน anchor ด้วย `block: "start"` และหนึ่ง test ว่าการเปลี่ยนหน้าโดยโปรแกรมไม่เลื่อนจอ; หา anchor ด้วย role/label/หัวข้อ ไม่ใช้ selector ของ class Tailwind; ยืนยันว่า test ล้มเมื่อย้อน component กลับเป็นโค้ดเดิม
+
 ## สถานะการนำไปใช้
 
 | รายการ | ไฟล์ | สถานะ | หมายเหตุ |
 | --- | --- | --- | --- |
-| Stock: เลือกวัสดุ | `modules/stock/presentation/dashboard/components/StockBrowse.tsx` | เสร็จแล้ว (PR #39) | offset Dashboard เพิ่มใน PR นี้ |
-| Stock: คลังวัสดุ | `modules/stock/presentation/dashboard/components/StockAdminInventory.tsx` | เสร็จแล้ว (PR #39) | offset Dashboard เพิ่มใน PR นี้ |
-| Stock: คำขอเบิกทั้งหมด | `modules/stock/presentation/dashboard/components/StockAdminRequests.tsx` | เสร็จแล้ว (PR #39) | offset Dashboard เพิ่มใน PR นี้ |
-| Stock: คำขอเบิกของฉัน | `modules/stock/presentation/dashboard/components/StockMyRequests.tsx` | เสร็จแล้ว (PR #39) | offset Dashboard เพิ่มใน PR นี้ |
-| Stock LIFF: เลือกวัสดุ / คำขอของฉัน / รอดำเนินการ | `modules/stock/presentation/liff/components/LiffStockBrowse.tsx`, `LiffStockMyRequests.tsx`, `LiffStockProcessorQueue.tsx` | เสร็จแล้ว (PR #39) | ย้าย offset มาใช้ `LIFF_SCROLL_ANCHOR_CLASS` ใน PR นี้ |
-| Leave: รายการอนุมัติ 6 section | `modules/leave/presentation/dashboard/components/ApprovalDashboardPrimitives.tsx`, `ManagerApprovalDashboard.tsx`, `AdminLeaveRecoveryDashboard.tsx` | เสร็จแล้ว (PR นี้) | `ApprovalPaginatedSection` หนึ่ง anchor ต่อ section |
-| Leave: กำหนดผู้อนุมัติ | `modules/leave/presentation/dashboard/ApproverManagement.tsx` | เสร็จแล้ว (PR นี้) | anchor คือ `Card` |
-| Leave: ยอดลาสะสมเดิม | `modules/leave/presentation/dashboard/LeaveCarryCreditManagement.tsx` | เสร็จแล้ว (PR นี้) | anchor คือ `Card` |
-| Leave: ประวัติการลาของฉัน | `modules/leave/presentation/dashboard/EmployeeLeaveDashboard.tsx`, `components/EmployeeLeaveHistoryList.tsx` | เสร็จแล้ว (PR นี้) | hook อยู่ที่ dashboard ซึ่งถือ wrapper ของ section |
-| Leave LIFF: ประวัติการลา | `modules/leave/presentation/liff/LiffLeaveHistory.tsx` | เสร็จแล้ว (PR นี้) | |
-| Leave LIFF: รายการอนุมัติ 3 หมวด | `modules/leave/presentation/liff/LiffLeaveApprovals.tsx` | เสร็จแล้ว (PR นี้) | hook ต่อหมวดใน `ApprovalSection` |
-| IT: คำขอของฉัน | `modules/it/presentation/dashboard/ITTicketSelfService.tsx` | รอทำ | |
-| IT: ประวัติคำขออีเมล | `modules/it/presentation/dashboard/email-request/EmailRequestHistory.tsx` | รอทำ | |
-| IT LIFF | `modules/it/presentation/liff/LiffITApp.tsx` | รอทำ | |
-| Audit log | `modules/audit/presentation/dashboard/AuditLogViewer.tsx` | รอทำ | |
-| รายชื่อพนักงาน | `modules/employee/presentation/dashboard/EmployeeList.tsx` | รอทำ | |
-| นำเข้าพนักงาน: ตรวจสอบ / ผลลัพธ์ | `modules/employee/presentation/import/PreviewStep.tsx`, `ResultStep.tsx` | รอทำ | |
-| Routine: รายการงานที่เกิดขึ้น | `modules/routine/presentation/dashboard/RoutineOccurrenceList.tsx` | รอทำ | |
-| Routine: รายการงาน | `modules/routine/presentation/dashboard/RoutineTaskList.tsx` | รอทำ | |
+| Stock: เลือกวัสดุ | `modules/stock/presentation/dashboard/components/StockBrowse.tsx` | เสร็จแล้ว (PR #39) | offset Dashboard เพิ่มใน PR #40 |
+| Stock: คลังวัสดุ | `modules/stock/presentation/dashboard/components/StockAdminInventory.tsx` | เสร็จแล้ว (PR #39) | offset Dashboard เพิ่มใน PR #40 |
+| Stock: คำขอเบิกทั้งหมด | `modules/stock/presentation/dashboard/components/StockAdminRequests.tsx` | เสร็จแล้ว (PR #39) | offset Dashboard เพิ่มใน PR #40 |
+| Stock: คำขอเบิกของฉัน | `modules/stock/presentation/dashboard/components/StockMyRequests.tsx` | เสร็จแล้ว (PR #39) | offset Dashboard เพิ่มใน PR #40 |
+| Stock LIFF: เลือกวัสดุ / คำขอของฉัน / รอดำเนินการ | `modules/stock/presentation/liff/components/LiffStockBrowse.tsx`, `LiffStockMyRequests.tsx`, `LiffStockProcessorQueue.tsx` | เสร็จแล้ว (PR #39) | ย้าย offset มาใช้ `LIFF_SCROLL_ANCHOR_CLASS` ใน PR #40 |
+| Leave: รายการอนุมัติ 6 section | `modules/leave/presentation/dashboard/components/ApprovalDashboardPrimitives.tsx`, `ManagerApprovalDashboard.tsx`, `AdminLeaveRecoveryDashboard.tsx` | เสร็จแล้ว (PR #40) | `ApprovalPaginatedSection` หนึ่ง anchor ต่อ section |
+| Leave: กำหนดผู้อนุมัติ | `modules/leave/presentation/dashboard/ApproverManagement.tsx` | เสร็จแล้ว (PR #40) | anchor คือ `Card` |
+| Leave: ยอดลาสะสมเดิม | `modules/leave/presentation/dashboard/LeaveCarryCreditManagement.tsx` | เสร็จแล้ว (PR #40) | anchor คือ `Card` |
+| Leave: ประวัติการลาของฉัน | `modules/leave/presentation/dashboard/EmployeeLeaveDashboard.tsx`, `components/EmployeeLeaveHistoryList.tsx` | เสร็จแล้ว (PR #40) | hook อยู่ที่ dashboard ซึ่งถือ wrapper ของ section |
+| Leave LIFF: ประวัติการลา | `modules/leave/presentation/liff/LiffLeaveHistory.tsx` | เสร็จแล้ว (PR #40) | |
+| Leave LIFF: รายการอนุมัติ 3 หมวด | `modules/leave/presentation/liff/LiffLeaveApprovals.tsx` | เสร็จแล้ว (PR #40) | hook ต่อหมวดใน `ApprovalSection` |
+| IT: คำขอของฉัน | `modules/it/presentation/dashboard/ITTicketSelfService.tsx` | เสร็จแล้ว (PR นี้) | anchor คือ section รายการคำขอ (`it-ticket-list-heading`); `setPage(1)` หลังสร้างคำขอไม่เลื่อนจอ |
+| IT: ประวัติคำร้องพนักงานใหม่ | `modules/it/presentation/dashboard/email-request/EmailRequestHistory.tsx` | เสร็จแล้ว (PR นี้) | anchor คือ `Card` ที่มีหัวข้อและปุ่มรีเฟรช; hook อยู่ก่อน early return เมื่อไม่มี `user` |
+| IT LIFF: คำขอของฉัน | `modules/it/presentation/liff/LiffITApp.tsx` (`LiffITTicketList`) | เสร็จแล้ว (PR นี้) | anchor คือ section รายการคำขอ (`liff-it-ticket-list-heading`) ใช้ offset LIFF; hook อยู่ก่อน early return ของฟอร์มสร้างคำขอ |
+| Audit log | `modules/audit/presentation/dashboard/AuditLogViewer.tsx` | เสร็จแล้ว (PR นี้) | anchor คือ `Card` (รวม offset กับ `className` ของผู้เรียกหรือค่าเริ่มต้น); hook อยู่ก่อน early return ของ skeleton และ error |
+| รายชื่อพนักงาน | `modules/employee/presentation/dashboard/EmployeeList.tsx` | เสร็จแล้ว (PR นี้) | anchor คือ region `รายชื่อพนักงาน` ซึ่งเป็น focus fallback ของ dialog รายละเอียดอยู่แล้ว ใช้ `anchorRef` ของ hook แทน `directoryRef` เดิม (ref เดียว) และส่งผ่าน `handlePageChange` เพื่อคง `startTransition` |
+| นำเข้าพนักงาน: ตรวจสอบข้อมูล | `modules/employee/presentation/import/PreviewStep.tsx` | เสร็จแล้ว (PR นี้) | anchor คือ `Card` ของขั้นตอน; ปุ่มยังถูกปิดระหว่าง `isLoading` |
+| นำเข้าพนักงาน: แถวที่ไม่สำเร็จ | `modules/employee/presentation/import/ResultStep.tsx` | เสร็จแล้ว (PR นี้) | anchor คือ `Card` รายการที่นำเข้าไม่สำเร็จ ไม่ใช่การ์ดสรุป; hook ทำงานเสมอแม้ไม่มีการ์ดนี้ |
+| Routine: ติดตามรายการตามกำหนด | `modules/routine/presentation/dashboard/RoutineSection.tsx` (`RoutineOccurrencePanel`), `RoutineOccurrenceList.tsx` | เสร็จแล้ว (PR นี้) | hook อยู่ใน panel ซึ่งถือหัวข้อ ตัวกรอง และรายการ; การรีเซ็ตตาม query identity และ `reconcilePage` ไม่เลื่อนจอ |
+| Routine: แม่แบบงาน | `modules/routine/presentation/dashboard/RoutineSection.tsx` (`RoutineTaskSettings`), `RoutineTaskList.tsx` | เสร็จแล้ว (PR นี้) | hook อยู่ใน `RoutineTaskSettings`; `setTaskPage(1)` เมื่อค้นหา/กรองไม่เลื่อนจอ |
 | Leave report: รายละเอียด | `modules/leave/presentation/dashboard/reports/LeaveReportDetail.tsx` | ไม่ต้องทำ | เลื่อนไปที่หัวข้อเองเมื่อหน้ารายละเอียดเปลี่ยนอยู่แล้ว |
 | Stock analytics: รายละเอียด | `modules/stock/presentation/dashboard/components/StockAnalyticsDetails.tsx` | ไม่ต้องทำ | เลื่อนไปที่หัวข้อเองเมื่อหน้ารายละเอียดเปลี่ยนอยู่แล้ว |
 | IT: คิวผู้ดำเนินการ | `modules/it/presentation/dashboard/ITTicketOperatorQueue.tsx` | ไม่ต้องทำ | แบบ "โหลดเพิ่ม" ต่อแถวท้ายรายการ การคงตำแหน่งไว้จึงถูกต้อง |
