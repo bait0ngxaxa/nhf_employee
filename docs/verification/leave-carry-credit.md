@@ -127,6 +127,52 @@ Commit ที่อัปเดตตารางนี้เป็นเอก�
 
 Commit ที่อัปเดตตารางนี้เป็นเอกสารอย่างเดียว ผล CI ของ commit นั้นตรวจใน PR checks ของ HEAD ล่าสุด
 
+## ยกเลิกเลขที่อ้างอิง (10 ธันวาคม 2026)
+
+Branch: `refactor/leave-carry-credit-drop-reference-no` · Draft PR: [#38](https://github.com/bait0ngxaxa/nhf_employee/pull/38) · base `main` ที่ `2bbc03b3` (หลัง merge #36 และ #37)
+
+การตัดสินใจของเจ้าของระบบตาม [ADR 0004](../adr/0004-leave-legacy-carry-credit.md) ส่วนแก้ไขเพิ่มเติม 2026-12-10: การเพิ่มและแก้ไขยอดลาสะสมเดิมบังคับเฉพาะเหตุผล กฎอื่นคงเดิมทั้งหมด
+
+### Commits
+
+- `8a52720a` `refactor(leave): drop carry credit reference number (migration + domain + API + audit)`
+  - migration ใหม่ `20261210090000_leave_carry_credit_drop_reference_no`: ต่อท้ายเลขที่อ้างอิงที่ไม่ว่างเข้า `reason` ของ `leave_carry_credits` และ `leave_carry_credit_revisions` (`CHAR(10 USING utf8mb4)` + `(เลขที่อ้างอิงเดิม: …)`) → `DROP CHECK leave_carry_credits_values_valid` → เพิ่ม CHECK `halfDays > 0 AND leaveType IN ('PERSONAL','VACATION')` → ลบคอลัมน์ทั้งสองตาราง; migration เดิมไม่ถูกแก้
+  - `prisma/schema.prisma`, `modules/leave/schemas/carry-credit.ts` (ลบ field, limit, message; `.strict()` คงเดิมจึงปฏิเสธ `referenceNo` ด้วย 400), `application/carry-credit/{grant,update,shared,queries}.ts` (`changedFields` = `days` | `reason`), `domain/audit.ts`, `audit/application/details-projection.ts` (ไม่แสดง `referenceNo` ที่ค้างในแถวเก่า และกรอง `changedFields` ให้เหลือค่าที่รู้จัก), `audit/presentation/dashboard/display.ts`, `effective-access.ts` (ต้องระบุเหตุผลทุกครั้ง), comment ของ `LEAVE_CARRY_CREDIT_JSON_MAX_REQUEST_BYTES` (ขนาด 16 KiB คงเดิม)
+  - tests: application, API (POST/PATCH ที่ยังส่ง `referenceNo` ได้ 400), projection ของแถว audit เก่าที่มี `referenceNo` และ `changedFields: ["referenceNo","reason"]` → ได้ `["reason"]`, display, request limits, integration เดิม และ integration ใหม่ `leave-carry-credit-drop-reference-no.integration.test.ts`
+- `7d964118` `refactor(leave): remove carry credit reference number from UI and reports` — ชีต **ยอดลาสะสมเดิม** ไม่มีคอลัมน์เลขที่อ้างอิง, dialog/form model/ตาราง/ประวัติการแก้ไขไม่มีช่องนี้, ช่องเหตุผลมีคำแนะนำ “อธิบายที่มาของยอด เช่น ตรวจสอบกับ HR แล้ว หรือเลขที่เอกสาร (ถ้ามี)” และคงคำเตือนเพิ่มให้ตนเอง
+- commit ที่มีบันทึกส่วนนี้ `docs(leave): record removal of the carry credit reference number` — ADR 0004, สเปก, ขั้นตอน release ใน `production-deployment.md` และบันทึกนี้ (`docs/engineering/UX_DISTILLATION.md` ไม่ได้กล่าวถึงฟีเจอร์นี้จึงไม่แก้)
+
+### Migration กับข้อมูลเดิม
+
+- ฐานข้อมูลว่าง: runner ของ CI apply ทุก migration แล้ว test ยืนยันว่าไม่มีคอลัมน์ในทั้งสองตาราง และ CHECK ใหม่ไม่อ้างถึงคอลัมน์ที่ลบ
+- ฐานข้อมูลที่มีแถว: test สร้างตารางสำเนารูปแบบก่อน migration (รวม CHECK เดิม) ใส่แถวภาษาไทย รันคำสั่งทุกคำสั่งของ migration โดยเปลี่ยนชื่อตาราง แล้วยืนยันข้อความ `reason` ที่ต่อท้าย แถว revision ที่เลขว่างไม่ถูกแก้ และ CHECK ใหม่ยังปฏิเสธ `halfDays = 0` และ `SICK`
+
+### Verification ที่รันจริงในเครื่อง
+
+| คำสั่ง | ผล |
+| --- | --- |
+| `npx prisma validate`, `npx prisma generate` | ผ่าน |
+| `npm run test -- modules/leave/application/carry-credit modules/leave/server/carry-credit-api.test.ts modules/leave/presentation/dashboard/LeaveCarryCreditManagement.test.tsx modules/audit/application/details-projection.test.ts modules/audit/presentation/dashboard/display.test.ts modules/leave/infrastructure/reports __tests__/lib/request-limits.test.ts` | 11 ไฟล์ / 124 tests ผ่าน (หลังแก้ test ตารางหนึ่งจุด) |
+| `npm run test -- __tests__/api/authorization-administration-effective-access.test.ts modules/authorization/application/production-readiness.test.ts modules/authorization/presentation/dashboard/permission-presentation.test.ts modules/leave/application` | 22 ไฟล์ / 305 tests ผ่าน |
+| `npm run architecture:check` | ผ่าน (1,565 ไฟล์) |
+| `npm run lint:strict` | ผ่าน |
+| `npm run typecheck` | ไม่มี error ในซอร์ส; error เดียวมาจาก `.next/types/validator.ts` เก่าในเครื่อง (git-ignored) ที่ยังอ้าง route `app/api/leave/export` ซึ่งถูกลบใน #37 |
+| `npm run test:integration:mysql` | **ไม่ได้รันในเครื่อง**: ไม่มี Docker; ยืนยันผ่าน CI job Full MySQL Integration |
+
+### CI
+
+| Run | SHA | Code Quality | Unit Tests | Full MySQL Integration | Production Build |
+| --- | --- | --- | --- | --- | --- |
+| [48497361538](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/48497361538) | `7d964118` (commit โค้ดทั้งสอง) | success | success (485 ไฟล์ / 5,788 tests) | success (29 ไฟล์ / 256 tests รวม migration test 2 tests; disposable cleanup verified) | success |
+
+Commit ที่เพิ่มบันทึกนี้เป็นเอกสารอย่างเดียว ผล CI ของ commit นั้นตรวจใน PR checks ของ HEAD ล่าสุด
+
+### ข้อจำกัด
+
+- ไม่ได้เปิดแอปจริงตรวจ UI; ยืนยันด้วย component tests
+- เหตุผลเดิมที่ยาวใกล้ 1,000 ตัวอักษรอาจยาวเกินขีดจำกัดหลังต่อท้าย การแก้ไขรายการนั้นต้องย่อเหตุผลก่อน
+- คำขอที่ยังส่งช่องที่ยกเลิก (หน้าเว็บที่เปิดค้างจากรุ่นก่อน) ได้ข้อความ unrecognized key ของ zod ตามพฤติกรรมเดิมของช่องที่ไม่รู้จัก
+
 ## ข้อจำกัดและสิ่งที่ไม่ได้ทดสอบ
 
 - ไม่ได้ตรวจ UI ด้วยการเปิดแอปจริง เพราะต้องใช้ฐานข้อมูลและ session; ยืนยันด้วย component tests (การมองเห็นตามสิทธิ์, validation, คำเตือนเพิ่มให้ตนเอง, สถานะ preview, การกันรายการซ้ำ, parity Dashboard/LIFF) ควรทำ UAT บน staging ก่อนใช้งานจริง
