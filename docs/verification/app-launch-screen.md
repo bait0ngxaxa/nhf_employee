@@ -1,7 +1,7 @@
 # NHF Employee — หน้าจอเปิดแอป (App launch screen)
 
 Base: `main` @ `a229de2d`
-Branch: `feat/app-launch-screen` · PR: (เติมหลังเปิด PR)
+Branch: `feat/app-launch-screen` · PR: [#43](https://github.com/bait0ngxaxa/nhf_employee/pull/43)
 วันที่ตรวจ: 11 ธันวาคม 2026
 ขอบเขต: แทนหน้าจอโหลดครั้งแรกสามแบบ (การ์ด fallback ของ `/auth/refresh`, การ์ดพร้อม spinner ของ `RefreshSessionBridge`, skeleton การ์ดกลางจอของ `app/loading.tsx`) ด้วย `AppLaunchScreen` หน้าจอเดียวตาม mockup ที่เจ้าของอนุมัติ; ไม่มีการ merge หรือ deploy รายละเอียดการออกแบบและเหตุผลอยู่ใน [docs/engineering/app-launch-screen.md](../engineering/app-launch-screen.md)
 
@@ -81,11 +81,20 @@ Branch: `feat/app-launch-screen` · PR: (เติมหลังเปิด PR
 | ตรวจ CSS ที่ build | สร้าง `w-42`, `h-[52px]`, `gap-3.5`, `bg-linear-to-r`, `from-brand-start`, `to-brand-end`, `sm:size-[72px]`, `text-xl/7`, `sm:text-[22px]/7`, `min-h-svh` และ keyframes ทั้งสอง; กฎ `.launch-*` อยู่นอก `@layer` (ชนะ `w-2/5` ของ Tailwind) และกฎ reduced motion อยู่หลังกฎสากลในบล็อกเดียวกัน |
 | `git grep -n "Loader2" -- modules/auth/presentation/RefreshSessionBridge.tsx app/auth app/loading.tsx` | ว่าง |
 | `git diff main --stat` | เฉพาะไฟล์ในขอบเขต: component, `AppLogo.tsx`, `globals.css`, หน้า refresh, bridge, `app/loading.tsx`, test 4 ไฟล์ และเอกสาร 2 ไฟล์ |
-| ตรวจ `git diff --cached` หาอักขระ `�` ก่อนแต่ละ commit | ไม่พบ |
+| ตรวจ `git diff --cached` หาอักขระเสีย (U+FFFD) ก่อนแต่ละ commit | ไม่พบ |
 
 ## GitHub CI
 
-(เติมหลัง CI ของ PR เสร็จ)
+Run: [48709356850](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/48709356850) · SHA ที่ทดสอบ: `15db21cbe7f4efab856e3f272ef43a09d29e97e0` (commit 5 ก่อนเพิ่มผล CI ในบันทึกนี้)
+
+| Job | ผลลัพธ์ |
+| --- | --- |
+| Code Quality (รวม architecture checker) | success |
+| Unit Tests | success — 496 files, 5867 tests ผ่าน |
+| Full MySQL Integration | success — 29 files, 256 tests ผ่าน; cleanup ฐานข้อมูลชั่วคราวยืนยันแล้ว (`nhf-integration-48709356850-1` และ `-probe`) |
+| Production Build | success |
+
+commit ที่เพิ่มผล CI นี้เปลี่ยนเฉพาะไฟล์บันทึกฉบับนี้ CI ของ HEAD ใหม่ต้องตรวจซ้ำบน PR
 
 ## การตรวจด้วยมือ (manual verification)
 
