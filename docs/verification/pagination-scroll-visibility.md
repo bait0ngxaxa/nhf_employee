@@ -1,7 +1,7 @@
 # NHF Employee — Pagination scroll: ข้ามการเลื่อนเมื่อด้านบนของ section มองเห็นอยู่แล้ว
 
 Base: `main` @ `9e6d82cc` (รวม PR #39–#41 แล้ว)
-Branch: `fix/pagination-scroll-visibility` · PR: (เพิ่มหลังเปิด PR)
+Branch: `fix/pagination-scroll-visibility` · PR: [#42](https://github.com/bait0ngxaxa/nhf_employee/pull/42)
 วันที่ตรวจ: 11 ธันวาคม 2026
 ขอบเขต: ปิดคำถามที่เปิดอยู่ใน [docs/engineering/pagination-scroll.md](../engineering/pagination-scroll.md) — `usePaginationScrollAnchor` เลื่อนจอเฉพาะเมื่อด้านบนของ section มองไม่เห็น และเก็บงานค้างสองข้อจาก review ของ PR #40 / #41; ไม่มีการ merge หรือ deploy
 
@@ -83,7 +83,16 @@ mock `getBoundingClientRect` ของ anchor และ container, `scrollHeight
 
 ## GitHub CI
 
-(เพิ่มหลัง CI ของ PR ทำงานเสร็จ)
+Run: [48703993424](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/48703993424) · SHA ที่ทดสอบ: `a705409ab70d3d2bbb98460c2087c931f02923c5` (commit 4 ก่อนเพิ่มผล CI ในบันทึกนี้)
+
+| Job | ผลลัพธ์ |
+| --- | --- |
+| Code Quality (รวม architecture checker) | success |
+| Unit Tests | success — 493 files, 5850 tests ผ่าน |
+| Full MySQL Integration | success — 29 files, 256 tests ผ่าน; cleanup ฐานข้อมูลชั่วคราวยืนยันแล้ว (`nhf-integration-48703993424-1` และ `-probe`) |
+| Production Build | success |
+
+commit ที่เพิ่มผล CI นี้เปลี่ยนเฉพาะไฟล์บันทึกฉบับนี้ CI ของ HEAD ใหม่ต้องตรวจซ้ำบน PR
 
 ## การตรวจด้วยมือ (manual verification)
 
