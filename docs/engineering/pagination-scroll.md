@@ -1,6 +1,6 @@
 # การเลื่อนกลับไปต้นรายการเมื่อเปลี่ยนหน้า (pagination scroll)
 
-เอกสารอ้างอิงที่ยังใช้งานอยู่ของรูปแบบนี้ ใช้เมื่อเพิ่มหรือแก้รายการที่มีการแบ่งหน้าใน Dashboard หรือ LINE LIFF บันทึกการส่งมอบของแต่ละ PR อยู่ใน [Stock](../verification/stock-pagination-scroll.md), [Leave](../verification/leave-pagination-scroll.md) และ [IT, Audit, Employee, Routine](../verification/pagination-scroll-remaining.md)
+เอกสารอ้างอิงที่ยังใช้งานอยู่ของรูปแบบนี้ ใช้เมื่อเพิ่มหรือแก้รายการที่มีการแบ่งหน้าใน Dashboard หรือ LINE LIFF บันทึกการส่งมอบของแต่ละ PR อยู่ใน [Stock](../verification/stock-pagination-scroll.md), [Leave](../verification/leave-pagination-scroll.md) [IT, Audit, Employee, Routine](../verification/pagination-scroll-remaining.md) และ [กฎการมองเห็น (ข้ามการเลื่อนเมื่อด้านบนของ section อยู่ในจอ)](../verification/pagination-scroll-visibility.md)
 
 ## ปัญหาและเหตุผล
 
@@ -12,7 +12,7 @@
 
 ## ข้อตกลงการใช้งาน (contract)
 
-- ใช้ `usePaginationScrollAnchor` (`hooks/usePaginationScrollAnchor.ts`) จาก **การกดตัวเปลี่ยนหน้าของผู้ใช้เท่านั้น** ส่ง `goToPage` ให้ `onPageChange` และให้ปุ่มก่อนหน้า/ถัดไปเรียก `goToPage(currentPage ± 1)` hook จะ clamp หน้าให้อยู่ในช่วง ถ้าหน้าไม่เปลี่ยนจะไม่ทำอะไร จากนั้นเรียก callback แล้ว `scrollIntoView({ block: "start" })` (เป็น `"auto"` เมื่อ `prefers-reduced-motion: reduce`)
+- ใช้ `usePaginationScrollAnchor` (`hooks/usePaginationScrollAnchor.ts`) จาก **การกดตัวเปลี่ยนหน้าของผู้ใช้เท่านั้น** ส่ง `goToPage` ให้ `onPageChange` และให้ปุ่มก่อนหน้า/ถัดไปเรียก `goToPage(currentPage ± 1)` hook จะ clamp หน้าให้อยู่ในช่วง ถ้าหน้าไม่เปลี่ยนจะไม่ทำอะไร จากนั้นวัดก่อนว่าด้านบนของ anchor (ลบด้วย `scroll-margin-top` ของ anchor เอง) อยู่ในพื้นที่ที่มองเห็นของ scroll container หรือไม่ แล้วจึงเรียก callback และ **เลื่อนจอเฉพาะเมื่อด้านบนของ anchor มองไม่เห็น** ด้วย `scrollIntoView({ block: "start" })` (เป็น `"auto"` เมื่อ `prefers-reduced-motion: reduce`) การวัดทำครั้งเดียวก่อนเปลี่ยนหน้า จึงสะท้อนสิ่งที่ผู้ใช้เห็นตอนกด ถ้าวัด anchor ไม่ได้ (`getBoundingClientRect()` กว้างและสูงเป็น 0 เช่นยังไม่ถูก layout, `display: none` หรือ jsdom) จะเลื่อนจอเหมือนเดิม รายละเอียดอยู่ในหัวข้อ “การตัดสินใจ” ด้านล่าง
 - ห้ามเลื่อนจอจาก setter ของ model/provider, effect ที่ผูกกับค่าหน้า, การรีเซ็ตเป็นหน้า 1 เมื่อค้นหา/กรอง, การ clamp เมื่อรายการหดลง หรือ Back/Forward การเปลี่ยนหน้าเหล่านี้ต้องไม่ดึงจอ
 - ไม่ย้าย focus: focus อยู่ที่ปุ่มที่กด จึงกดถัดไปด้วยคีย์บอร์ดซ้ำได้
 - **ตำแหน่ง anchor** คือด้านบนของ section ของรายการนั้นเอง ได้แก่ element ที่ครอบหัวข้อ section (ถ้ามีหัวข้ออยู่เหนือรายการโดยตรง) ตัวกรอง/แถบเครื่องมือ และผลลัพธ์ ห้ามใช้หัวหน้าเพจหรือแถบแท็บ ถ้า wrapper ของ section อยู่ใน component แม่ ให้สร้าง hook ใน component แม่แล้วส่ง `goToPage` ลงไปทาง prop `onPageChange` เดิม เรียก hook ก่อน early return เสมอ (rules of hooks)
@@ -29,6 +29,8 @@
 | `LIFF_SCROLL_ANCHOR_CLASS` | `scroll-mt-[calc(4.75rem+env(safe-area-inset-top))]` | รายการใน LINE LIFF เผื่อ `LiffHeader` แบบ sticky (ลิงก์ `min-h-11` + `py-2` + เส้นขอบ + safe area) และเว้นอีกประมาณ `1rem` |
 
 ใช้ร่วมกับ class เดิมด้วย `cn(...)` ห้ามคัดลอกค่า offset ไปเขียนซ้ำในไฟล์อื่น
+
+ค่าคงที่ทั้งสองยังกำหนดความหมายของคำว่า “มองเห็น” ด้วย: hook ถือว่าด้านบนของ section มองเห็นเมื่อขอบบนของ anchor ลบ `scroll-margin-top` ยังอยู่ต่ำกว่าหรือเท่ากับขอบบนของพื้นที่ที่มองเห็น ใน Dashboard จึงหมายถึงมองเห็นพร้อมช่องว่างเท่า padding ของ `<main>` และใน LIFF ด้านบนที่ถูก `LiffHeader` บังนับว่ามองไม่เห็น ถ้าแก้ padding ของ `<main>` หรือความสูงของ `LiffHeader` ต้องแก้ค่าใน `lib/ui/scroll-anchor.ts` ด้วย มิฉะนั้นทั้งตำแหน่งหลังเลื่อนและการตัดสินว่าจะเลื่อนหรือไม่จะผิด
 
 ### ทางเลือกที่ไม่ใช้
 
@@ -76,6 +78,23 @@
 | การแจ้งเตือน | `modules/notification/presentation/dashboard/NotificationsPageContent.tsx` | ไม่ต้องทำ | แบบ "โหลดเพิ่ม" |
 | Routine LIFF | `modules/routine/presentation/liff/LiffRoutineApp.tsx` | ไม่ต้องทำ | แบบ "โหลดเพิ่ม" |
 
-## คำถามที่ยังเปิดอยู่
+## การตัดสินใจ
 
-- **เลื่อนจอทุกครั้งแม้ anchor มองเห็นอยู่แล้ว** (จาก review ของ PR #39): ตอนนี้ hook เรียก `scrollIntoView({ block: "start" })` เสมอ ถ้ารายการสั้นจนเห็นทั้ง section อยู่แล้ว จอจะยังขยับให้ section ชิดด้านบน ยังไม่ได้ตัดสินว่าจะข้ามการเลื่อนเมื่อ anchor อยู่ในจอหรือไม่ การเปลี่ยนต้องทำที่ hook จุดเดียวและต้องได้รับอนุมัติจากเจ้าของ
+### เลื่อนจอเฉพาะเมื่อด้านบนของ section มองไม่เห็น (11 ธันวาคม 2026)
+
+คำถามที่เปิดไว้จาก review ของ PR #39 (hook เลื่อนจอทุกครั้งแม้ anchor มองเห็นอยู่แล้ว ทำให้รายการสั้นหรือจอใหญ่ดันหัวเพจและแถบแท็บออกจากจอโดยไม่จำเป็น) เจ้าของตัดสินแล้วว่า **เลื่อนจอเฉพาะเมื่อด้านบนของ section มองไม่เห็น** แก้ที่ `hooks/usePaginationScrollAnchor.ts` จุดเดียว ไม่แตะจุดเรียกใช้ทั้ง 25 จุด `components/Pagination.tsx` หรือ `lib/ui/scroll-anchor.ts`
+
+- **นิยามของ “มองเห็น”**: ขอบบนของ anchor ลบ `scroll-margin-top` ที่คำนวณแล้ว อยู่ต่ำกว่าหรือเท่ากับขอบบนของพื้นที่ที่มองเห็นของ scroll container (เผื่อ 1px สำหรับ layout แบบ subpixel) scroll container คือบรรพบุรุษที่ใกล้ที่สุดซึ่ง `overflow-y` เป็น `auto` / `scroll` / `overlay` **และ** `scrollHeight > clientHeight` ถ้าไม่มีถือว่า document เลื่อน (LIFF) และใช้ขอบบนของ viewport (`0`)
+- **ต้องตรวจ `scrollHeight > clientHeight`**: ตาม CSS Overflow (MDN `overflow`) ถ้าแกนหนึ่งเป็น `visible` และอีกแกนไม่ใช่ `visible` / `clip` แกนที่เป็น `visible` จะทำงานเป็น `auto` บรรพบุรุษที่ตั้งเพียง `overflow-x` จึงมี `overflow-y` เป็น `auto` แม้ไม่เคยเลื่อนแนวตั้ง ส่วน `hidden` / `clip` ไม่นับเป็น scroll container (wrapper ของ Dashboard ที่ครอบ navbar และ `<main>` ใช้ `overflow-hidden` และ `<main>` ถูกพบก่อนอยู่แล้ว)
+- **ตรวจเฉพาะขอบบน**: ผู้ใช้เพิ่งกดตัวเปลี่ยนหน้าที่ด้านล่างของ section ด้านบนจึงมีได้แค่มองเห็นหรืออยู่เหนือพื้นที่ที่มองเห็น ไม่มีทางอยู่ต่ำกว่า
+- **วัดก่อนเรียก `onPageChange`**: การตัดสินสะท้อนสิ่งที่ผู้ใช้เห็นตอนกด จากนั้นเปลี่ยนหน้า แล้วจึงเลื่อนถ้าจำเป็น หนึ่งการตัดสินต่อหนึ่งการกด ไม่มี effect, observer, การลองซ้ำ หรือการเลื่อนรอบสอง
+- **วัดไม่ได้ให้เลื่อน**: ถ้า `getBoundingClientRect()` กว้างและสูงเป็น 0 (ยังไม่ถูก layout, `display: none`, jsdom) ใช้พฤติกรรมเดิมคือเลื่อน ใน browser จริง anchor มีขนาดเสมอ และทำให้ test ของ component ทุกตัว (jsdom) ยังยืนยันการเรียก `scrollIntoView` ได้โดยไม่ต้องแก้
+
+ทางเลือกที่ไม่ใช้:
+
+- **`block: "nearest"`** — กับ anchor ที่สูงกว่า viewport จะจัดขอบล่างแทนขอบบน (MDN `scrollIntoView`: ถ้าใกล้ขอบล่างจะจัดชิดขอบล่าง) การแก้ต้องเพิ่ม element sentinel ที่ทั้ง 25 จุดเรียกใช้ และเอกสารไม่ได้ระบุว่าการตรวจ “มองเห็นอยู่แล้ว” นับ `scroll-margin` หรือไม่ ซึ่งกรณี sticky header ของ LIFF ขึ้นกับเรื่องนี้
+- **`IntersectionObserver`** — ทำงานแบบ asynchronous และต้องมี observer ที่อยู่ตลอดเพื่อตรวจครั้งเดียวตอนกด
+
+## ข้อจำกัดที่ทราบ
+
+- **รายการ IT สลับเป็นตัวยึดตำแหน่งขณะโหลด** — `ITTicketSelfService` (Dashboard) แสดง `TicketListSkeleton` แทนรายการระหว่างโหลด และ `LiffITTicketList` (LIFF) ก็สลับเป็นสถานะโหลดเช่นกัน เมื่อกดหน้าถัดไปจากท้ายรายการ hook ตัดสินจาก layout ก่อนเปลี่ยนหน้าและเลื่อนจอครั้งเดียวตามปกติ แต่ระหว่างเลื่อนแบบ smooth section อาจเตี้ยลงชั่วคราวจนเลื่อนไปได้ไม่ถึงตำแหน่งเดิม (หยุดสั้นกว่าเล็กน้อย) ผลการตรวจด้วยมือ: ยังไม่ได้รัน (ดู[บันทึก](../verification/pagination-scroll-visibility.md)) ถ้ารบกวนผู้ใช้ ให้แก้โดยคงข้อมูลหน้าก่อนไว้และลดความทึบขณะโหลด แบบเดียวกับ `LiffStockBrowse` (`opacity-70` + `aria-busy`) ไม่ได้แก้ใน PR ของกฎการมองเห็น
