@@ -31,7 +31,7 @@ export function EmployeeLeaveDashboard({
     leaveCapabilities,
 }: EmployeeLeaveDashboardProps) {
     const model = useEmployeeLeaveDashboardModel(leaveCapabilities);
-    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLDivElement>({
+    const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLElement>({
         currentPage: model.metadata?.currentPage ?? 1,
         totalPages: model.metadata?.totalPages ?? 1,
         onPageChange: model.setPage,
@@ -78,10 +78,17 @@ export function EmployeeLeaveDashboard({
                 vacationQuota={model.vacationQuota}
             />
 
-            <div ref={anchorRef} className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "mt-2 space-y-4")}>
+            <section
+                ref={anchorRef}
+                aria-labelledby="employee-leave-history-heading"
+                className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "mt-2 space-y-4")}
+            >
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                     <div className="min-w-0">
-                        <h2 className="text-xl/7 font-semibold tracking-tight text-content-heading">
+                        <h2
+                            id="employee-leave-history-heading"
+                            className="text-xl/7 font-semibold tracking-tight text-content-heading"
+                        >
                             ประวัติการลา
                         </h2>
                         <p className="mt-1 max-w-2xl text-sm/6 text-content-secondary">
@@ -109,7 +116,7 @@ export function EmployeeLeaveDashboard({
                     onReset={model.resetHistoryFilters}
                 />
                 <LeaveHistoryActionCapabilitySurface model={model} onPageChange={goToPage} />
-            </div>
+            </section>
         </div>
     );
 }

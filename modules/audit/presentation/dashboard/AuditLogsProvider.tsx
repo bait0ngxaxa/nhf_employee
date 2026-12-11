@@ -72,13 +72,6 @@ export function AuditLogsProvider({ children }: AuditLogsProviderProps) {
         setCurrentPage(1);
     }, []);
 
-    const handlePreviousPage = useCallback(() => {
-        setCurrentPage((p) => Math.max(p - 1, 1));
-    }, []);
-
-    const handleNextPage = useCallback(() => {
-        setCurrentPage((p) => Math.min(p + 1, totalPages));
-    }, [totalPages]);
 
     const refresh = useCallback(() => {
         mutate();
@@ -100,8 +93,6 @@ export function AuditLogsProvider({ children }: AuditLogsProviderProps) {
             searchTerm,
             setSearchTerm: handleSearchTermChange,
             refresh,
-            handlePreviousPage,
-            handleNextPage,
         }),
         [
             auditLogs,
@@ -118,8 +109,6 @@ export function AuditLogsProvider({ children }: AuditLogsProviderProps) {
             searchTerm,
             handleSearchTermChange,
             refresh,
-            handlePreviousPage,
-            handleNextPage,
         ],
     );
 

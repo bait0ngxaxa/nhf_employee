@@ -44,8 +44,6 @@ export interface AuditLogsContextValue {
     currentPage: number;
     setCurrentPage: (page: number) => void;
     totalPages: number;
-    handlePreviousPage: () => void;
-    handleNextPage: () => void;
 
     // Filters
     actionFilter: string;

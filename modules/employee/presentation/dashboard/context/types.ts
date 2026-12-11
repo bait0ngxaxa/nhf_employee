@@ -37,8 +37,6 @@ export interface EmployeeUIContextValue {
     currentPage: number;
     itemsPerPage: number;
     handlePageChange: (page: number) => void;
-    handlePreviousPage: () => void;
-    handleNextPage: () => void;
 
     // Export State & Actions
     isExporting: boolean;
