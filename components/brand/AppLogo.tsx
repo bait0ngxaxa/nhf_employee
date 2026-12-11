@@ -4,7 +4,7 @@ import logoImage from "@/public/NHFapp_logo_v1.png";
 import { APP_LOGO } from "@/constants/brand";
 import { cn } from "@/lib/ui/utils";
 
-type AppLogoVariant = "navbar" | "sidebar" | "mark";
+type AppLogoVariant = "navbar" | "sidebar" | "mark" | "launch";
 
 type AppLogoProps = {
     variant: AppLogoVariant;
@@ -16,19 +16,27 @@ const LOGO_VARIANTS: Record<
     AppLogoVariant,
     {
         frameClassName: string;
+        /** Largest rendered size; drives the requested image width, height and `sizes`. */
+        sizePx: number;
     }
 > = {
     navbar: {
         frameClassName: "size-10",
+        sizePx: 40,
     },
     sidebar: {
         frameClassName: "size-10",
+        sizePx: 40,
     },
     mark: {
         frameClassName: "size-10",
+        sizePx: 40,
+    },
+    launch: {
+        frameClassName: "size-16 sm:size-[72px]",
+        sizePx: 72,
     },
 };
-const APP_LOGO_SIZE_PX = 40;
 
 export function AppLogo({
     variant,
@@ -49,10 +57,10 @@ export function AppLogo({
             <Image
                 src={logoImage}
                 alt={APP_LOGO.alt}
-                width={APP_LOGO_SIZE_PX}
-                height={APP_LOGO_SIZE_PX}
+                width={logo.sizePx}
+                height={logo.sizePx}
                 priority={priority}
-                sizes="40px"
+                sizes={`${logo.sizePx}px`}
                 className="block h-full w-full object-contain"
             />
         </span>
