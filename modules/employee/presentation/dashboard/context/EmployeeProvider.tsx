@@ -165,17 +165,6 @@ export function EmployeeProvider({
         });
     }, []);
 
-    const handlePreviousPage = useCallback(() => {
-        startTransition(() => {
-            setCurrentPage((prev) => Math.max(prev - 1, 1));
-        });
-    }, []);
-
-    const handleNextPage = useCallback(() => {
-        startTransition(() => {
-            setCurrentPage((prev) => Math.min(prev + 1, pagination.totalPages));
-        });
-    }, [pagination.totalPages]);
 
     const handleExportXlsx = useCallback(async (): Promise<void> => {
         if (!canExportEmployees || exportInFlightRef.current) {
@@ -288,8 +277,6 @@ export function EmployeeProvider({
             handleSearchTermChange,
             handleStatusFilterChange,
             handlePageChange,
-            handlePreviousPage,
-            handleNextPage,
             handleExportXlsx,
             handleEmployeeUpdate,
         }),
@@ -297,8 +284,6 @@ export function EmployeeProvider({
             handleSearchTermChange,
             handleStatusFilterChange,
             handlePageChange,
-            handlePreviousPage,
-            handleNextPage,
             handleExportXlsx,
             handleEmployeeUpdate,
         ],
@@ -314,8 +299,6 @@ export function EmployeeProvider({
             currentPage,
             itemsPerPage,
             handlePageChange: uiHandlers.handlePageChange,
-            handlePreviousPage: uiHandlers.handlePreviousPage,
-            handleNextPage: uiHandlers.handleNextPage,
             isExporting,
             handleExportXlsx: uiHandlers.handleExportXlsx,
             handleEmployeeUpdate: uiHandlers.handleEmployeeUpdate,

@@ -48,8 +48,6 @@ function renderControls(canExportEmployees: boolean, isExporting = false) {
         currentPage: 1,
         itemsPerPage: 20,
         handlePageChange: vi.fn(),
-        handlePreviousPage: vi.fn(),
-        handleNextPage: vi.fn(),
         isExporting,
         handleExportXlsx: async () => undefined,
         handleEmployeeUpdate: vi.fn(),
