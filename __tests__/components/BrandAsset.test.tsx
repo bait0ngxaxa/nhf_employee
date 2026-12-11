@@ -8,6 +8,7 @@ import {
     Mail, Megaphone, Upload, UserPlus, Users,
 } from "lucide-react";
 import { describe, expect, it } from "vitest";
+import { AppLogo } from "@/components/brand/AppLogo";
 import { BrandAsset } from "@/components/brand/BrandAsset";
 import { VISUAL_ASSETS } from "@/lib/ui/visual-assets";
 
@@ -99,5 +100,34 @@ describe("BrandAsset", () => {
         expect(fallback?.parentElement).toBe(slot);
         expect(fallback).toHaveClass("size-[min(80%,max(50%,1.25rem))]");
         expect(fallback).toHaveAttribute("aria-hidden", "true");
+    });
+});
+
+describe("AppLogo", () => {
+    function renderLogo(variant: "navbar" | "sidebar" | "mark" | "launch"): HTMLImageElement {
+        const { container } = render(<AppLogo variant={variant} />);
+        const image = container.querySelector("img");
+        if (!image) throw new Error(`Missing ${variant} logo image`);
+        return image;
+    }
+
+    it.each(["navbar", "sidebar", "mark"] as const)("keeps the %s variant at 40px", (variant) => {
+        const image = renderLogo(variant);
+        expect(image).toHaveAttribute("width", "40");
+        expect(image).toHaveAttribute("height", "40");
+        expect(image).toHaveAttribute("sizes", "40px");
+        expect(image.parentElement?.className).toBe(
+            "relative inline-block shrink-0 overflow-hidden rounded-[13%] bg-surface-raised brand-logo-shadow size-10",
+        );
+    });
+
+    it("requests a 72px image for the responsive launch variant", () => {
+        const image = renderLogo("launch");
+        expect(image).toHaveAttribute("width", "72");
+        expect(image).toHaveAttribute("height", "72");
+        expect(image).toHaveAttribute("sizes", "72px");
+        expect(image.parentElement?.className).toBe(
+            "relative inline-block shrink-0 overflow-hidden rounded-[13%] bg-surface-raised brand-logo-shadow size-16 sm:size-[72px]",
+        );
     });
 });

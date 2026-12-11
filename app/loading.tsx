@@ -1,17 +1,12 @@
-import { Skeleton } from "@/components/ui/skeleton";
+import type { ReactElement } from "react";
 
-export default function Loading() {
-    return (
-        <div className="app-shell-background flex min-h-screen items-center justify-center">
-            <div className="w-full max-w-md px-4">
-                <div className="rounded-xl border border-border-neutral-muted bg-surface-raised p-8 shadow-none">
-                    <div className="flex flex-col items-center space-y-4">
-                        <Skeleton className="h-12 w-12 rounded-xl" />
-                        <Skeleton className="h-6 w-40" />
-                        <Skeleton className="h-4 w-56" />
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
+import { AppLaunchScreen } from "@/components/brand/AppLaunchScreen";
+
+/**
+ * Serves every route without its own loading.tsx, so it cannot say what is
+ * loading: no visible text. No reveal delay, because it often follows the
+ * session refresh screen and the progress bar must not vanish at that hand-off.
+ */
+export default function Loading(): ReactElement {
+    return <AppLaunchScreen srStatus="กำลังโหลด" revealDelay={false} />;
 }
