@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Loader2 } from "lucide-react";
 
 import { APP_ROUTES } from "@/lib/ssot/routes";
 import { refreshHybridSession } from "./browser-transport";
@@ -52,15 +51,5 @@ export function RefreshSessionBridge(): React.ReactElement {
         };
     }, [nextPath, router]);
 
-    return (
-        <main
-            id="main"
-            className="flex min-h-svh items-center justify-center bg-surface-subtle p-6"
-        >
-            <div className="flex items-center gap-3 rounded-xl border border-border-subtle bg-surface-raised px-5 py-4 text-sm font-semibold text-content-body shadow-sm">
-                <Loader2 className="h-4 w-4 animate-spin text-action-primary-foreground-muted" aria-hidden="true" />
-                <p>{message}</p>
-            </div>
-        </main>
-    );
+    return <>{message}</>;
 }

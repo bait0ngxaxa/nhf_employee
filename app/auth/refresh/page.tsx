@@ -1,29 +1,26 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
+import { AppLaunchScreen } from "@/components/brand/AppLaunchScreen";
 import { RefreshSessionBridge } from "@/modules/auth/client";
 
 export const metadata: Metadata = {
     title: "ตรวจสอบการเข้าสู่ระบบ | NHFapp",
 };
 
-function LoadingFallback(): React.ReactElement {
-    return (
-        <main
-            id="main"
-            className="flex min-h-svh items-center justify-center bg-surface-subtle p-6"
-        >
-            <div className="rounded-xl border border-border-subtle bg-surface-raised px-5 py-4 text-sm font-semibold text-content-body shadow-sm">
-                กำลังตรวจสอบการเข้าสู่ระบบ
-            </div>
-        </main>
-    );
-}
-
+/**
+ * The launch screen sits outside the Suspense boundary so the prerendered
+ * fallback text and the hydrated bridge share one mounted screen; only the
+ * status text node is swapped (no remount, no restarted reveal animation).
+ */
 export default function RefreshAuthPage(): React.ReactElement {
     return (
-        <Suspense fallback={<LoadingFallback />}>
-            <RefreshSessionBridge />
-        </Suspense>
+        <AppLaunchScreen
+            status={
+                <Suspense fallback="กำลังตรวจสอบการเข้าสู่ระบบ">
+                    <RefreshSessionBridge />
+                </Suspense>
+            }
+        />
     );
 }
