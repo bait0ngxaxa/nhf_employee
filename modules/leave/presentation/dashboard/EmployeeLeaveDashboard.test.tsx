@@ -313,9 +313,7 @@ describe("EmployeeLeaveDashboard history pagination scroll", () => {
     }
 
     function getHistorySection(): HTMLElement {
-        const section = screen.getByRole("heading", { name: "ประวัติการลา" }).closest<HTMLElement>(".space-y-4");
-        if (!section) throw new Error("missing history section");
-        return section;
+        return screen.getByRole("region", { name: "ประวัติการลา" });
     }
 
     beforeEach(() => {
