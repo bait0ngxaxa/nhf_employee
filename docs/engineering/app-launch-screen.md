@@ -8,6 +8,22 @@
 
 access token มีอายุ 15 นาที (`DEFAULT_ACCESS_TOKEN_TTL_SECONDS` ใน `lib/auth/hybrid/tokens.ts`) ขณะเปิดแท็บค้างไว้ `HybridAuthProvider` ต่ออายุให้เป็นรอบและเมื่อเกิด `visibilitychange` แต่เมื่อเปิดแอปใหม่หลัง token หมดอายุ `proxy.ts` จะ redirect ไป `/auth/refresh?next=…` ทุกครั้ง การเปิดแอปส่วนใหญ่จึงผ่านเส้นทาง refresh
 
+## การ cache ของหน้า `/auth/refresh`
+
+หลัง deploy [PR #43](https://github.com/bait0ngxaxa/nhf_employee/pull/43) แท็บ Chrome บน Android ที่เปิดค้างไว้แสดงการ์ดกรอบเล็กพร้อม spinner และ “กำลังตรวจสอบการเข้าสู่ระบบ” ก่อนเปลี่ยนเป็นหน้าจอใหม่ แท็บใหม่เห็นเฉพาะหน้าจอใหม่ และเดสก์ท็อปแสดงผลปกติหลัง reload
+
+การ์ดพร้อม spinner มาจาก `RefreshSessionBridge` รุ่นเก่าที่ hydrate แล้ว แม้เซิร์ฟเวอร์ส่ง HTML ใหม่ แท็บที่กู้คืนอาจยังใช้เอกสารและ JavaScript รุ่นก่อน เมื่อไคลเอนต์ตรวจพบว่า build เปลี่ยนก็โหลดหน้าใหม่ หากเอกสารเก่าอ้างถึงชิ้นส่วน JavaScript ที่โหลดไม่ได้ หน้าอาจค้างก่อนต่ออายุเซสชันได้ ค่าเดิมที่วัดได้คือ `s-maxage=31536000` ซึ่งกำหนดอายุของแคชที่ใช้ร่วมกัน จึงบอกไม่ได้ว่า Chrome เก็บหน้าไว้นานเท่าใด
+
+ให้หน้าต่ออายุเซสชันใช้ `export const dynamic = "force-dynamic"` เพื่อสร้าง HTML ทุกคำขอและส่ง `Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate` ไปยังเบราว์เซอร์และ CDN ตาม [คู่มือ self-hosting](https://github.com/vercel/next.js/blob/v16.4.5/docs/01-app/02-guides/self-hosting.mdx) ตรวจผ่าน Context7 แล้วว่า [Next.js 16.4.5 รองรับตัวเลือกนี้](https://github.com/vercel/next.js/blob/v16.4.5/docs/01-app/02-guides/caching-without-cache-components.mdx#dynamic) เมื่อไม่ได้เปิด Cache Components อย่างใน `next.config.ts` ของโครงการ
+
+คง Suspense ใน `status` ไว้ เมื่อ render แบบ dynamic ฝั่งเซิร์ฟเวอร์อ่าน query จริงผ่าน [`useSearchParams`](https://github.com/vercel/next.js/blob/v16.4.5/docs/01-app/03-api-reference/04-functions/use-search-params.mdx#dynamic-rendering) ได้ ข้อความแรกของ bridge ตรงกับ fallback จึงเห็นหน้าจอเดิมตั้งแต่แรก
+
+กำหนดวิธี render ที่หน้าโดยตรง เพราะเอกสารไม่ได้รับรองว่า `headers()` ใน `next.config.ts` จะเขียนทับค่า cache ของหน้าได้ การเพิ่ม service worker หรือ query สำหรับเปลี่ยน cache key เพิ่มภาระดูแลเกินขอบเขตของหน้านี้
+
+แท็บที่เปิดก่อน deploy อาจแสดง UI เดิมอีกครั้งจนกว่าจะ reload ได้ตามปกติของเว็บ นโยบาย HTTP ใหม่ไม่มีผลย้อนหลัง และ [Chrome อาจกู้ทั้งหน้าจาก back/forward cache](https://developer.chrome.com/docs/web-platform/bfcache-ccns) แม้มี `no-store` จึงรับประกันไม่ได้ว่ากด Back แล้วจะมีคำขอใหม่ทุกครั้ง
+
+เจ้าของระบบพิจารณาต่อได้ว่า `/signup`, `/forgot-password`, `/reset-password` และ `/access-denied` ซึ่งยังเป็น static ควรเปลี่ยนด้วยหรือไม่ ดู [ผลตรวจ PR #44](../verification/app-launch-screen.md#pr-44)
+
 ## ลำดับการโหลดครั้งแรก
 
 ### ก่อนเปลี่ยน
@@ -19,7 +35,7 @@ access token มีอายุ 15 นาที (`DEFAULT_ACCESS_TOKEN_TTL_SECON
 
 ### หลังเปลี่ยน
 
-1. `AppLaunchScreen` (prerender แล้ว): โลโก้ + “NHFapp”; ถ้าเกิน 300ms แถบความคืบหน้าและ “กำลังตรวจสอบการเข้าสู่ระบบ” ค่อย ๆ ปรากฏ
+1. `AppLaunchScreen` (เซิร์ฟเวอร์ render ทุกคำขอ): โลโก้ + “NHFapp”; ถ้าเกิน 300ms แถบความคืบหน้าและ “กำลังตรวจสอบการเข้าสู่ระบบ” ค่อย ๆ ปรากฏ
 2. หลัง hydrate หน้าจอเดิมยังอยู่ (ไม่ remount) เปลี่ยนเฉพาะข้อความเป็น “กำลังเข้าสู่ระบบ” หรือ “กรุณาเข้าสู่ระบบใหม่” แล้วไปหน้า login
 3. Root loading: `AppLaunchScreen` ตำแหน่งเดียวกัน ไม่มีข้อความที่มองเห็น แถบแสดงทันที
 4. Dashboard พร้อม skeleton ของหน้านั้นเอง
@@ -55,14 +71,14 @@ access token มีอายุ 15 นาที (`DEFAULT_ACCESS_TOKEN_TTL_SECON
 />
 ```
 
-`RefreshSessionBridge` คืนเฉพาะข้อความ (`<>{message}</>`) ตรรกะเดิมทั้งหมดคงไว้: การเรียก `refreshHybridSession`, ข้อความ, ลำดับ `router.replace` แล้ว `router.refresh`, การตรวจ `next` ที่ปลอดภัย และการยกเลิกเมื่อ unmount `useSearchParams` ยังอยู่ใน boundary จึงยังต้องมี Suspense
+`RefreshSessionBridge` คืนเฉพาะข้อความ (`<>{message}</>`) ตรรกะเดิมทั้งหมดคงไว้: การเรียก `refreshHybridSession`, ข้อความ, ลำดับ `router.replace` แล้ว `router.refresh`, การตรวจ `next` ที่ปลอดภัย และการยกเลิกเมื่อ unmount `useSearchParams` ยังอยู่ใน Suspense boundary เดิม
 
 ตรวจกับเอกสารทางการผ่าน Context7:
 
 - Next.js 16.4.5 `use-search-params` — ตัวอย่างวาง `<Suspense>` ไว้ภายใน `<nav>` และระบุว่า fallback “will be rendered in place of the search bar in the initial HTML” แล้วถูกแทนด้วย component เมื่อ hydrate ส่วนที่อยู่นอก boundary ถูก prerender เป็น HTML; static page ที่ใช้ `useSearchParams` นอก Suspense จะ build ไม่ผ่าน
 - React `Suspense` — ตอน server rendering React ใส่ fallback ของ boundary ลงใน HTML และในเบราว์เซอร์แทนที่เฉพาะ fallback ของ boundary นั้น
 
-ยืนยันจาก build จริง: `/auth/refresh` เป็น static (○) และ HTML ที่ prerender มี `<main id="main">` ของ launch screen โดยมี marker ของ Suspense และข้อความ fallback อยู่ภายใน `role="status"`
+ผล build เดิมของ PR #43 ก่อนปรับการ cache ใน PR #44 — `/auth/refresh` เป็น static (○) และ HTML ที่ prerender มี `<main id="main">` ของ launch screen โดยมี marker ของ Suspense และข้อความ fallback อยู่ภายใน `role="status"`
 
 ### ผู้เรียกใช้และค่า `revealDelay`
 

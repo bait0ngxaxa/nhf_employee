@@ -107,3 +107,94 @@ commit ที่เพิ่มผล CI นี้เปลี่ยนเฉพ
 - **ล้มเหลว**: ลบ cookie ทั้งสองและใส่ค่า refresh cookie เก่า → “กรุณาเข้าสู่ระบบใหม่” แล้วไปหน้า login
 - login → dashboard แสดง launch screen (ไม่มีข้อความ) ไม่ใช่ skeleton การ์ดเดิม
 - จอมือถือ (โลโก้ 64px), โหมดมืด, reduced motion ของระบบปฏิบัติการ (แถบนิ่ง ไม่มี fade) และ screen reader อ่านการเปลี่ยนสถานะ
+
+## PR #44
+
+[ป้องกัน HTTP cache ของหน้า refresh](https://github.com/bait0ngxaxa/nhf_employee/pull/44) บนสาขา `fix/auth-refresh-no-cache` ฐาน `main` ที่ `dc7db6f98af6ac665a03cb024f13581611fe29e5` ผลด้านบนเป็นประวัติของ PR #43
+
+- `e2051334cbaff647bf41c2d75a32a53d4e9db339` เพิ่ม `force-dynamic` ใน `app/auth/refresh/page.tsx` และเพิ่ม `__tests__/auth/refresh-session-page-config.test.ts` เพื่อตรวจค่า export โดยตรง
+- `docs: record the auth refresh cache decision` ปรับ `docs/engineering/app-launch-screen.md` และ `docs/verification/app-launch-screen.md` ฉบับนี้
+
+### Production build และ HTTP บน Windows
+
+รัน `npx prisma generate` แล้วใช้ `npm run build` และ `npm run start` บน main ที่ไม่มีไฟล์แก้ไขและบนโค้ดหลังแก้ เพื่อเทียบผลจาก Next.js 16.4.5 โดยตรง ทั้งสอง build ผ่าน
+
+```text
+ก่อนแก้
+├ ○ /auth/refresh
+
+หลังแก้
+├ ƒ /auth/refresh
+ƒ  (Dynamic)  server-rendered on demand
+```
+
+ผลส่วนที่เกี่ยวข้องจาก `curl.exe -sI "http://127.0.0.1:3000/auth/refresh?next=%2Fdashboard"`
+
+```http
+ก่อนแก้
+HTTP/1.1 200 OK
+x-nextjs-cache: HIT
+x-nextjs-prerender: 1
+x-nextjs-prerender: 1
+x-nextjs-stale-time: 300
+Cache-Control: s-maxage=31536000
+Content-Type: text/html; charset=utf-8
+
+หลังแก้
+HTTP/1.1 200 OK
+Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate
+Content-Type: text/html; charset=utf-8
+```
+
+ทั้งสองครั้งได้ security headers ครบตาม `next.config.ts`
+
+```http
+X-Frame-Options: DENY
+X-Content-Type-Options: nosniff
+Referrer-Policy: strict-origin-when-cross-origin
+X-XSS-Protection: 1; mode=block
+Permissions-Policy: camera=(), microphone=(), geolocation=()
+Strict-Transport-Security: max-age=31536000; includeSubDomains
+Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com https://api.line.me https://access.line.me https://liff.line.me; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; upgrade-insecure-requests
+```
+
+หลังแก้ `curl.exe -s "http://127.0.0.1:3000/auth/refresh?next=%2Fdashboard"` พบ `<main id="main"` รูป `alt="โลโก้ NHFapp"` ขนาด 72×72 และ `role="status"` ที่มี `<!--$-->กำลังตรวจสอบการเข้าสู่ระบบ<!--/$-->` ใน HTML ก่อน hydrate
+
+เส้นทางอื่นที่ตรวจด้วย `curl.exe -sI` บน origin เดียวกันได้ 200 และค่าเดิมทั้งก่อนและหลังแก้ ให้เจ้าของพิจารณา 4 หน้า static แยกจาก PR นี้
+
+| ผล build | Cache-Control |
+| --- | --- |
+| `┌ ƒ /` | `private, no-cache, no-store, max-age=0, must-revalidate` |
+| `├ ƒ /login` | `private, no-cache, no-store, max-age=0, must-revalidate` |
+| `└ ○ /signup` | `s-maxage=31536000` |
+| `├ ○ /forgot-password` | `s-maxage=31536000` |
+| `├ ○ /reset-password` | `s-maxage=31536000` |
+| `├ ○ /access-denied` | `s-maxage=31536000` |
+
+### การทดสอบเฉพาะจุด
+
+- `npm run test -- __tests__/auth/refresh-session-page-config.test.ts` ก่อนแก้ล้มเหลวตามคาด ได้ `undefined` แทน `force-dynamic`
+- `npm run test -- __tests__/auth/refresh-session-page-config.test.ts __tests__/auth/refresh-session-page.test.tsx` หลังแก้ผ่าน 2 ไฟล์ 8 tests โดยไม่แก้ test เดิม
+- `npm run architecture:check` ผ่าน 1,580 ไฟล์ ส่วน `npm run lint:strict` และ `npm run typecheck` ผ่านทั้งคู่
+
+### การกด Back ใน Chrome
+
+ตรวจผ่าน DevTools Protocol บน Chrome 158.0.8127.109 แบบ headless บน Windows เปิด HTTP cache ไว้ทั้งสองรอบ พัก POST ไปยัง `/api/auth/refresh` เพื่อไม่ให้เกิด redirect อัตโนมัติ เปิด `/auth/refresh?next=/dashboard` ไป `/access-denied` แล้วกลับด้วยประวัติการนำทาง ไม่ได้ทดสอบด้วยมือบน Android
+
+- ค่าเริ่มต้นของ Chrome แสดง `BackForwardCacheRestore` โดยไม่มีคำขอ document ใหม่ **ไม่ผ่านเกณฑ์ที่ต้องการให้ Back โหลดจากเครือข่ายเสมอ**
+- เมื่อปิดเฉพาะ bfcache ด้วย `--disable-features=BackForwardCache` ได้ document จากเครือข่ายอีกครั้ง (200, `fromDiskCache=false`, ไม่มี `requestServedFromCache`) ยืนยันผลของ HTTP cache แยกจากการกู้ทั้งหน้า
+
+### GitHub CI ของ PR #44
+
+[Run 49072052523](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/49072052523) ทดสอบ HEAD ของโค้ด `e2051334cbaff647bf41c2d75a32a53d4e9db339` ก่อนเพิ่มเอกสาร
+
+| งาน | ผล |
+| --- | --- |
+| Code Quality | success |
+| Unit Tests | success · 497 ไฟล์ 5,868 tests |
+| Full MySQL Integration | success · 29 ไฟล์ 256 tests |
+| Production Build | success · `├ ƒ /auth/refresh` |
+
+ยืนยัน cleanup ทั้ง `nhf-integration-49072052523-1` และ `-probe` จาก runner และขั้นตอน Ensure disposable MySQL cleanup
+
+ดู **ผลรอบสุดท้ายหลังเพิ่มเอกสาร** พร้อม URL ของ run, SHA และผลรายงานทั้งสี่งานใน [บันทึกท้ายคำอธิบาย PR #44](https://github.com/bait0ngxaxa/nhf_employee/pull/44) และตรวจเทียบกับ [Checks ของ HEAD](https://github.com/bait0ngxaxa/nhf_employee/pull/44/checks) การบันทึกผลรอบสุดท้ายไว้ที่ PR ช่วยให้ SHA ที่ตรวจไม่เปลี่ยนเพราะการแก้เอกสารอีกครั้ง
