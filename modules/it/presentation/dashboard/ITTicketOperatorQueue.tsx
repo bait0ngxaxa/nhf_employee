@@ -29,6 +29,7 @@ import {
     readITOperatorError,
 } from "./ticket-presentation";
 import { ITTicketPriorityBadge, ITTicketStatusBadge } from "../ITTicketBadges";
+import { WordSafeName } from "../WordSafeName";
 import {
     IT_OPERATOR_QUEUE_DEFAULT_FILTERS,
     type ITOperatorQueueFilters,
@@ -74,8 +75,13 @@ function TicketTriage({ triaged }: { readonly triaged: boolean }): ReactElement 
         : <span className="whitespace-nowrap text-xs font-semibold text-amber-800 dark:text-amber-200">ยังไม่ประเมิน</span>;
 }
 
+/** Age is shown only while the request is still waiting on IT. */
+function isTicketAgeShown(ticket: ITOperatorTicket): boolean {
+    return ticket.status !== "RESOLVED" && ticket.status !== "CLOSED" && ticket.status !== "CANCELLED";
+}
+
 function TicketAge({ ticket }: { readonly ticket: ITOperatorTicket }): ReactElement {
-    if (ticket.status === "RESOLVED" || ticket.status === "CLOSED" || ticket.status === "CANCELLED") {
+    if (!isTicketAgeShown(ticket)) {
         return <span className="text-xs text-content-muted">—</span>;
     }
     const age = formatITTicketAge(ticket.createdAt);
@@ -90,21 +96,37 @@ function TicketAge({ ticket }: { readonly ticket: ITOperatorTicket }): ReactElem
     );
 }
 
-function TicketAssignment({ ticket }: { readonly ticket: ITOperatorTicket }): ReactElement {
-    return ticket.assignee
-        ? <span>{ticket.assignee.displayName}</span>
-        : <span className="font-medium text-amber-800 dark:text-amber-200">ยังไม่มีผู้รับผิดชอบ</span>;
+/**
+ * `wordSafe` is for the desktop table: names break only between their parts
+ * and fixed labels stay whole, so the automatic table layout cannot squeeze
+ * the column into mid-word breaks.
+ */
+function TicketAssignment({ ticket, wordSafe = false }: {
+    readonly ticket: ITOperatorTicket;
+    readonly wordSafe?: boolean;
+}): ReactElement {
+    const nowrap = wordSafe ? "whitespace-nowrap " : "";
+    if (ticket.assignee === null) {
+        return <span className={`${nowrap}font-medium text-amber-800 dark:text-amber-200`}>ยังไม่มีผู้รับผิดชอบ</span>;
+    }
+    return wordSafe
+        ? <span><WordSafeName value={ticket.assignee.displayName} /></span>
+        : <span>{ticket.assignee.displayName}</span>;
 }
 
-function TicketCategory({ ticket }: { readonly ticket: ITOperatorTicket }): ReactElement {
+function TicketCategory({ ticket, wordSafe = false }: {
+    readonly ticket: ITOperatorTicket;
+    readonly wordSafe?: boolean;
+}): ReactElement {
+    const nowrap = wordSafe ? "whitespace-nowrap " : "";
     if (ticket.category === null) {
-        return <span className="text-content-muted">ยังไม่จัดหมวดหมู่</span>;
+        return <span className={`${nowrap}text-content-muted`}>ยังไม่จัดหมวดหมู่</span>;
     }
     return (
         <span>
             {ticket.category.name}
             {!ticket.category.isActive ? (
-                <span className="ml-1 text-xs text-content-muted">(ปิดใช้งาน)</span>
+                <span className={`${nowrap}ml-1 text-xs text-content-muted`}>(ปิดใช้งาน)</span>
             ) : null}
         </span>
     );
@@ -612,17 +634,15 @@ export function ITTicketOperatorQueue({
                         <>
                             <Card className="hidden overflow-hidden py-0 2xl:block">
                                 <CardContent className="overflow-x-auto px-0 py-0">
-                                    <table className="w-full min-w-[1420px] border-collapse text-left text-sm">
+                                    <table className="w-full min-w-[1100px] border-collapse text-left text-sm">
                                         <thead className="bg-surface-subtle text-xs font-semibold text-content-secondary">
                                             <tr>
                                                 <th scope="col" className="whitespace-nowrap px-4 py-3">Ticket</th>
                                                 <th scope="col" className="whitespace-nowrap px-4 py-3">ผู้แจ้ง</th>
                                                 <th scope="col" className="whitespace-nowrap px-4 py-3">Priority</th>
-                                                <th scope="col" className="whitespace-nowrap px-4 py-3">ประเมิน</th>
                                                 <th scope="col" className="whitespace-nowrap px-4 py-3">สถานะ</th>
                                                 <th scope="col" className="whitespace-nowrap px-4 py-3">ผู้รับผิดชอบ</th>
                                                 <th scope="col" className="whitespace-nowrap px-4 py-3">หมวดหมู่</th>
-                                                <th scope="col" className="whitespace-nowrap px-4 py-3">อายุคำขอ</th>
                                                 <th scope="col" className="whitespace-nowrap px-4 py-3">สร้างเมื่อ</th>
                                                 <th scope="col" className="whitespace-nowrap px-4 py-3">อัปเดตล่าสุด</th>
                                             </tr>
@@ -630,28 +650,34 @@ export function ITTicketOperatorQueue({
                                         <tbody className="divide-y divide-border-neutral">
                                             {list.tickets.map((ticket) => (
                                                 <tr key={ticket.id} className="align-top hover:bg-surface-subtle">
-                                                    <td className="max-w-[22rem] px-4 py-4 [overflow-wrap:anywhere]">
+                                                    <td className="break-words px-4 py-4">
                                                         <Link
                                                             href={`${APP_ROUTES.dashboardITQueue}/${ticket.id}`}
-                                                            className="font-semibold text-content-heading underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                            className="block min-w-48 font-semibold text-content-heading underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                                         >
                                                             #{ticket.id} · {ticket.title}
                                                         </Link>
                                                         <p className="mt-1 text-xs text-content-secondary">{IT_TICKET_TYPE_LABELS[ticket.type]}</p>
                                                     </td>
-                                                    <td className="max-w-48 px-4 py-4 [overflow-wrap:anywhere]">
-                                                        <p className="font-medium text-content-body [overflow-wrap:anywhere]">{ticket.requester.displayName}</p>
+                                                    <td className="break-words px-4 py-4">
+                                                        <p className="font-medium text-content-body"><WordSafeName value={ticket.requester.displayName} /></p>
                                                         <p className="mt-1 text-xs text-content-muted">
                                                             {ticket.requester.departmentNameSnapshot ?? "ไม่ระบุแผนก"}
                                                         </p>
                                                     </td>
-                                                    <td className="px-4 py-4"><ITTicketPriorityBadge priority={ticket.priority} /></td>
-                                                    <td className="px-4 py-4"><TicketTriage triaged={ticket.isTriaged} /></td>
+                                                    <td className="px-4 py-4">
+                                                        <ITTicketPriorityBadge priority={ticket.priority} />
+                                                        <span className="mt-1.5 block"><TicketTriage triaged={ticket.isTriaged} /></span>
+                                                    </td>
                                                     <td className="px-4 py-4"><ITTicketStatusBadge status={ticket.status} /></td>
-                                                    <td className="max-w-48 px-4 py-4 [overflow-wrap:anywhere]"><TicketAssignment ticket={ticket} /></td>
-                                                    <td className="max-w-40 px-4 py-4 [overflow-wrap:anywhere]"><TicketCategory ticket={ticket} /></td>
-                                                    <td className="whitespace-nowrap px-4 py-4"><TicketAge ticket={ticket} /></td>
-                                                    <td className="whitespace-nowrap px-4 py-4 text-xs text-content-secondary">{formatITTicketDate(ticket.createdAt)}</td>
+                                                    <td className="break-words px-4 py-4"><TicketAssignment ticket={ticket} wordSafe /></td>
+                                                    <td className="break-words px-4 py-4"><TicketCategory ticket={ticket} wordSafe /></td>
+                                                    <td className="whitespace-nowrap px-4 py-4 text-xs text-content-secondary">
+                                                        {formatITTicketDate(ticket.createdAt)}
+                                                        {isTicketAgeShown(ticket) ? (
+                                                            <span className="mt-1 block"><TicketAge ticket={ticket} /></span>
+                                                        ) : null}
+                                                    </td>
                                                     <td className="whitespace-nowrap px-4 py-4 text-xs text-content-secondary">{formatITTicketDate(ticket.updatedAt)}</td>
                                                 </tr>
                                             ))}
