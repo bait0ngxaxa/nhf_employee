@@ -14,7 +14,8 @@ Branch: `feat/stock-card-redesign` · PR: [#48](https://github.com/bait0ngxaxa/n
 | 1. `e1035bc2` `feat(stock): redesign browse card` | `StockBrowseGrid.tsx`, `StockBrowseGrid.test.tsx` (ใหม่) |
 | 2. `288472cc` `feat(stock): redesign variant picker dialog` | `StockVariantPickerDialog.tsx`, `StockVariantPickerDialog.test.tsx` |
 | 3. `84d83c1b` `feat(stock): redesign image preview as a lightbox` | `StockImagePreviewSurface.tsx`, `StockImagePreviewSurface.test.tsx` (ใหม่) |
-| 4. `docs: record stock card redesign` | เอกสารสองฉบับ |
+| 4. `3ae47c53` `docs: record stock card redesign` | เอกสารสองฉบับ |
+| 5. `docs: record CI for stock card redesign` | บันทึกฉบับนี้ |
 
 ## รายละเอียดที่ต่างจาก brief
 
@@ -45,7 +46,23 @@ Branch: `feat/stock-card-redesign` · PR: [#48](https://github.com/bait0ngxaxa/n
 
 ## GitHub CI
 
-รอผล
+Run ของโค้ด: [50239484148](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/50239484148) · SHA ที่ทดสอบ: `84d83c1b8f74ec2c02b1afb8ff5b4e8d319cd033` (commit 3)
+
+| Job | ผลลัพธ์ |
+| --- | --- |
+| Code Quality (รวม architecture checker) | success |
+| Unit Tests | success |
+| Full MySQL Integration | success |
+| Production Build | success |
+
+Run ของ commit 4 (เปลี่ยนเฉพาะเอกสาร): [50239495664](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/50239495664) · `3ae47c535c20bdb3dcd234120f69a0a42e85b230` — Code Quality, Full MySQL Integration (29 files, 256 tests, cleanup ยืนยันแล้ว) และ Production Build success แต่ **Unit Tests failure** (5901 ผ่าน, 1 ล้ม)
+
+- test ที่ล้ม: `modules/it/presentation/dashboard/email-request/EmailRequestForm.navigation.test.tsx` หาปุ่ม "ส่งคำร้องเดิมอีกครั้ง" ไม่พบ PR นี้ไม่ได้แก้ไฟล์ใดในโมดูล IT
+- รันไฟล์นี้เดี่ยวในเครื่อง 5 ครั้ง ล้ม 1 ครั้งด้วยข้อผิดพลาดเดียวกัน จึงเป็น test ที่ไม่เสถียรอยู่เดิม
+- สาเหตุที่น่าจะเป็นจากการอ่าน test: `waitFor` รอเพียงให้ `apiPost` ถูกเรียก แล้วหาปุ่มด้วย `getByRole` ทันทีโดยไม่รอให้ฟอร์มออกจากสถานะกำลังส่ง
+- ไม่ได้แก้ใน PR นี้เพราะอยู่นอกขอบเขต ควรแก้ใน PR แยก
+
+ผล CI ของ HEAD สุดท้าย (commit 5 เปลี่ยนเฉพาะไฟล์นี้) ตรวจบน PR #48
 
 ## การตรวจด้วยมือ (manual verification)
 
