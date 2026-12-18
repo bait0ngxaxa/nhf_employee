@@ -24,7 +24,7 @@ export function RequestStatusBadge({
         <Badge
             variant="outline"
             className={cn(
-                "gap-1.5 px-2.5 py-0.5 font-medium transition-colors shadow-sm",
+                "shrink-0 gap-1.5 whitespace-nowrap px-2.5 py-0.5 font-medium transition-colors shadow-sm",
                 meta.colorClass,
                 className
             )}

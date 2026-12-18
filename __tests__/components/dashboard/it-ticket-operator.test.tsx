@@ -235,7 +235,11 @@ describe("IT operator queue presentation", () => {
 
         expect(await screen.findAllByRole("link", { name: /เข้าใช้งานระบบไม่ได้/ }))
             .toHaveLength(2);
-        expect(screen.getAllByText("อารี ใจเย็น")).toHaveLength(2);
+        // The desktop table renders the name as word-safe parts, so plain text
+        // matching finds only the mobile card; the table row is checked by text.
+        expect(screen.getAllByText("อารี ใจเย็น")).toHaveLength(1);
+        expect(within(screen.getByRole("table")).getByRole("cell", { name: /อารี ใจเย็น/ }))
+            .toBeInTheDocument();
         expect(screen.getAllByText("ยังไม่มีผู้รับผิดชอบ").length).toBeGreaterThan(1);
         expect(screen.getAllByText("ยังไม่จัดหมวดหมู่").length).toBeGreaterThan(0);
         expect(screen.getAllByText("P2 — ปกติ", { selector: "span" })).toHaveLength(2);
@@ -261,6 +265,109 @@ describe("IT operator queue presentation", () => {
             )).toBe(true);
         });
         expect(await screen.findByText("ไม่พบ Ticket ในตัวกรองนี้")).toBeInTheDocument();
+    });
+
+    describe("desktop table layout", () => {
+        const closedTicket: ITOperatorTicket = {
+            ...ticket,
+            id: 27,
+            title: "ขอติดตั้งเครื่องพิมพ์",
+            status: "CLOSED",
+            triagedAt: "2026-09-01T03:00:00.000Z",
+            isTriaged: true,
+            triagedBy: { userId: 51, displayName: "ยิ่งยศ จิตรภักดี" },
+            requester: { ...ticket.requester, displayName: "ชณิชา พลายเถื่อน (แป้ง)" },
+            assignee: { userId: 51, displayName: "ยิ่งยศ จิตรภักดี" },
+            resolvedAt: "2026-09-03T01:00:00.000Z",
+        };
+
+        async function renderQueue(): Promise<HTMLElement> {
+            mockApiImplementation(async (input) => String(input).includes("/reference")
+                ? referenceResponse()
+                : queueResponse([ticket, closedTicket]));
+            render(<ITTicketOperatorQueue />);
+            await screen.findAllByRole("link", { name: /เข้าใช้งานระบบไม่ได้/ });
+            return screen.getByRole("table");
+        }
+
+        function rowCells(table: HTMLElement, ticketId: number): HTMLElement[] {
+            const row = within(table).getAllByRole("row")
+                .find((candidate) => within(candidate).queryByRole("link", { name: new RegExp(`^#${ticketId} ·`) }));
+            if (row === undefined) throw new Error(`missing row for Ticket ${ticketId}`);
+            return within(row).getAllByRole("cell");
+        }
+
+        it("shows eight columns in the agreed order", async () => {
+            const table = await renderQueue();
+
+            expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+                "Ticket",
+                "ผู้แจ้ง",
+                "Priority",
+                "สถานะ",
+                "ผู้รับผิดชอบ",
+                "หมวดหมู่",
+                "สร้างเมื่อ",
+                "อัปเดตล่าสุด",
+            ]);
+            for (const header of within(table).getAllByRole("columnheader")) {
+                expect(header).toHaveClass("whitespace-nowrap");
+            }
+            expect(table).toHaveClass("min-w-[1000px]");
+        });
+
+        it("stacks triage under the priority chip and age under the created date", async () => {
+            const table = await renderQueue();
+
+            const [, , openPriority, , , , openCreated] = rowCells(table, ticket.id);
+            expect(within(openPriority).getByText("P2 — ปกติ")).toHaveClass("whitespace-nowrap");
+            expect(within(openPriority).getByText("ยังไม่ประเมิน")).toHaveClass("whitespace-nowrap");
+            expect(within(openCreated).getByText(/^ค้าง/)).toHaveAttribute("aria-label", expect.stringMatching(/^อายุคำขอ /));
+
+            const [, , closedPriority, closedStatus, , , closedCreated] = rowCells(table, closedTicket.id);
+            expect(within(closedPriority).getByText("ประเมินแล้ว")).toBeInTheDocument();
+            expect(within(closedStatus).getByText("ปิดงานแล้ว")).toHaveClass("whitespace-nowrap");
+            expect(within(closedCreated).queryByText(/^ค้าง/)).toBeNull();
+            expect(within(closedCreated).queryByText("—")).toBeNull();
+        });
+
+        it("breaks names only between their parts and avoids mid-word wrapping", async () => {
+            const table = await renderQueue();
+
+            const [, closedRequester, , , closedAssignee] = rowCells(table, closedTicket.id);
+            const parts = (cell: HTMLElement): string[] =>
+                Array.from(cell.querySelectorAll("span.whitespace-nowrap"), (span) => span.textContent ?? "");
+            expect(parts(closedRequester)).toEqual(["ชณิชา", "พลายเถื่อน", "(แป้ง)"]);
+            expect(parts(closedAssignee)).toEqual(["ยิ่งยศ", "จิตรภักดี"]);
+
+            const [, openRequester, , , openAssignee, openCategory] = rowCells(table, ticket.id);
+            expect(within(openAssignee).getByText("ยังไม่มีผู้รับผิดชอบ")).toHaveClass("whitespace-nowrap");
+            expect(within(openCategory).getByText("ยังไม่จัดหมวดหมู่")).toHaveClass("whitespace-nowrap");
+            // Name and category cells keep their min-content so they are never squeezed mid-word.
+            for (const cell of [openRequester, closedRequester, openAssignee, closedAssignee, openCategory]) {
+                expect(cell).toHaveClass("break-words");
+                expect([cell, ...cell.querySelectorAll("*")].filter((element) =>
+                    element.className.toString().includes("overflow-wrap:anywhere"))).toEqual([]);
+            }
+        });
+
+        it("lets long tokens in the free-text title break above a minimum column width", async () => {
+            const table = await renderQueue();
+
+            const title = within(table).getByRole("link", { name: new RegExp(`^#${ticket.id} ·`) });
+            expect(title).toHaveClass("block", "[overflow-wrap:anywhere]");
+            expect(title.className.split(/\s+/).some((name) => /^min-w-\d+$/.test(name))).toBe(true);
+        });
+
+        it("keeps triage and age in the mobile card list", async () => {
+            await renderQueue();
+
+            const mobileList = screen.getByRole("list", { name: "รายการ Ticket สำหรับหน้าจอขนาดเล็ก" });
+            expect(within(mobileList).getByText("ยังไม่ประเมิน")).toBeInTheDocument();
+            expect(within(mobileList).getByText("ประเมินแล้ว")).toBeInTheDocument();
+            expect(within(mobileList).getByText(/^ค้าง/)).toBeInTheDocument();
+            expect(within(mobileList).getByText("—")).toBeInTheDocument();
+        });
     });
 
     it("loads subsequent priority pages and resets pagination when a filter changes", async () => {

@@ -22,9 +22,9 @@ import {
 import { withAuthMutationHeaders } from "@/lib/auth/mutation-headers";
 import { ITTicketConversation } from "./ITTicketConversation";
 import { ITTicketActivity } from "../ITTicketActivity";
+import { ITTicketPriorityBadge, ITTicketStatusBadge } from "../ITTicketBadges";
 
 import {
-    IT_TICKET_PRIORITY_LABELS,
     IT_TICKET_PRIORITY_OPTIONS,
     IT_TICKET_STATUS_LABELS,
     IT_TICKET_TYPE_LABELS,
@@ -36,8 +36,6 @@ import type { ITTicketPriority, ITTicketStatus } from "@prisma/client";
 import { getAllowedITTicketTransitions } from "../../domain/ticket-workflow";
 import {
     formatITTicketDate,
-    IT_TICKET_PRIORITY_STYLES,
-    IT_TICKET_STATUS_STYLES,
     isITOperatorMutationVersionConflict,
     isITTicketResponseRecord,
     parseITOperatorReferenceData,
@@ -80,22 +78,6 @@ function getStatusActionLabel(
         return "เริ่มดำเนินการ";
     }
     return STATUS_ACTION_LABELS[targetStatus] ?? IT_TICKET_STATUS_LABELS[targetStatus];
-}
-
-function TicketStatus({ status }: { readonly status: ITTicketStatus }): ReactElement {
-    return (
-        <span className={`inline-flex min-h-7 w-fit items-center rounded-full px-3 py-1 text-xs font-semibold ${IT_TICKET_STATUS_STYLES[status]}`}>
-            {IT_TICKET_STATUS_LABELS[status]}
-        </span>
-    );
-}
-
-function TicketPriority({ priority }: { readonly priority: ITTicketPriority }): ReactElement {
-    return (
-        <span className={`inline-flex min-h-7 w-fit items-center rounded-full px-2.5 py-1 text-xs font-semibold ${IT_TICKET_PRIORITY_STYLES[priority]}`}>
-            {IT_TICKET_PRIORITY_LABELS[priority]}
-        </span>
-    );
 }
 
 export function ITTicketOperatorDetail({
@@ -474,7 +456,7 @@ export function ITTicketOperatorDetail({
                                 </p>
                             </div>
                             <div className="flex flex-wrap items-center gap-3">
-                                <TicketStatus status={ticket.status} />
+                                <ITTicketStatusBadge status={ticket.status} />
                             </div>
                         </header>
 
@@ -569,7 +551,7 @@ export function ITTicketOperatorDetail({
                                         ใช้จัดลำดับการทำงานตามผลกระทบและความเร่งด่วน
                                     </p>
                                 </div>
-                                <TicketPriority priority={ticket.priority} />
+                                <ITTicketPriorityBadge priority={ticket.priority} />
                             </div>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                                 <span className="font-medium text-content-secondary">สถานะการประเมิน</span>

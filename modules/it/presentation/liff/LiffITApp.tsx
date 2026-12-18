@@ -32,7 +32,7 @@ import {
     TicketCheck,
     X,
 } from "lucide-react";
-import type { ITTicketStatus, ITTicketType } from "@prisma/client";
+import type { ITTicketType } from "@prisma/client";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,7 +49,6 @@ import {
     IT_TICKET_ATTACHMENT_MAX_BYTES,
     IT_TICKET_ATTACHMENT_MAX_FILES,
     IT_TICKET_ATTACHMENT_MAX_TOTAL_BYTES,
-    IT_TICKET_STATUS_LABELS,
     IT_TICKET_TITLE_MAX_LENGTH,
     IT_TICKET_TYPE_LABELS,
     IT_TICKET_TYPE_OPTIONS,
@@ -72,10 +71,8 @@ import {
     validateITTicketAttachmentSelection,
     type SelectedITTicketAttachment,
 } from "../dashboard/ticket-attachment-client";
-import {
-    formatITTicketDate,
-    IT_TICKET_STATUS_STYLES,
-} from "../dashboard/ticket-presentation";
+import { formatITTicketDate } from "../dashboard/ticket-presentation";
+import { ITTicketStatusBadge } from "../ITTicketBadges";
 
 type ListState =
     | { readonly key: string; readonly kind: "loaded"; readonly list: ITRequesterTicketList }
@@ -91,14 +88,6 @@ type TicketState =
 
 function getErrorMessage(error: unknown, fallback: string): string {
     return error instanceof LiffApiError ? error.message : fallback;
-}
-
-function TicketStatus({ status }: { readonly status: ITTicketStatus }): ReactElement {
-    return (
-        <span className={`inline-flex min-h-7 items-center rounded-full px-3 py-1 text-xs font-semibold ${IT_TICKET_STATUS_STYLES[status]}`}>
-            {IT_TICKET_STATUS_LABELS[status]}
-        </span>
-    );
 }
 
 function TicketListLoading(): ReactElement {
@@ -573,7 +562,7 @@ function LiffITTicketList(): ReactElement {
                                                 <p className="text-xs font-semibold tabular-nums text-content-muted">คำขอ #{ticket.id}</p>
                                                 <h3 className="break-words text-base font-semibold leading-6 text-content-heading">{ticket.title}</h3>
                                             </div>
-                                            <TicketStatus status={ticket.status} />
+                                            <ITTicketStatusBadge status={ticket.status} />
                                         </div>
                                         <p className="text-sm text-content-secondary">{IT_TICKET_TYPE_LABELS[ticket.type]}</p>
                                         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-border-neutral pt-3 text-xs leading-5 text-content-muted">
@@ -696,7 +685,7 @@ function LiffITTicketDetail({ ticketId }: { readonly ticketId: string }): ReactE
                         <header className="space-y-3">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                                 <p className="text-sm font-semibold tabular-nums text-content-muted">คำขอ #{ticket.id}</p>
-                                <TicketStatus status={ticket.status} />
+                                <ITTicketStatusBadge status={ticket.status} />
                             </div>
                             <div className="space-y-1">
                                 <p className="text-sm text-content-secondary">{IT_TICKET_TYPE_LABELS[ticket.type]}</p>

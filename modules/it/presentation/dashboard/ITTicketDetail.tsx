@@ -12,15 +12,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { API_ROUTES, APP_ROUTES } from "@/lib/ssot/routes";
 import { ITTicketConversation } from "./ITTicketConversation";
 import { ITTicketActivity } from "../ITTicketActivity";
+import { ITTicketStatusBadge } from "../ITTicketBadges";
 
 import {
-    IT_TICKET_STATUS_LABELS,
     IT_TICKET_TYPE_LABELS,
     type ITRequesterTicketDetail,
 } from "../../contracts";
 import {
     formatITTicketDate,
-    IT_TICKET_STATUS_STYLES,
     isITTicketResponseRecord,
     parseITRequesterTicketDetail,
     readITRequesterError,
@@ -128,9 +127,7 @@ export function ITTicketDetail({
                                     คำขอ #{ticket.id}<span aria-hidden="true" className="mx-2">·</span>{IT_TICKET_TYPE_LABELS[ticket.type]}
                                 </p>
                             </div>
-                            <span className={`inline-flex min-h-7 w-fit shrink-0 items-center rounded-full px-3 py-1 text-xs font-semibold ${IT_TICKET_STATUS_STYLES[ticket.status]}`}>
-                                {IT_TICKET_STATUS_LABELS[ticket.status]}
-                            </span>
+                            <ITTicketStatusBadge status={ticket.status} />
                         </header>
 
                         <Card>
