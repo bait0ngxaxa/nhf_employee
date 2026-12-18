@@ -54,7 +54,8 @@ describe("actual form navigation protection", () => {
         await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
         expect(allowDashboardNavigation()).toBe(false);
 
-        fireEvent.click(screen.getByRole("button", { name: /ส่งคำร้องเดิมอีกครั้ง/ }));
+        // The button shows its loading label until the failed retry settles.
+        fireEvent.click(await screen.findByRole("button", { name: /ส่งคำร้องเดิมอีกครั้ง/ }));
         await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(3));
         await waitFor(() => expect(allowDashboardNavigation()).toBe(true));
         const firstAttempt = mocks.post.mock.calls[0];
