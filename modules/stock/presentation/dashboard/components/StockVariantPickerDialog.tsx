@@ -231,7 +231,7 @@ function StockVariantPickerDialogSession({
                                     </div>
                                 )}
                                 <div className="min-w-0 flex-1 space-y-2 md:flex-none">
-                                    <h3 className="line-clamp-2 text-base font-bold leading-snug text-content-primary [overflow-wrap:anywhere] sm:text-lg md:line-clamp-none">
+                                    <h3 className="line-clamp-2 text-base font-bold leading-normal text-content-primary [overflow-wrap:anywhere] sm:text-lg md:line-clamp-none">
                                         {item.name}
                                     </h3>
                                     {item.description && (

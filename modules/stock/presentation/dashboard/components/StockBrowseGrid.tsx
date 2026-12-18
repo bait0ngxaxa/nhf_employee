@@ -327,7 +327,7 @@ function StockItemName({ name }: { name: string }) {
                     <span className="block min-w-0">
                         <h3
                             ref={titleRef}
-                            className="line-clamp-2 min-h-11 text-base font-bold leading-[1.35] text-content-primary [overflow-wrap:anywhere] transition-colors group-hover:text-content-heading"
+                            className="line-clamp-2 min-h-12 text-base font-bold leading-6 text-content-primary [overflow-wrap:anywhere] transition-colors group-hover:text-content-heading"
                         >
                             {name}
                         </h3>
