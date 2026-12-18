@@ -340,10 +340,23 @@ describe("IT operator queue presentation", () => {
             expect(parts(closedRequester)).toEqual(["ชณิชา", "พลายเถื่อน", "(แป้ง)"]);
             expect(parts(closedAssignee)).toEqual(["ยิ่งยศ", "จิตรภักดี"]);
 
-            const [, , , , openAssignee, openCategory] = rowCells(table, ticket.id);
+            const [, openRequester, , , openAssignee, openCategory] = rowCells(table, ticket.id);
             expect(within(openAssignee).getByText("ยังไม่มีผู้รับผิดชอบ")).toHaveClass("whitespace-nowrap");
             expect(within(openCategory).getByText("ยังไม่จัดหมวดหมู่")).toHaveClass("whitespace-nowrap");
-            expect(table.querySelector("[class*='overflow-wrap:anywhere']")).toBeNull();
+            // Name and category cells keep their min-content so they are never squeezed mid-word.
+            for (const cell of [openRequester, closedRequester, openAssignee, closedAssignee, openCategory]) {
+                expect(cell).toHaveClass("break-words");
+                expect([cell, ...cell.querySelectorAll("*")].filter((element) =>
+                    element.className.toString().includes("overflow-wrap:anywhere"))).toEqual([]);
+            }
+        });
+
+        it("lets long tokens in the free-text title break above a minimum column width", async () => {
+            const table = await renderQueue();
+
+            const title = within(table).getByRole("link", { name: new RegExp(`^#${ticket.id} ·`) });
+            expect(title).toHaveClass("block", "[overflow-wrap:anywhere]");
+            expect(title.className.split(/\s+/).some((name) => /^min-w-\d+$/.test(name))).toBe(true);
         });
 
         it("keeps triage and age in the mobile card list", async () => {

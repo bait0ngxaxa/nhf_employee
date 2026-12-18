@@ -653,7 +653,7 @@ export function ITTicketOperatorQueue({
                                                     <td className="break-words px-4 py-4">
                                                         <Link
                                                             href={`${APP_ROUTES.dashboardITQueue}/${ticket.id}`}
-                                                            className="block min-w-48 font-semibold text-content-heading underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                            className="block min-w-48 font-semibold text-content-heading [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                                         >
                                                             #{ticket.id} · {ticket.title}
                                                         </Link>
