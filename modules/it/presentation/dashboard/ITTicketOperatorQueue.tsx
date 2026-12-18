@@ -634,51 +634,51 @@ export function ITTicketOperatorQueue({
                         <>
                             <Card className="hidden overflow-hidden py-0 2xl:block">
                                 <CardContent className="overflow-x-auto px-0 py-0">
-                                    <table className="w-full min-w-[1100px] border-collapse text-left text-sm">
+                                    <table className="w-full min-w-[1000px] border-collapse text-left text-sm">
                                         <thead className="bg-surface-subtle text-xs font-semibold text-content-secondary">
                                             <tr>
-                                                <th scope="col" className="whitespace-nowrap px-4 py-3">Ticket</th>
-                                                <th scope="col" className="whitespace-nowrap px-4 py-3">ผู้แจ้ง</th>
-                                                <th scope="col" className="whitespace-nowrap px-4 py-3">Priority</th>
-                                                <th scope="col" className="whitespace-nowrap px-4 py-3">สถานะ</th>
-                                                <th scope="col" className="whitespace-nowrap px-4 py-3">ผู้รับผิดชอบ</th>
-                                                <th scope="col" className="whitespace-nowrap px-4 py-3">หมวดหมู่</th>
-                                                <th scope="col" className="whitespace-nowrap px-4 py-3">สร้างเมื่อ</th>
-                                                <th scope="col" className="whitespace-nowrap px-4 py-3">อัปเดตล่าสุด</th>
+                                                <th scope="col" className="whitespace-nowrap px-3 py-3">Ticket</th>
+                                                <th scope="col" className="whitespace-nowrap px-3 py-3">ผู้แจ้ง</th>
+                                                <th scope="col" className="whitespace-nowrap px-3 py-3">Priority</th>
+                                                <th scope="col" className="whitespace-nowrap px-3 py-3">สถานะ</th>
+                                                <th scope="col" className="whitespace-nowrap px-3 py-3">ผู้รับผิดชอบ</th>
+                                                <th scope="col" className="whitespace-nowrap px-3 py-3">หมวดหมู่</th>
+                                                <th scope="col" className="whitespace-nowrap px-3 py-3">สร้างเมื่อ</th>
+                                                <th scope="col" className="whitespace-nowrap px-3 py-3">อัปเดตล่าสุด</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-border-neutral">
                                             {list.tickets.map((ticket) => (
                                                 <tr key={ticket.id} className="align-top hover:bg-surface-subtle">
-                                                    <td className="break-words px-4 py-4">
+                                                    <td className="break-words px-3 py-4">
                                                         <Link
                                                             href={`${APP_ROUTES.dashboardITQueue}/${ticket.id}`}
-                                                            className="block min-w-48 font-semibold text-content-heading [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                            className="block min-w-40 font-semibold text-content-heading [overflow-wrap:anywhere] underline-offset-4 hover:underline focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                                         >
                                                             #{ticket.id} · {ticket.title}
                                                         </Link>
                                                         <p className="mt-1 text-xs text-content-secondary">{IT_TICKET_TYPE_LABELS[ticket.type]}</p>
                                                     </td>
-                                                    <td className="break-words px-4 py-4">
+                                                    <td className="break-words px-3 py-4">
                                                         <p className="font-medium text-content-body"><WordSafeName value={ticket.requester.displayName} /></p>
                                                         <p className="mt-1 text-xs text-content-muted">
                                                             {ticket.requester.departmentNameSnapshot ?? "ไม่ระบุแผนก"}
                                                         </p>
                                                     </td>
-                                                    <td className="px-4 py-4">
+                                                    <td className="px-3 py-4">
                                                         <ITTicketPriorityBadge priority={ticket.priority} />
                                                         <span className="mt-1.5 block"><TicketTriage triaged={ticket.isTriaged} /></span>
                                                     </td>
-                                                    <td className="px-4 py-4"><ITTicketStatusBadge status={ticket.status} /></td>
-                                                    <td className="break-words px-4 py-4"><TicketAssignment ticket={ticket} wordSafe /></td>
-                                                    <td className="break-words px-4 py-4"><TicketCategory ticket={ticket} wordSafe /></td>
-                                                    <td className="whitespace-nowrap px-4 py-4 text-xs text-content-secondary">
+                                                    <td className="px-3 py-4"><ITTicketStatusBadge status={ticket.status} /></td>
+                                                    <td className="break-words px-3 py-4"><TicketAssignment ticket={ticket} wordSafe /></td>
+                                                    <td className="break-words px-3 py-4"><TicketCategory ticket={ticket} wordSafe /></td>
+                                                    <td className="whitespace-nowrap px-3 py-4 text-xs text-content-secondary">
                                                         {formatITTicketDate(ticket.createdAt)}
                                                         {isTicketAgeShown(ticket) ? (
                                                             <span className="mt-1 block"><TicketAge ticket={ticket} /></span>
                                                         ) : null}
                                                     </td>
-                                                    <td className="whitespace-nowrap px-4 py-4 text-xs text-content-secondary">{formatITTicketDate(ticket.updatedAt)}</td>
+                                                    <td className="whitespace-nowrap px-3 py-4 text-xs text-content-secondary">{formatITTicketDate(ticket.updatedAt)}</td>
                                                 </tr>
                                             ))}
                                         </tbody>

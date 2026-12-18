@@ -313,7 +313,7 @@ describe("IT operator queue presentation", () => {
             for (const header of within(table).getAllByRole("columnheader")) {
                 expect(header).toHaveClass("whitespace-nowrap");
             }
-            expect(table).toHaveClass("min-w-[1100px]");
+            expect(table).toHaveClass("min-w-[1000px]");
         });
 
         it("stacks triage under the priority chip and age under the created date", async () => {
