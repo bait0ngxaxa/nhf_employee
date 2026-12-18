@@ -125,4 +125,57 @@ describe("StockVariantPickerDialog", () => {
         );
         expect(screen.getByText("เลือกแล้ว 0 รายการ")).toBeInTheDocument();
     });
+
+    it("updates the selection chips from the select and quantity buttons", () => {
+        render(
+            <StockVariantPickerDialog
+                item={createItem(10, "เสื้อกิจกรรม")}
+                open
+                onClose={vi.fn()}
+                onConfirm={vi.fn()}
+            />,
+        );
+        expect(screen.getByText("รวม 0 ชิ้น")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "เลือก ขนาด: S" }));
+        expect(screen.getByText("เลือกแล้ว 1 รายการ")).toBeInTheDocument();
+        expect(screen.getByText("รวม 1 ชิ้น")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "เลือก ขนาด: S" })).not.toBeInTheDocument();
+
+        const increase = screen.getByRole("button", { name: "เพิ่มจำนวน ขนาด: M" });
+        fireEvent.click(increase);
+        fireEvent.click(increase);
+        expect(screen.getByText("เลือกแล้ว 2 รายการ")).toBeInTheDocument();
+        expect(screen.getByText("รวม 3 ชิ้น")).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "ลดจำนวน ขนาด: S" }));
+        expect(screen.getByText("เลือกแล้ว 1 รายการ")).toBeInTheDocument();
+        expect(screen.getByText("รวม 2 ชิ้น")).toBeInTheDocument();
+    });
+
+    it("focuses a variant on row click and keeps an out-of-stock row at full opacity", () => {
+        render(
+            <StockVariantPickerDialog
+                item={createItem(10, "เสื้อกิจกรรม", [
+                    createVariant(101, "SHIRT-S", 0),
+                    createVariant(102, "SHIRT-M", 3),
+                ])}
+                open
+                onClose={vi.fn()}
+                onConfirm={vi.fn()}
+            />,
+        );
+
+        const label = screen.getByRole("button", { name: "ดูรูปและรายละเอียด ขนาด: S" });
+        const row = label.closest(".rounded-xl.border");
+        expect(row).toHaveTextContent("สินค้าหมดชั่วคราว");
+        expect(row?.className).not.toMatch(/(^|\s)opacity-/);
+        expect(screen.queryByRole("button", { name: "เลือก ขนาด: S" })).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "เพิ่มจำนวน ขนาด: S" })).toBeDisabled();
+
+        fireEvent.click(screen.getByText("SKU: SHIRT-S"));
+        expect(screen.getByAltText("เสื้อกิจกรรม")).toHaveAttribute("src", "/stock-101.jpg");
+        expect(screen.getByText("เลือกแล้ว 0 รายการ")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "เพิ่ม 0 รายการ (0 ชิ้น)" })).toBeDisabled();
+    });
 });

@@ -190,16 +190,16 @@ function StockVariantPickerDialogSession({
                     onClose();
                 }}
             >
-                <DialogContent scrollMode="area" className="flex flex-col overflow-hidden p-0 sm:max-w-[720px]">
-                <div className="shrink-0 border-b border-border-subtle bg-surface-raised">
-                    <div className="bg-surface-subtle px-4 py-3 pr-12 sm:px-6 sm:py-4">
+                <DialogContent scrollMode="area" className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[720px] md:max-w-[900px]">
+                    <div className="shrink-0 border-b border-border-subtle bg-surface-raised px-4 py-3 pr-12 sm:px-6 sm:py-4">
                         <DialogTitle className="text-base font-semibold text-content-primary sm:text-lg">
                             เลือกรายการย่อยสำหรับเบิก
                         </DialogTitle>
                     </div>
-                    <div className="px-4 py-3 sm:px-6 sm:py-4">
-                        <div className="flex items-start gap-3 rounded-xl border border-border-subtle bg-surface-subtle/80 p-3 sm:gap-4 sm:rounded-2xl sm:p-4">
-                            <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-surface-raised ring-1 ring-border-subtle sm:h-24 sm:w-24 sm:rounded-2xl">
+
+                    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+                        <aside className="shrink-0 border-b border-border-subtle bg-surface-subtle p-4 sm:px-6 md:w-[18.75rem] md:overflow-y-auto md:border-b-0 md:border-r md:p-6">
+                            <div className="flex items-start gap-3 md:flex-col md:items-stretch md:gap-3.5">
                                 {activeImageUrl ? (
                                     <button
                                         type="button"
@@ -207,140 +207,126 @@ function StockVariantPickerDialogSession({
                                             event.stopPropagation();
                                             setPreviewImageUrl(activeImageUrl);
                                         }}
-                                        className="group/preview relative h-full w-full overflow-hidden text-left outline-none transition-transform duration-200 focus-visible:ring-2 focus-visible:ring-action-primary-ring focus-visible:ring-offset-2 active:scale-95"
+                                        className="group/preview relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-border-subtle bg-surface-raised text-left outline-none focus-visible:ring-2 focus-visible:ring-action-primary-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-subtle sm:h-24 sm:w-24 md:aspect-square md:h-auto md:w-full md:rounded-2xl"
                                         aria-label={`ดูรูป ${item.name} แบบพรีวิว`}
                                     >
                                         <Image
                                             src={activeImageUrl}
                                             alt={item.name}
-                                            width={96}
-                                            height={96}
-                                            sizes="(max-width: 640px) 64px, 96px"
+                                            width={300}
+                                            height={300}
+                                            sizes="(min-width: 768px) 252px, (min-width: 640px) 96px, 64px"
                                             loading="lazy"
                                             unoptimized
-                                            className="h-full w-full object-contain transition-transform duration-200 group-hover/preview:scale-[1.03]"
+                                            className="h-full w-full object-contain p-1.5 transition-transform duration-200 group-hover/preview:scale-[1.03] md:p-4"
                                         />
                                         <span className="absolute inset-0 bg-surface-inverted/0 transition-colors duration-300 group-hover/preview:bg-surface-inverted/20" />
-                                        <span className="absolute bottom-1.5 right-1.5 flex h-7 w-7 items-center justify-center rounded-full bg-surface-raised/90 text-content-body opacity-0 shadow-sm transition-opacity duration-200 group-hover/preview:opacity-100 group-hover/preview:text-action-primary-foreground group-focus-visible/preview:opacity-100 group-focus-visible/preview:text-action-primary-foreground">
-                                            <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+                                        <span className="absolute bottom-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border border-border-subtle bg-surface-raised/95 text-content-body shadow-sm transition-colors duration-200 group-hover/preview:text-action-primary-foreground group-focus-visible/preview:text-action-primary-foreground md:bottom-2.5 md:right-2.5 md:h-8 md:w-8">
+                                            <ZoomIn className="h-3.5 w-3.5 md:h-4 md:w-4" aria-hidden="true" />
                                         </span>
                                     </button>
                                 ) : (
-                                    <div className="flex h-full w-full items-center justify-center text-content-border">
-                                        <Package className="h-8 w-8" aria-hidden="true" />
+                                    <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-surface-raised text-content-border sm:h-24 sm:w-24 md:aspect-square md:h-auto md:w-full md:rounded-2xl">
+                                        <Package className="h-8 w-8 md:h-11 md:w-11" aria-hidden="true" />
                                     </div>
                                 )}
-                            </div>
-                            <div className="min-w-0 flex-1 space-y-1.5 sm:space-y-2">
-                                <div className="space-y-1">
-                                    <h3 className="line-clamp-2 text-base font-bold leading-snug text-content-primary sm:text-lg">
+                                <div className="min-w-0 flex-1 space-y-2 md:flex-none">
+                                    <h3 className="line-clamp-2 text-base font-bold leading-snug text-content-primary [overflow-wrap:anywhere] sm:text-lg md:line-clamp-none">
                                         {item.name}
                                     </h3>
                                     {item.description && (
-                                        <p className="hidden text-sm leading-6 text-content-secondary sm:line-clamp-2 sm:block">
+                                        <p className="hidden text-sm leading-6 text-content-muted sm:line-clamp-2 md:line-clamp-none">
                                             {item.description}
                                         </p>
                                     )}
-                                </div>
-                                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                                     <Badge
                                         variant="secondary"
-                                        className="max-w-full justify-start whitespace-normal border border-border-subtle bg-surface-raised text-left text-xs leading-5 text-content-body sm:text-sm"
+                                        className="justify-start rounded-full border-border-subtle bg-surface-raised px-2.5 text-left font-semibold text-content-body"
                                     >
                                         {item.category.name}
                                     </Badge>
+                                    <p className="hidden text-xs leading-5 text-content-muted sm:block">
+                                        เลือกจำนวนของแต่ละตัวเลือกได้หลายรายการ แล้วเพิ่มเข้าตะกร้าครั้งเดียว
+                                    </p>
+                                </div>
+                            </div>
+                        </aside>
+
+                        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 sm:px-6 sm:py-5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="text-sm font-bold text-content-primary">
+                                    ตัวเลือกที่มี
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
                                     <Badge
                                         variant="secondary"
-                                        className="border border-border-subtle bg-surface-raised text-xs text-content-body sm:text-sm"
+                                        className="shrink-0 whitespace-nowrap rounded-full border-border-subtle bg-surface-muted px-2.5 font-semibold text-content-body"
                                     >
                                         เลือกแล้ว {selectedVariantCount} รายการ
                                     </Badge>
                                     <Badge
                                         variant="secondary"
-                                        className="border border-status-success-border bg-status-success-surface text-xs text-status-success-strong sm:text-sm"
+                                        className="shrink-0 whitespace-nowrap rounded-full border-status-success-border bg-status-success-surface px-2.5 font-semibold text-status-success-strong"
                                     >
                                         รวม {selectedTotalQuantity} ชิ้น
                                     </Badge>
                                 </div>
-                                <p className="hidden text-xs leading-5 text-content-secondary sm:block">
-                                    เลือกจำนวนของแต่ละตัวเลือกได้หลายรายการ แล้วเพิ่มเข้าตะกร้าครั้งเดียว
-                                </p>
                             </div>
-                        </div>
-                    </div>
-                </div>
-                <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:space-y-5 sm:px-6 sm:py-5">
+                            <div className="grid gap-2.5">
+                                {variants.map((variant) => {
+                                    const availableQuantity = getVariantAvailableQuantity(variant);
+                                    const quantity = selectedQuantities[variant.id] ?? 0;
+                                    const isActive = variant.id === activeVariantId;
+                                    const isSelected = quantity > 0;
+                                    const summary = getVariantAttributeSummary(
+                                        variant.attributeValues,
+                                    );
 
-                    <div className="space-y-3">
-                        <div className="text-sm font-semibold text-content-primary">
-                            ตัวเลือกที่มี
-                        </div>
-                        <div className="grid gap-3">
-                            {variants.map((variant) => {
-                                const availableQuantity = getVariantAvailableQuantity(variant);
-                                const quantity = selectedQuantities[variant.id] ?? 0;
-                                const isActive = variant.id === activeVariantId;
-                                const isSelected = quantity > 0;
-                                const summary = getVariantAttributeSummary(
-                                    variant.attributeValues,
-                                );
-
-                                return (
-                                    <div
-                                        key={variant.id}
-                                        onClick={() => focusVariant(variant)}
-                                        className={`rounded-2xl border p-4 text-left transition-[border-color,background-color,box-shadow,opacity] duration-200 ${
-                                            isSelected
-                                                ? "border-status-success-border-strong bg-status-success-surface shadow-sm shadow-status-success-shadow-soft/70"
-                                                : isActive
-                                                    ? "border-action-primary-border-strong bg-action-primary-surface/70 shadow-sm shadow-action-primary-shadow-soft/60"
-                                                    : "border-border-subtle bg-surface-raised hover:border-action-primary-border hover:bg-action-primary-surface/35"
-                                        } ${availableQuantity === 0 ? "bg-surface-subtle opacity-70" : "cursor-pointer"}`}
-                                    >
-                                        <div className="flex flex-col gap-3">
-                                            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => focusVariant(variant)}
-                                                    className="min-w-0 flex-1 space-y-1 rounded-xl text-left outline-none transition-colors duration-200 hover:text-content-heading focus-visible:ring-2 focus-visible:ring-action-primary-ring focus-visible:ring-offset-2"
-                                                    aria-label={`ดูรูปและรายละเอียด ${summary || variant.sku}`}
-                                                >
-                                                    <div className={`font-semibold ${isSelected ? "text-status-success-emphasis" : "text-content-strong"}`}>
+                                    return (
+                                        <div
+                                            key={variant.id}
+                                            onClick={() => focusVariant(variant)}
+                                            className={`flex flex-col gap-3 rounded-xl border p-3 text-left transition-[border-color,background-color,box-shadow] duration-200 sm:flex-row sm:items-center sm:px-3.5 ${
+                                                isSelected
+                                                    ? "border-status-success-border-strong bg-status-success-surface"
+                                                    : isActive
+                                                        ? "border-action-primary-border-strong bg-action-primary-surface/60 ring-[3px] ring-action-primary-ring/15"
+                                                        : availableQuantity === 0
+                                                            ? "border-border-subtle bg-surface-subtle"
+                                                            : "border-border-subtle bg-surface-raised hover:border-action-primary-border hover:bg-action-primary-surface/35"
+                                            } ${availableQuantity === 0 ? "" : "cursor-pointer"}`}
+                                        >
+                                            <div className="min-w-0 flex-1 space-y-0.5">
+                                                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => focusVariant(variant)}
+                                                        className={`min-w-0 rounded-md text-left text-[15px] font-bold outline-none transition-colors duration-200 [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-action-primary-ring focus-visible:ring-offset-2 ${
+                                                            isSelected
+                                                                ? "text-status-success-emphasis"
+                                                                : availableQuantity === 0
+                                                                    ? "text-content-secondary dark:text-content-muted"
+                                                                    : "text-content-strong hover:text-content-heading"
+                                                        }`}
+                                                        aria-label={`ดูรูปและรายละเอียด ${summary || variant.sku}`}
+                                                    >
                                                         {summary || variant.sku}
-                                                    </div>
-                                                    <div className={isSelected ? "text-xs text-status-success-foreground/80" : "text-xs text-content-muted"}>
-                                                        SKU: {variant.sku}
-                                                    </div>
-                                                </button>
-                                                <div className="flex flex-wrap items-center justify-end gap-2 self-start">
-                                                    <div
-                                                        className={`max-w-full rounded-lg px-2.5 py-1 text-right text-sm font-bold [overflow-wrap:anywhere] ${
+                                                    </button>
+                                                    <span
+                                                        className={`whitespace-nowrap text-sm font-bold tabular-nums ${
                                                             availableQuantity === 0
-                                                                ? "bg-surface-muted text-content-secondary dark:text-content-muted"
+                                                                ? "text-content-secondary dark:text-content-muted"
                                                                 : isSelected
-                                                                    ? "bg-surface-raised text-status-success-strong"
-                                                                    : "bg-surface-muted text-content-strong"
+                                                                    ? "text-status-success-strong"
+                                                                    : "text-content-strong"
                                                         }`}
                                                     >
                                                         คงเหลือ {availableQuantity} {variant.unit}
-                                                    </div>
-                                                    {availableQuantity > 0 && quantity === 0 && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            className="h-11 rounded-lg border-border-subtle bg-surface-raised px-3 text-sm font-semibold text-content-body hover:border-action-primary-border-strong hover:bg-action-primary-surface hover:text-action-primary-strong"
-                                                            onClick={() =>
-                                                                handleVariantCardClick(variant)
-                                                            }
-                                                            aria-label={`เลือก ${summary || variant.sku}`}
-                                                        >
-                                                            เลือก
-                                                        </Button>
-                                                    )}
+                                                    </span>
                                                 </div>
-                                            </div>
-
-                                            <div className="flex items-center justify-between gap-3">
+                                                <div className="text-xs text-content-muted [overflow-wrap:anywhere]">
+                                                    SKU: {variant.sku}
+                                                </div>
                                                 <div
                                                     className={`text-xs ${
                                                         availableQuantity === 0
@@ -356,7 +342,23 @@ function StockVariantPickerDialogSession({
                                                             ? "เลือกตัวเลือกนี้แล้ว"
                                                             : "กด + / - เพื่อกำหนดจำนวนของตัวเลือกนี้"}
                                                 </div>
-                                                <div className="flex items-center gap-2">
+                                            </div>
+
+                                            <div className="flex shrink-0 items-center justify-between gap-2">
+                                                {availableQuantity > 0 && quantity === 0 && (
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        className="h-11 rounded-lg border border-action-primary-border-subtle bg-action-primary-surface px-3.5 text-sm font-semibold text-action-primary-foreground hover:border-action-primary-border-strong hover:bg-action-primary-surface-strong hover:text-action-primary-strong dark:border-action-primary-border-subtle dark:bg-action-primary-surface dark:hover:bg-action-primary-surface-strong"
+                                                        onClick={() =>
+                                                            handleVariantCardClick(variant)
+                                                        }
+                                                        aria-label={`เลือก ${summary || variant.sku}`}
+                                                    >
+                                                        เลือก
+                                                    </Button>
+                                                )}
+                                                <div className="ml-auto flex items-center gap-2">
                                                     <Button
                                                         type="button"
                                                         variant="ghost"
@@ -370,7 +372,7 @@ function StockVariantPickerDialogSession({
                                                     >
                                                         <Minus className="h-3.5 w-3.5" aria-hidden="true" />
                                                     </Button>
-                                                    <div className={`w-12 rounded-lg py-1 text-center text-sm font-bold ${quantity > 0 ? "bg-status-success-surface-strong text-status-success-strong" : "text-content-body"}`}>
+                                                    <div className={`w-11 rounded-lg py-1 text-center text-sm font-bold tabular-nums ${quantity > 0 ? "bg-status-success-surface-strong text-status-success-strong" : "text-content-body"}`}>
                                                         {quantity}
                                                     </div>
                                                     <Button
@@ -392,15 +394,13 @@ function StockVariantPickerDialogSession({
                                                 </div>
                                             </div>
                                         </div>
-                                    </div>
-                                );
-                            })}
+                                    );
+                                })}
+                            </div>
                         </div>
                     </div>
 
-                </div>
-
-                    <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-border-subtle bg-surface-subtle px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+                    <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-border-subtle bg-surface-subtle px-4 py-3.5 sm:flex-row sm:justify-end sm:px-6">
                         <Button
                             variant="ghost"
                             onClick={onClose}
