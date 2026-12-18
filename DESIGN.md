@@ -217,7 +217,7 @@ The dark theme maps the canvas to `#09090b`, raised surfaces to `#18181b`, and t
 - **Body** (500, `1rem`, `1.75` line-height; `0.875rem` is used for dense supporting copy): Forms, explanations, table values, and workflow instructions. Keep long prose near `50–65ch` where the layout allows.
 - **Label** (600–700, `0.75rem`, `1.25` line-height, modest tracking): Metadata, role labels, status labels, and compact navigation. Uppercase tracking is used selectively for short Latin labels such as roles or quick-action markers.
 
-**The Thai-First Hierarchy Rule.** Preserve natural Thai line wrapping and readable leading. Do not compress Thai labels to fit an English-shaped layout; let controls grow or wrap while retaining the minimum touch target.
+**The Thai-First Hierarchy Rule.** Preserve natural Thai line wrapping and readable leading. Do not compress Thai labels to fit an English-shaped layout; let controls grow or wrap while retaining the minimum touch target. This rule covers copy and controls; fixed-vocabulary chips are identity tokens and stay on one line (see Chips).
 
 ## Layout
 
@@ -274,6 +274,7 @@ Buttons should feel direct, calm, and dependable: one clear action, medium-weigh
 
 - **Style:** The shared `Badge` is compact, border-aware, and normally uses `rounded-md`, `0.5rem` horizontal padding, and `0.75rem` text. Role and status badges may use a pill shape when their compact identity benefits from it.
 - **State:** Use semantic surface/foreground/border combinations for selected, pending, success, warning, or destructive states. A selected tab is not a badge; keep its state in the tab underline pattern.
+- **Wrapping:** Fixed-vocabulary chips (enum labels such as IT status, IT priority, triage state, and leave or stock request status) stay on one line with `whitespace-nowrap shrink-0`; the surrounding layout adapts instead (table scroll, flex-wrap rows). Free-text badges (category names, team or role names, audit labels that can fall back to raw strings) may wrap, so the shared `Badge` keeps `[overflow-wrap:anywhere]`. Render IT status and priority through `ITTicketStatusBadge` / `ITTicketPriorityBadge` and request status through `RequestStatusBadge`.
 
 ### Cards / Containers
 
