@@ -33,14 +33,13 @@ import {
     IT_TICKET_ATTACHMENT_MAX_FILES,
     IT_TICKET_ATTACHMENT_MAX_TOTAL_BYTES,
     IT_TICKET_LIST_DEFAULT_LIMIT,
-    IT_TICKET_STATUS_LABELS,
     IT_TICKET_TITLE_MAX_LENGTH,
     IT_TICKET_TYPE_LABELS,
     IT_TICKET_TYPE_OPTIONS,
     type ITRequesterTicketList,
     type ITPresentationCapabilities,
 } from "../../contracts";
-import type { ITTicketStatus, ITTicketType } from "@prisma/client";
+import type { ITTicketType } from "@prisma/client";
 import {
     createITTicketCreationAttemptSignature,
     validateITTicketAttachmentSelection,
@@ -48,25 +47,17 @@ import {
 } from "./ticket-attachment-client";
 import {
     formatITTicketDate,
-    IT_TICKET_STATUS_STYLES,
     isITTicketType,
     isITTicketResponseRecord,
     parseITRequesterTicket,
     parseITRequesterTicketList,
     readITRequesterError,
 } from "./ticket-presentation";
+import { ITTicketStatusBadge } from "../ITTicketBadges";
 
 type ITRequesterListState =
     | { readonly key: string; readonly kind: "loaded"; readonly list: ITRequesterTicketList }
     | { readonly key: string; readonly kind: "error"; readonly message: string };
-
-function TicketStatus({ status }: { status: ITTicketStatus }): ReactElement {
-    return (
-        <span className={`inline-flex min-h-7 items-center rounded-full px-3 py-1 text-xs font-semibold ${IT_TICKET_STATUS_STYLES[status]}`}>
-            {IT_TICKET_STATUS_LABELS[status]}
-        </span>
-    );
-}
 
 function TicketListSkeleton(): ReactElement {
     return (
@@ -371,7 +362,7 @@ export function ITTicketSelfService({
                                                         </span>
                                                     </span>
                                                     <span className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:shrink-0 sm:justify-end">
-                                                        <TicketStatus status={ticket.status} />
+                                                        <ITTicketStatusBadge status={ticket.status} />
                                                         <span className="text-xs text-content-muted">อัปเดต {formatITTicketDate(ticket.updatedAt)}</span>
                                                     </span>
                                                 </Link>

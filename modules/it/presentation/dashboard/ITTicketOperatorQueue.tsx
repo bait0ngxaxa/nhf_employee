@@ -10,7 +10,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { API_ROUTES, APP_ROUTES } from "@/lib/ssot/routes";
 
 import {
-    IT_TICKET_PRIORITY_LABELS,
     IT_TICKET_PRIORITY_OPTIONS,
     IT_TICKET_STATUS_LABELS,
     IT_TICKET_TYPE_LABELS,
@@ -19,12 +18,9 @@ import {
     type ITOperatorTicket,
     type ITOperatorTicketList,
 } from "../../contracts";
-import type { ITTicketPriority, ITTicketStatus } from "@prisma/client";
 import {
     formatITTicketAge,
     formatITTicketDate,
-    IT_TICKET_PRIORITY_STYLES,
-    IT_TICKET_STATUS_STYLES,
     isITTicketPriority,
     isITTicketStatus,
     isITTicketType,
@@ -32,6 +28,7 @@ import {
     parseITOperatorTicketList,
     readITOperatorError,
 } from "./ticket-presentation";
+import { ITTicketPriorityBadge, ITTicketStatusBadge } from "../ITTicketBadges";
 import {
     IT_OPERATOR_QUEUE_DEFAULT_FILTERS,
     type ITOperatorQueueFilters,
@@ -71,26 +68,10 @@ type ReferenceState =
     | { readonly key: number; readonly kind: "loaded"; readonly value: ITOperatorReferenceData }
     | { readonly key: number; readonly kind: "error"; readonly message: string };
 
-function TicketStatus({ status }: { readonly status: ITTicketStatus }): ReactElement {
-    return (
-        <span className={`inline-flex min-h-7 items-center rounded-full px-3 py-1 text-xs font-semibold ${IT_TICKET_STATUS_STYLES[status]}`}>
-            {IT_TICKET_STATUS_LABELS[status]}
-        </span>
-    );
-}
-
-function TicketPriority({ priority }: { readonly priority: ITTicketPriority }): ReactElement {
-    return (
-        <span className={`inline-flex min-h-7 w-fit items-center rounded-full px-2.5 py-1 text-xs font-semibold ${IT_TICKET_PRIORITY_STYLES[priority]}`}>
-            {IT_TICKET_PRIORITY_LABELS[priority]}
-        </span>
-    );
-}
-
 function TicketTriage({ triaged }: { readonly triaged: boolean }): ReactElement {
     return triaged
-        ? <span className="text-xs font-medium text-emerald-800 dark:text-emerald-200">ประเมินแล้ว</span>
-        : <span className="text-xs font-semibold text-amber-800 dark:text-amber-200">ยังไม่ประเมิน</span>;
+        ? <span className="whitespace-nowrap text-xs font-medium text-emerald-800 dark:text-emerald-200">ประเมินแล้ว</span>
+        : <span className="whitespace-nowrap text-xs font-semibold text-amber-800 dark:text-amber-200">ยังไม่ประเมิน</span>;
 }
 
 function TicketAge({ ticket }: { readonly ticket: ITOperatorTicket }): ReactElement {
@@ -634,16 +615,16 @@ export function ITTicketOperatorQueue({
                                     <table className="w-full min-w-[1420px] border-collapse text-left text-sm">
                                         <thead className="bg-surface-subtle text-xs font-semibold text-content-secondary">
                                             <tr>
-                                                <th scope="col" className="px-4 py-3">Ticket</th>
-                                                <th scope="col" className="px-4 py-3">ผู้แจ้ง</th>
-                                                <th scope="col" className="px-4 py-3">Priority</th>
-                                                <th scope="col" className="px-4 py-3">ประเมิน</th>
-                                                <th scope="col" className="px-4 py-3">สถานะ</th>
-                                                <th scope="col" className="px-4 py-3">ผู้รับผิดชอบ</th>
-                                                <th scope="col" className="px-4 py-3">หมวดหมู่</th>
-                                                <th scope="col" className="px-4 py-3">อายุคำขอ</th>
-                                                <th scope="col" className="px-4 py-3">สร้างเมื่อ</th>
-                                                <th scope="col" className="px-4 py-3">อัปเดตล่าสุด</th>
+                                                <th scope="col" className="whitespace-nowrap px-4 py-3">Ticket</th>
+                                                <th scope="col" className="whitespace-nowrap px-4 py-3">ผู้แจ้ง</th>
+                                                <th scope="col" className="whitespace-nowrap px-4 py-3">Priority</th>
+                                                <th scope="col" className="whitespace-nowrap px-4 py-3">ประเมิน</th>
+                                                <th scope="col" className="whitespace-nowrap px-4 py-3">สถานะ</th>
+                                                <th scope="col" className="whitespace-nowrap px-4 py-3">ผู้รับผิดชอบ</th>
+                                                <th scope="col" className="whitespace-nowrap px-4 py-3">หมวดหมู่</th>
+                                                <th scope="col" className="whitespace-nowrap px-4 py-3">อายุคำขอ</th>
+                                                <th scope="col" className="whitespace-nowrap px-4 py-3">สร้างเมื่อ</th>
+                                                <th scope="col" className="whitespace-nowrap px-4 py-3">อัปเดตล่าสุด</th>
                                             </tr>
                                         </thead>
                                         <tbody className="divide-y divide-border-neutral">
@@ -664,9 +645,9 @@ export function ITTicketOperatorQueue({
                                                             {ticket.requester.departmentNameSnapshot ?? "ไม่ระบุแผนก"}
                                                         </p>
                                                     </td>
-                                                    <td className="px-4 py-4"><TicketPriority priority={ticket.priority} /></td>
+                                                    <td className="px-4 py-4"><ITTicketPriorityBadge priority={ticket.priority} /></td>
                                                     <td className="px-4 py-4"><TicketTriage triaged={ticket.isTriaged} /></td>
-                                                    <td className="px-4 py-4"><TicketStatus status={ticket.status} /></td>
+                                                    <td className="px-4 py-4"><ITTicketStatusBadge status={ticket.status} /></td>
                                                     <td className="max-w-48 px-4 py-4 [overflow-wrap:anywhere]"><TicketAssignment ticket={ticket} /></td>
                                                     <td className="max-w-40 px-4 py-4 [overflow-wrap:anywhere]"><TicketCategory ticket={ticket} /></td>
                                                     <td className="whitespace-nowrap px-4 py-4"><TicketAge ticket={ticket} /></td>
@@ -690,8 +671,8 @@ export function ITTicketOperatorQueue({
                                                     #{ticket.id} · {ticket.title}
                                                 </span>
                                                 <div className="flex flex-wrap items-center justify-end gap-2">
-                                                    <TicketPriority priority={ticket.priority} />
-                                                    <TicketStatus status={ticket.status} />
+                                                    <ITTicketPriorityBadge priority={ticket.priority} />
+                                                    <ITTicketStatusBadge status={ticket.status} />
                                                 </div>
                                             </div>
                                             <p className="mt-1 text-sm text-content-secondary">{IT_TICKET_TYPE_LABELS[ticket.type]}</p>
