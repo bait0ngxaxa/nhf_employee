@@ -1,7 +1,7 @@
 # NHF Employee — ชิปสถานะไม่ตัดบรรทัด และตารางคิว IT
 
 Base: `main` @ `7cd02d41`
-Branch: `fix/status-badge-nowrap` · PR: (เพิ่มหลังเปิด PR)
+Branch: `fix/status-badge-nowrap` · PR: [#47](https://github.com/bait0ngxaxa/nhf_employee/pull/47)
 วันที่ตรวจ: 18 ธันวาคม 2026
 ขอบเขต: UI/style เท่านั้น ไม่เปลี่ยน business logic, API หรือข้อมูล; ไม่มีการ merge หรือ deploy รายละเอียดสาเหตุและการออกแบบอยู่ใน [docs/engineering/status-chip-wrapping.md](../engineering/status-chip-wrapping.md)
 
@@ -39,7 +39,7 @@ Branch: `fix/status-badge-nowrap` · PR: (เพิ่มหลังเปิ�
 - `modules/it/presentation/WordSafeName.tsx` (ใหม่), `modules/it/presentation/dashboard/WordSafeName.test.tsx` (ใหม่)
 - `__tests__/components/dashboard/it-ticket-operator.test.tsx` — เพิ่ม `describe("desktop table layout")` และแก้ assertion เดิมหนึ่งบรรทัด (ด้านล่าง)
 
-### Commit 4: commit ที่มีบันทึกฉบับนี้
+### Commit 4: `91a82d8c080e22391dce9362607bd09a494e6d71`
 
 `docs: record status chip and queue table layout`
 
@@ -75,9 +75,22 @@ test เดิมที่แก้: `it-ticket-operator.test.tsx` บรรท�
 | ตรวจ `git diff` หาอักขระเสีย (U+FFFD) ก่อนแต่ละ commit | ไม่พบ |
 | CSS ที่ Tailwind 4.3.5 ของโครงการสร้าง | `.break-words { overflow-wrap: break-word }`, `.whitespace-nowrap { white-space: nowrap }`, `.min-w-48 { min-width: calc(var(--spacing) * 48) }` |
 
+### Commit 5: commit ที่เพิ่มผล CI ในบันทึกนี้
+
+`docs: record CI for status chip wrapping` — เปลี่ยนเฉพาะไฟล์บันทึกฉบับนี้
+
 ## GitHub CI
 
-(เพิ่มหลัง CI ของ PR รันเสร็จ)
+Run: [50225494539](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/50225494539) · SHA ที่ทดสอบ: `91a82d8c080e22391dce9362607bd09a494e6d71` (commit 4)
+
+| Job | ผลลัพธ์ |
+| --- | --- |
+| Code Quality (รวม architecture checker) | success |
+| Unit Tests | success — 501 files, 5889 tests ผ่าน |
+| Full MySQL Integration | success — 29 files, 256 tests ผ่าน; cleanup ฐานข้อมูลชั่วคราวยืนยันแล้ว (`nhf-integration-50225494539-1` และ `-probe`) |
+| Production Build | success |
+
+commit 5 เปลี่ยนเฉพาะไฟล์บันทึกฉบับนี้ CI ของ HEAD ใหม่ตรวจซ้ำบน PR
 
 ## การตรวจด้วยมือ (manual verification)
 
