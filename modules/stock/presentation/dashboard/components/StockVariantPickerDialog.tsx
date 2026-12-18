@@ -190,7 +190,7 @@ function StockVariantPickerDialogSession({
                     onClose();
                 }}
             >
-                <DialogContent scrollMode="area" className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[720px] md:max-w-[900px]">
+                <DialogContent scrollMode="area" className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(720px,calc(100%-2rem))] md:max-w-[min(900px,calc(100%-2rem))]">
                     <div className="shrink-0 border-b border-border-subtle bg-surface-raised px-4 py-3 pr-12 sm:px-6 sm:py-4">
                         <DialogTitle className="text-base font-semibold text-content-primary sm:text-lg">
                             เลือกรายการย่อยสำหรับเบิก
