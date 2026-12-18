@@ -38,6 +38,14 @@ function getInitialActiveVariantId(
     return variants.find((variant) => variant.id === defaultVariantId)?.id ?? null;
 }
 
+/**
+ * On touch, Radix reports the outside press after the click, when the preview has already closed itself.
+ * The pressed element still tells that the press belonged to the preview and must not close the dialog.
+ */
+function isInsideImagePreview(target: EventTarget | null): boolean {
+    return target instanceof Element && target.closest('[role="dialog"][aria-modal="true"]') !== null;
+}
+
 export function StockVariantPickerDialog({
     item,
     open,
@@ -190,7 +198,15 @@ function StockVariantPickerDialogSession({
                     onClose();
                 }}
             >
-                <DialogContent scrollMode="area" className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(720px,calc(100%-2rem))] md:max-w-[min(900px,calc(100%-2rem))]">
+                <DialogContent
+                    scrollMode="area"
+                    className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(720px,calc(100%-2rem))] md:max-w-[min(900px,calc(100%-2rem))]"
+                    onInteractOutside={(event) => {
+                        if (previewImageUrl || isInsideImagePreview(event.detail.originalEvent.target)) {
+                            event.preventDefault();
+                        }
+                    }}
+                >
                     <div className="shrink-0 border-b border-border-subtle bg-surface-raised px-4 py-3 pr-12 sm:px-6 sm:py-4">
                         <DialogTitle className="text-base font-semibold text-content-primary sm:text-lg">
                             เลือกรายการย่อยสำหรับเบิก

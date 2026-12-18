@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { StockVariantPickerDialog } from "./StockVariantPickerDialog";
@@ -177,5 +177,57 @@ describe("StockVariantPickerDialog", () => {
         expect(screen.getByAltText("เสื้อกิจกรรม")).toHaveAttribute("src", "/stock-101.jpg");
         expect(screen.getByText("เลือกแล้ว 0 รายการ")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "เพิ่ม 0 รายการ (0 ชิ้น)" })).toBeDisabled();
+    });
+
+    describe("image preview inside the dialog", () => {
+        async function renderWithPreview() {
+            const onClose = vi.fn();
+            render(
+                <StockVariantPickerDialog
+                    item={createItem(10, "เสื้อกิจกรรม")}
+                    open
+                    onClose={onClose}
+                    onConfirm={vi.fn()}
+                />,
+            );
+            fireEvent.click(screen.getByRole("button", { name: "ดูรูป เสื้อกิจกรรม แบบพรีวิว" }));
+            // Radix attaches its outside pointerdown listener in a timeout.
+            await new Promise((resolve) => setTimeout(resolve, 0));
+            return { onClose, preview: screen.getByRole("dialog", { name: "พรีวิวรูปวัสดุ" }) };
+        }
+
+        function press(target: Element): void {
+            fireEvent.pointerDown(target);
+            fireEvent.click(target);
+        }
+
+        it("stays open when its image is pressed", async () => {
+            const { onClose, preview } = await renderWithPreview();
+
+            press(within(preview).getByAltText("เสื้อกิจกรรม"));
+
+            expect(preview).toBeInTheDocument();
+            expect(onClose).not.toHaveBeenCalled();
+        });
+
+        it("closes alone when its backdrop is pressed", async () => {
+            const { onClose, preview } = await renderWithPreview();
+
+            press(preview);
+
+            expect(preview).not.toBeInTheDocument();
+            expect(onClose).not.toHaveBeenCalled();
+        });
+
+        it("closes the preview on the first Escape and the dialog on the second", async () => {
+            const { onClose, preview } = await renderWithPreview();
+
+            fireEvent.keyDown(document, { key: "Escape" });
+            expect(preview).not.toBeInTheDocument();
+            expect(onClose).not.toHaveBeenCalled();
+
+            fireEvent.keyDown(document, { key: "Escape" });
+            expect(onClose).toHaveBeenCalledTimes(1);
+        });
     });
 });
