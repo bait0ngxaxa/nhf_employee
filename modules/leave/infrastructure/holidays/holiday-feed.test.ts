@@ -68,8 +68,28 @@ it("rolls over in Bangkok and parses flags strictly", () => {
 
 it("gives failures precedence over the 48h warning", () => {
     const now = new Date(48 * 3600_000);
-    expect(holidayHealth(true, new Date(0), "CREATED", now)).toBe("READY");
-    expect(holidayHealth(true, new Date(-1), "UNCHANGED", now)).toBe("STALE");
-    expect(holidayHealth(true, new Date(-1), "FAILED", now)).toBe("DEGRADED");
-    expect(holidayHealth(false, null, "FAILED", now)).toBe("UNAVAILABLE");
+    expect(holidayHealth(true, new Date(0), "CREATED", now).health).toBe("READY");
+    expect(holidayHealth(true, new Date(-1), "UNCHANGED", now).health).toBe("STALE");
+    expect(holidayHealth(true, new Date(-1), "FAILED", now).health).toBe("DEGRADED");
+    expect(holidayHealth(false, null, "FAILED", now).health).toBe("UNAVAILABLE");
+});
+
+it.each([
+    [3600000, "UPDATED", "READY", false, 1],
+    [48 * 3600000, "UNCHANGED", "READY", false, 48],
+    [48 * 3600000 + 1, "UNCHANGED", "STALE", true, 48],
+    [3600000, "FAILED", "DEGRADED", false, 1],
+    [96 * 3600000, "FAILED", "DEGRADED", true, 96],
+    [96 * 3600000, "RUNNING", "DEGRADED", true, 96],
+    [-1000, "CREATED", "READY", false, 0],
+    [4440000, "UPDATED", "READY", false, 1.23],
+] as const)("reports freshness at %i ms for %s", (elapsed, outcome, health, isStale, ageHours) => {
+    expect(holidayHealth(true, new Date(0), outcome, new Date(elapsed))).toEqual({ health, isStale, ageHours });
+});
+
+it("withholds freshness without a valid snapshot and verification time", () => {
+    const unknown = { health: "UNAVAILABLE", isStale: null, ageHours: null };
+    expect(holidayHealth(false, null, undefined, new Date(0))).toEqual(unknown);
+    expect(holidayHealth(true, null, "CREATED", new Date(0))).toEqual(unknown);
+    expect(holidayHealth(false, new Date(0), "FAILED", new Date(1))).toEqual(unknown);
 });

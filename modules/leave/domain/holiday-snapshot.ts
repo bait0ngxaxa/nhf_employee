@@ -60,9 +60,17 @@ export function holidayChanges(previous: HolidayContent | undefined, next: Holid
     };
 }
 
-export function holidayHealth(valid: boolean, verifiedAt: Date | null, outcome: string | undefined, now: Date):
-    "UNAVAILABLE" | "DEGRADED" | "STALE" | "READY" {
-    if (!valid || !verifiedAt) return "UNAVAILABLE";
-    if (outcome === "FAILED" || outcome === "RUNNING") return "DEGRADED";
-    return now.getTime() - verifiedAt.getTime() > 48 * 3600_000 ? "STALE" : "READY";
+const HOUR_MS = 3_600_000;
+const STALE_AFTER_MS = 48 * HOUR_MS;
+
+export function holidayHealth(valid: boolean, verifiedAt: Date | null, outcome: string | undefined, now: Date): {
+    health: "UNAVAILABLE" | "DEGRADED" | "STALE" | "READY";
+    isStale: boolean | null;
+    ageHours: number | null;
+} {
+    if (!valid || !verifiedAt) return { health: "UNAVAILABLE", isStale: null, ageHours: null };
+    const elapsed = Math.max(0, now.getTime() - verifiedAt.getTime());
+    const isStale = elapsed > STALE_AFTER_MS;
+    const health = outcome === "FAILED" || outcome === "RUNNING" ? "DEGRADED" : isStale ? "STALE" : "READY";
+    return { health, isStale, ageHours: Number((elapsed / HOUR_MS).toFixed(2)) };
 }

@@ -38,9 +38,8 @@ export async function activeHolidaySnapshot(db: PrismaClient, year: number): Pro
     return validate(state?.active ?? null);
 }
 
-interface HolidayStatus {
+interface HolidayStatus extends ReturnType<typeof holidayHealth> {
     year: number;
-    health: ReturnType<typeof holidayHealth>;
     version: number | null;
     source: LeaveHolidaySnapshot["source"] | null;
     createdAt: Date | null;
@@ -63,7 +62,7 @@ export async function holidayStatus(db: PrismaClient, years: number[], now: Date
         const snapshot = validate(state?.active ?? null);
         const verifiedAt = state?.verifiedAt ?? null;
         return {
-            year, health: holidayHealth(!!snapshot, verifiedAt, state?.outcome, now),
+            year, ...holidayHealth(!!snapshot, verifiedAt, state?.outcome, now),
             version: snapshot?.version ?? null, source: snapshot?.source ?? null,
             createdAt: snapshot?.createdAt ?? null, verifiedAt, verifiedBy: state?.verifiedBy ?? null,
             attemptedAt: state?.attemptedAt ?? null, outcome: state?.outcome ?? null,

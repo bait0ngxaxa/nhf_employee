@@ -88,14 +88,19 @@ it("keeps dry run and status read-only and isolates partial and full source fail
     expect(fetch).not.toHaveBeenCalled();
     const output = execFileSync(process.execPath, ["--import", "tsx", "modules/leave/cli/holidays.ts", "status", "--year", "2029"],
         { encoding: "utf8", timeout: 10000 });
-    expect(JSON.parse(output)).toMatchObject({ year: 2029, health: "READY", version: 1 });
+    expect(JSON.parse(output)).toMatchObject({ year: 2029, health: "READY", version: 1, isStale: false, ageHours: expect.any(Number) });
     expect(await state(2029)).toEqual(before);
+    await db.leaveHolidayState.update({ where: { year: 2029 }, data: { verifiedAt: new Date(0) } });
+    expect(await runHolidayCommand(db, { ...options, years: [2029], command: "status" }, log)).toBe(1);
     expect(await run([2029])).toBe(0);
     const good = await state(2029);
+    expect(good).toMatchObject({ outcome: "UNCHANGED", activeVersion: 1 });
+    expect(await holidayStatus(db, [2029], new Date())).toMatchObject([{ health: "READY", isStale: false }]);
     fetch.mockRejectedValue(new Error("offline"));
     expect(await run([2029])).toBe(1);
     expect(await state(2029)).toMatchObject({ verifiedAt: good.verifiedAt, activeVersion: 1 });
-    expect(await holidayStatus(db, [2029], new Date())).toMatchObject([{ health: "DEGRADED" }]);
+    expect(await holidayStatus(db, [2029], new Date())).toMatchObject([{ health: "DEGRADED", isStale: false }]);
+    expect(await runHolidayCommand(db, { ...options, years: [2029], command: "status" }, log)).toBe(1);
 });
 
 function candidateFor(year: number, name?: string): typeof a {
@@ -149,7 +154,7 @@ it.each([
     fetch.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
     expect(await run()).toBe(1);
     expect(await state(year)).toMatchObject({ activeVersion: 3, verifiedAt: original.verifiedAt, outcome: "FAILED" });
-    expect(await holidayStatus(db, [year], new Date())).toMatchObject([{ health: "UNAVAILABLE" }]);
+    expect(await holidayStatus(db, [year], new Date())).toMatchObject([{ health: "UNAVAILABLE", isStale: null, ageHours: null }]);
     log.mockClear();
     expect(await run()).toBe(0);
     expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ ...recovery, dryRun: false });
