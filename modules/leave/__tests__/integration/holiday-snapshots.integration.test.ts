@@ -97,3 +97,106 @@ it("keeps dry run and status read-only and isolates partial and full source fail
     expect(await state(2029)).toMatchObject({ verifiedAt: good.verifiedAt, activeVersion: 1 });
     expect(await holidayStatus(db, [2029], new Date())).toMatchObject([{ health: "DEGRADED" }]);
 });
+
+function candidateFor(year: number, name?: string): typeof a {
+    return { ...a, content: holidayContent(year, events.map(event => ({
+        ...event, date: event.date.replace("2026", String(year)), name: name ?? event.name,
+    }))) };
+}
+
+async function seedHistory(year: number): Promise<void> {
+    for (const attempt of ["one", "two", "three"]) {
+        await reserveYear(db, year, attempt);
+        await publishYear(db, candidateFor(year, attempt === "three" ? undefined : attempt), attempt);
+    }
+}
+
+const history = (year: number) => db.leaveHolidaySnapshot.findMany({
+    where: { year }, orderBy: { version: "asc" }, include: { events: { orderBy: { id: "asc" } } },
+});
+
+it.each([
+    [2032, "hash"], [2033, "missing event"], [2034, "changed event"],
+] as const)("recovers %i after %s without comparing or rewriting damaged history", async (year, damage) => {
+    await seedHistory(year);
+    const third = (await history(year))[2];
+    const where = { id: third.events[0].id };
+    if (damage === "hash") {
+        await db.leaveHolidaySnapshot.update({ where: { id: third.id }, data: { contentHash: "0".repeat(64) } });
+    } else if (damage === "missing event") {
+        await db.leaveHolidayEvent.delete({ where });
+    } else {
+        await db.leaveHolidayEvent.update({ where, data: { name: "mutated" } });
+    }
+    const before = await history(year);
+    const original = await state(year);
+    expect(await activeHolidaySnapshot(db, year)).toBeNull();
+    expect(await historicalHolidaySnapshot(db, third.id)).toBeNull();
+    const log = vi.fn();
+    const run = (dryRun = false) => runHolidayCommand(db, { command: "sync", years: [year], current: year, dryRun }, log);
+    const fetch = vi.fn(async () => new Response(fixture.replaceAll("2026", String(year)),
+        { headers: { "Content-Type": "text/calendar" } }));
+    vi.stubGlobal("fetch", fetch);
+    const recovery = {
+        result: "UPDATED", recovered: true, previousVersion: 3, version: 4, recoveryReason: "invalid-active-snapshot",
+        added: null, removed: null, classificationChanges: null, previousPublicCount: null,
+    };
+    expect(await run(true)).toBe(0);
+    expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ ...recovery, dryRun: true });
+    expect(await history(year)).toEqual(before);
+    expect(await state(year)).toEqual(original);
+
+    fetch.mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
+    expect(await run()).toBe(1);
+    expect(await state(year)).toMatchObject({ activeVersion: 3, verifiedAt: original.verifiedAt, outcome: "FAILED" });
+    expect(await holidayStatus(db, [year], new Date())).toMatchObject([{ health: "UNAVAILABLE" }]);
+    log.mockClear();
+    expect(await run()).toBe(0);
+    expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ ...recovery, dryRun: false });
+    expect(await activeHolidaySnapshot(db, year)).toMatchObject({ version: 4, content: candidateFor(year).content });
+    expect(await holidayStatus(db, [year], new Date())).toMatchObject([{ health: "READY" }]);
+    expect(await run()).toBe(0);
+    expect(await state(year)).toMatchObject({ activeVersion: 4, outcome: "UNCHANGED" });
+    const after = await history(year);
+    expect(after).toHaveLength(4);
+    expect(after.slice(0, 3)).toEqual(before);
+    expect(await historicalHolidaySnapshot(db, third.id)).toBeNull();
+});
+
+it("rolls back partial recovery and fences competing recovery clients", async () => {
+    const year = 2035;
+    await seedHistory(year);
+    const candidate = candidateFor(year);
+    const { content } = candidate;
+    await db.leaveHolidayEvent.delete({ where: { id: (await history(year))[2].events[0].id } });
+    const before = await history(year);
+    await reserveYear(db, year, "broken");
+    const pending = await state(year);
+    const duplicate = { ...content, events: [...content.events, content.events[0]] };
+    await expect(publishYear(db, { ...candidate, content: duplicate }, "broken")).rejects.toMatchObject({ code: "P2002" });
+    expect(await state(year)).toEqual(pending);
+    expect(await history(year)).toEqual(before);
+    await reserveYear(db, year, "old");
+    await reserveYear(other, year, "new");
+    const [old, winner] = await Promise.allSettled([
+        publishYear(db, candidateFor(year, "late"), "old"), publishYear(other, candidate, "new"),
+    ]);
+    expect(old.status).toBe("rejected");
+    expect(winner).toMatchObject({ status: "fulfilled", value: { recovered: true, version: 4 } });
+    await expect(publishYear(db, candidateFor(year, "late"), "old")).rejects.toThrow("superseded");
+    expect(await failYear(db, year, "old", "late")).toBe(false);
+    expect(await state(year)).toMatchObject({ activeVersion: 4, outcome: "UPDATED", failure: null });
+    expect(await history(year)).toHaveLength(4);
+});
+
+it.each([[2036, null], [2037, 1]] as const)("allocates after all history for %i with pointer %s", async (year, activeVersion) => {
+    await seedHistory(year);
+    const before = await history(year);
+    await db.leaveHolidayState.update({ where: { year }, data: { activeVersion } });
+    await reserveYear(db, year, "recover");
+    expect(await publishYear(db, candidateFor(year, "one"), "recover")).toMatchObject({
+        recovered: true, recoveryReason: "inconsistent-active-pointer", previousVersion: activeVersion, version: 4,
+    });
+    expect((await history(year)).slice(0, 3)).toEqual(before);
+    expect((await state(year)).activeVersion).toBe(4);
+});

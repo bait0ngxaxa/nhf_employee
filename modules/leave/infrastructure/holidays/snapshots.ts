@@ -88,7 +88,17 @@ export async function failYear(db: PrismaClient, year: number, attempt: string, 
     return result.count === 1;
 }
 
-type Publication = ReturnType<typeof holidayChanges> & {
+type Comparison = ReturnType<typeof holidayChanges> | {
+    recovered: true;
+    previousVersion: number | null;
+    recoveryReason: "invalid-active-snapshot" | "inconsistent-active-pointer";
+    added: null;
+    removed: null;
+    classificationChanges: null;
+    previousPublicCount: null;
+};
+
+type Publication = Comparison & {
     year: number;
     result: "CREATED" | "UPDATED" | "UNCHANGED";
     version: number;
@@ -103,32 +113,49 @@ type Publication = ReturnType<typeof holidayChanges> & {
 export async function publishYear(db: PrismaClient, candidate: Candidate, attempt?: string): Promise<Publication> {
     const { source, content, fallbackReason } = candidate;
     const { year } = content;
-    const previous = await activeHolidaySnapshot(db, year);
-    const result = !previous ? "CREATED" : previous.contentHash === content.contentHash ? "UNCHANGED" : "UPDATED";
-    const version = (previous?.version ?? 0) + (result === "UNCHANGED" ? 0 : 1);
-    if (attempt) {
-        await db.$transaction(async tx => {
-            // Conditional write holds the year row until commit. Losing the fence invalidates the comparison.
-            const claim = await tx.leaveHolidayState.updateMany({
-                where: { year, attempt, outcome: "RUNNING", activeVersion: previous?.version ?? null },
-                data: { outcome: result, verifiedBy: source, verifiedAt: new Date() },
-            });
-            if (!claim.count) throw new Error("Holiday attempt superseded or invalid active snapshot");
-            if (result === "UNCHANGED") return;
-            await tx.leaveHolidaySnapshot.create({
-                data: {
-                    year, version, source, contentHash: content.contentHash,
-                    events: { createMany: { data: content.events.map(e => ({
-                        identity: e.identity, date: toUtcDate(e.date), name: e.name, classification: stored[e.classification],
-                    })) } },
-                },
-            });
-            await tx.leaveHolidayState.update({ where: { year }, data: { activeVersion: version } });
+    const { result, version, comparison } = await db.$transaction(async tx => {
+        const state = await tx.leaveHolidayState.findUnique({ where: { year }, include });
+        const activeVersion = state?.activeVersion ?? null;
+        const previous = validate(state?.active ?? null);
+        const latest = await tx.leaveHolidaySnapshot.findFirst({
+            where: { year }, orderBy: { version: "desc" }, select: { version: true },
         });
-    }
+        // Never promote history implicitly or trust the stored hash of an invalid snapshot.
+        const inconsistent = activeVersion !== (latest?.version ?? null);
+        const recovering = inconsistent || (activeVersion !== null && !previous);
+        const result: Publication["result"] = recovering ? "UPDATED" : !previous ? "CREATED"
+            : previous.contentHash === content.contentHash ? "UNCHANGED" : "UPDATED";
+        const version = result === "UNCHANGED" && previous ? previous.version
+            : Math.max(latest?.version ?? 0, activeVersion ?? 0) + 1;
+        const comparison: Comparison = recovering ? {
+            recovered: true, previousVersion: activeVersion,
+            recoveryReason: inconsistent ? "inconsistent-active-pointer" : "invalid-active-snapshot",
+            added: null, removed: null, classificationChanges: null, previousPublicCount: null,
+        } : holidayChanges(previous?.content, content);
+        const plan = { result, version, comparison } as const;
+        if (!attempt) return plan;
+
+        // Conditional write holds the year row until commit. Losing the fence invalidates the comparison.
+        const claim = await tx.leaveHolidayState.updateMany({
+            where: { year, attempt, outcome: "RUNNING", activeVersion },
+            data: { outcome: result, verifiedBy: source, verifiedAt: new Date() },
+        });
+        if (!claim.count) throw new Error("Holiday attempt superseded or invalid active snapshot");
+        if (result === "UNCHANGED") return plan;
+        await tx.leaveHolidaySnapshot.create({
+            data: {
+                year, version, source, contentHash: content.contentHash,
+                events: { createMany: { data: content.events.map(e => ({
+                    identity: e.identity, date: toUtcDate(e.date), name: e.name, classification: stored[e.classification],
+                })) } },
+            },
+        });
+        await tx.leaveHolidayState.update({ where: { year }, data: { activeVersion: version } });
+        return plan;
+    });
     return {
         year, result, version, source, fallbackReason, events: content.events.length,
         publicDates: content.publicDates.size, unverified: content.unverified, observances: content.observances,
-        ...holidayChanges(previous?.content, content),
+        ...comparison,
     };
 }
