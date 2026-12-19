@@ -1101,10 +1101,19 @@ Tunnel rule จะเป็นแบบใด
 
 ## Leave holiday sync
 
-1. ใช้บัญชีระบบของแอปใน release directory ที่มี source, tsconfig และ package.json ติดตั้ง Node รุ่นเดียวกับ CI แล้วรัน `npm ci --include=dev` และ `npx prisma generate` ให้คง tsx ใน devDependencies ไว้บนเครื่องที่รันงาน ห้าม prune หรือใช้เฉพาะ standalone bundle
+ใช้ขั้นตอน deploy ปกติเดิม รวมถึง `npm ci`, `npx prisma generate`, `npx prisma migrate deploy` และ `npm run build` ไม่ต้องซิงก์วันหยุดทุกครั้งที่ deploy
+
+CLI วันหยุดใช้ `tsx` ที่มีอยู่แล้วเช่นเดียวกับเครื่องมืออื่นใน repository ตามค่าเริ่มต้น [npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci/#omit) ติดตั้ง devDependencies ด้วย เครื่องที่รันงานต้องเก็บ `tsx` และแพ็กเกจที่จำเป็นไว้ การตั้ง `NODE_ENV=production` ใน shell ขณะติดตั้ง การตั้งค่า npm ให้ละเว้น dev การใช้ `npm ci --omit=dev` หรือการ [prune](https://docs.npmjs.com/cli/v11/commands/npm-prune/) ที่ตัด dev ภายหลังอาจทำให้ขาด `tsx` หากสภาพแวดล้อมติดตั้งละเว้น dev จึงค่อยเลือกใช้ `npm ci --include=dev` เพื่อให้รัน CLI ได้ การตั้ง `NODE_ENV=production` เฉพาะในแอปบน PM2 ไม่มีผลอัตโนมัติต่อ shell ที่แยกมารันคำสั่ง deploy
+
+### ตั้งค่าครั้งแรก
+
+1. ใช้บัญชีระบบของแอปใน release directory ที่มี source, tsconfig และ package.json ใช้ Node รุ่นเดียวกับ CI และตรวจว่าได้ติดตั้ง dependencies และสร้าง Prisma Client ตามขั้นตอนปกติแล้ว
 2. ตรวจ DATABASE_URL สำหรับฐานเป้าหมายตามขั้นตอน deploy สำรองข้อมูลก่อน `npx prisma migrate deploy` แล้วตรวจ `npx prisma migrate status` ให้รวม 20261219030000_leave_holiday_snapshots การ migrate ไม่ติดต่อ Google
 3. ใน environment เดียวกันรัน `npm run leave:holidays:sync -- --dry-run` เพื่อเทียบโดยไม่เขียน แล้ว `npm run leave:holidays:sync` และ `npm run leave:holidays:status` ตรวจ period current และ next แยกกันให้ READY ช่วงปกติคือปีกรุงเทพฯ ±2 ปี เก็บประวัตินอกช่วงไว้ เลือกปีเดียวด้วย `-- --year 2027` ทั้งสองคำสั่ง และเติม `--dry-run` หลังปีได้เฉพาะ sync ใช้ปี ค.ศ. 1900–9999
-4. ตั้ง crontab ของบัญชีแอปเพียงแห่งเดียว แยกจาก PM2 ตัวอย่างสำหรับเครื่องที่ cron ใช้ Asia/Bangkok หาก host เป็น UTC ใช้ `0 20 * * *` (วันก่อนหน้า) ตรวจ timedatectl และเวลาจริงของ daemon การตั้ง TZ ใน shell อย่างเดียวไม่เปลี่ยนเวลาที่ cron เรียก
+
+### งานประจำวันและการติดตามผล
+
+1. ตั้ง crontab ของบัญชีแอปเพียงแห่งเดียว แยกจาก PM2 ตัวอย่างสำหรับเครื่องที่ cron ใช้ Asia/Bangkok หาก host เป็น UTC ใช้ `0 20 * * *` (วันก่อนหน้า) ตรวจ timedatectl และเวลาจริงของ daemon การตั้ง TZ ใน shell อย่างเดียวไม่เปลี่ยนเวลาที่ cron เรียก
 
 ```cron
 0 3 * * * /usr/bin/flock -n /absolute/run/holiday.lock /bin/bash /absolute/bin/holiday-sync >> /absolute/log/holiday.log 2>&1 || /usr/bin/logger -p user.err "Leave holiday sync failed or busy"
@@ -1122,5 +1131,23 @@ export DATABASE_URL
 /absolute/nvm/versions/node/v24.22.1/bin/npm run leave:holidays:sync
 ```
 
-5. ทดสอบ wrapper ด้วยบัญชีเดียวกัน ตรวจ syslog, log รายปีและเวลารอบถัดไปหลัง 03:00 ให้ระบบเฝ้าระวังตรวจ exit ของ wrapper และ status ด้วย sync คืน 0 เมื่อผ่านทุกปี, 1 เมื่อมีปีล้มเหลวหรือระบบขัดข้อง, 2 เมื่อ argument ผิด status อ่านฐานอย่างเดียว คืน 0 เมื่อทุกปี READY, 1 หากมีคำเตือนหรืออ่านไม่สำเร็จ, 2 เมื่อ argument ผิด
-6. ลำดับสถานะคือ UNAVAILABLE เมื่อไม่มีรุ่นถูกต้องหรือไม่มีเวลายืนยัน, DEGRADED เมื่อยังมีข้อมูลแต่ FAILED หรือ RUNNING, STALE เมื่อยืนยันเกิน 48 ชั่วโมง, READY ในกรณีอื่น ไม่มีผลบล็อกการลา หากผิดปกติตรวจ network, สิทธิ์ฐานข้อมูล, failure (ไทย/อังกฤษตามลำดับ) และความต่างของวัน แล้ว sync เฉพาะปีและตรวจ status ซ้ำ งานใหม่แทนที่งานค้างได้ หากต้องย้อน release ให้หยุด cron ก่อน คงตารางและประวัติไว้ แก้สาเหตุแล้วซิงก์ข้อมูลที่ผ่านการตรวจอีกครั้ง ห้ามแก้รุ่นเก่าหรือล้างฐาน
+2. ทดสอบ wrapper ด้วยบัญชีเดียวกัน ตรวจ syslog, log รายปีและเวลารอบถัดไปหลัง 03:00 ให้ระบบเฝ้าระวังตรวจ exit ของ wrapper และ status ด้วย sync คืน 0 เมื่อผ่านทุกปี, 1 เมื่อมีปีล้มเหลวหรือระบบขัดข้อง, 2 เมื่อ argument ผิด status อ่านฐานอย่างเดียว คืน 0 เมื่อทุกปี READY, 1 หากมีคำเตือนหรืออ่านไม่สำเร็จ, 2 เมื่อ argument ผิด
+3. ลำดับสถานะคือ UNAVAILABLE เมื่อไม่มีรุ่นถูกต้องหรือไม่มีเวลายืนยัน, DEGRADED เมื่อยังมีข้อมูลแต่ FAILED หรือ RUNNING, STALE เมื่อยืนยันเกิน 48 ชั่วโมง, READY ในกรณีอื่น ไม่มีผลบล็อกการลา หากผิดปกติตรวจ network, สิทธิ์ฐานข้อมูล, failure (ไทย/อังกฤษตามลำดับ) และความต่างของวัน แล้ว sync เฉพาะปีและตรวจ status ซ้ำ งานใหม่แทนที่งานค้างได้ หากต้องย้อน release ให้หยุด cron ก่อน คงตารางและประวัติไว้ แก้สาเหตุแล้วซิงก์ข้อมูลที่ผ่านการตรวจอีกครั้ง ห้ามแก้รุ่นเก่าหรือล้างฐาน
+
+### กู้คืนข้อมูลรายปี
+
+หากพบ UNAVAILABLE ให้ตรวจแหล่งข้อมูลและฐานข้อมูล แล้วลอง `npm run leave:holidays:sync -- --year 2027 --dry-run` โดยระบุปีที่มีปัญหา ตัวอย่างบางฟิลด์เมื่อรุ่น 3 เสียและเป็นรุ่นสูงสุด
+
+```json
+{"dryRun":true,"year":2027,"result":"UPDATED","recovered":true,"previousVersion":3,"version":4,"recoveryReason":"invalid-active-snapshot","added":null,"removed":null,"classificationChanges":null,"previousPublicCount":null}
+```
+
+Dry-run อ่านสถานะโดยไม่จองสิทธิ์หรือเขียนฐานข้อมูล ผลอาจเปลี่ยนหากงานอื่นเผยแพร่ระหว่างนั้น รันคำสั่งเดิมโดยเอา `--dry-run` ออก แล้วตรวจ `npm run leave:holidays:status -- --year 2027` หากต้นทางไม่ผ่านหรือ transaction ล้มเหลว ระบบคงตัวชี้และเวลายืนยันเดิมไว้ รุ่นที่เสียยังคงอ่านเป็น UNAVAILABLE ให้แก้สาเหตุและลองใหม่ หากพบ `inconsistent-active-pointer` ให้ตรวจสาเหตุที่ตัวชี้หายหรือไม่ตรงรุ่นสูงสุดด้วย
+
+ตัวอย่างบางฟิลด์จาก status เมื่อการซิงก์ล่าสุดล้มเหลวแต่รุ่นเดิมยังผ่านการตรวจ
+
+```json
+{"year":2027,"health":"DEGRADED","isStale":true,"ageHours":96,"outcome":"FAILED","version":3}
+```
+
+`ageHours` วัดจาก verifiedAt ปัดเป็นทศนิยมสองตำแหน่งและไม่ต่ำกว่าศูนย์ `isStale` ใช้เวลาจริงก่อนปัดเศษ ครบ 48 ชั่วโมงพอดียังสด เกินแม้ 1 มิลลิวินาทีถือว่าเก่า ตรวจฟิลด์นี้แยกจาก DEGRADED ได้ทั้งกรณี FAILED และ RUNNING เมื่อไม่มีรุ่นที่ผ่านการตรวจหรือไม่มี verifiedAt ทั้งสองฟิลด์เป็น null
