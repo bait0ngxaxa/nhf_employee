@@ -26,6 +26,8 @@
     "line:richmenu:provision": "tsx scripts/line-rich-menu.ts provision",
     "line:richmenu:set-default": "tsx scripts/line-rich-menu.ts set-default",
     "line:flex:validate-contract": "tsx scripts/validate-line-flex-boundaries.ts",
+    "leave:holidays:sync": "tsx modules/leave/cli/holidays.ts sync",
+    "leave:holidays:status": "tsx modules/leave/cli/holidays.ts status",
     "stock:audit": "tsx scripts/stock-inventory-audit.ts",
     "stock:audit:strict": "tsx scripts/stock-inventory-audit.ts --fail-on-error"
   },

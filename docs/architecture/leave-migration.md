@@ -297,3 +297,9 @@ compiled successfully and generated all 88 static pages, covering the client
 bundle regression missed during E2. The configured MySQL integration suite
 passed 10 files and 65 tests; its first run encountered a transient fixture
 setup deadlock, and an unchanged rerun passed with no pending migrations.
+
+## Holiday snapshots
+
+The standalone Leave CLI loads the application command directly so scheduled work never initializes Next.js caching. The server entry exposes activeHolidaySnapshot, historicalHolidaySnapshot and holidayStatus. A missing or invalid snapshot yields null. Valid reads include the immutable id, year, version and content.publicDates. PR 2 can pin the selected id per year and use historical reads for reproducibility. No calculation or request changes belong to this phase.
+
+Each year has one state row referencing (year, version) with restrictive foreign keys. Before any shared download each writer inserts a new row or replaces the previous attempt UUID on the existing row. Reservation order defines precedence. A crash can leave RUNNING but never blocks a later reservation. After validation outside the transaction, a conditional update on the UUID, RUNNING outcome and compared active version locks the row. Snapshot creation, nested event insertion, pointer change and verification commit together per year. On rollback a separate conditional failure update preserves the previous pointer and verification. A superseded process cannot publish or mark its successor failed. A database outage can prevent failure recording, so monitor command exits too. No history pruning or mutation is scheduled.

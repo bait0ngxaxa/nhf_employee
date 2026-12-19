@@ -151,11 +151,11 @@ export function parseGoogleHolidayReference(ics: string, year: number): HolidayR
     }
 }
 
-async function fetchSource(year: number, url: string): Promise<HolidayReference> {
+export async function downloadHolidayFeed(source: "GOOGLE_TH" | "GOOGLE_EN"): Promise<string> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
-        const response = await fetch(url, {
+        const response = await fetch(source === "GOOGLE_TH" ? THAI_SOURCE_URL : SOURCE_URL, {
             signal: controller.signal,
             redirect: "error",
             cache: "no-store",
@@ -190,7 +190,7 @@ async function fetchSource(year: number, url: string): Promise<HolidayReference>
                 reader.releaseLock();
             }
         }
-        return parseGoogleHolidayReference(text, year);
+        return text;
     } catch (error) {
         if (controller.signal.aborted) throw new HolidayReferenceError("timeout");
         if (error instanceof HolidayReferenceError) throw error;
@@ -202,9 +202,9 @@ async function fetchSource(year: number, url: string): Promise<HolidayReference>
 
 export async function fetchGoogleHolidayReference(year: number): Promise<HolidayReference> {
     try {
-        return await fetchSource(year, THAI_SOURCE_URL);
+        return parseGoogleHolidayReference(await downloadHolidayFeed("GOOGLE_TH"), year);
     } catch {
         // Each source must independently satisfy all parser and coverage safeguards.
-        return fetchSource(year, SOURCE_URL);
+        return parseGoogleHolidayReference(await downloadHolidayFeed("GOOGLE_EN"), year);
     }
 }
