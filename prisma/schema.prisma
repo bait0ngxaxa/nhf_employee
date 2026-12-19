@@ -1275,3 +1275,58 @@ model Announcement {
   author      User?    @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: SetNull)
   updatedBy   User?    @relation("AnnouncementUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
 }
+
+enum LeaveHolidaySource {
+  GOOGLE_TH
+  GOOGLE_EN
+}
+
+enum LeaveHolidayClassification {
+  PUBLIC_HOLIDAY @map("public-holiday")
+  OBSERVANCE     @map("observance")
+  UNVERIFIED     @map("unverified")
+}
+
+model LeaveHolidaySnapshot {
+  id          String              @id @default(cuid())
+  year        Int
+  version     Int
+  source      LeaveHolidaySource
+  contentHash String              @db.Char(64)
+  createdAt   DateTime            @default(now())
+  events      LeaveHolidayEvent[]
+  activeFor   LeaveHolidayState?
+
+  @@unique([year, version])
+  @@map("leave_holiday_snapshots")
+}
+
+model LeaveHolidayEvent {
+  id             String                     @id @default(cuid())
+  snapshotId     String
+  snapshot       LeaveHolidaySnapshot       @relation(fields: [snapshotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  date           DateTime                   @db.Date
+  name           String                     @db.VarChar(500)
+  classification LeaveHolidayClassification
+  identity       String                     @db.Char(64)
+
+  @@unique([snapshotId, identity])
+  @@index([snapshotId, date])
+  @@index([snapshotId, classification, date])
+  @@map("leave_holiday_events")
+}
+
+model LeaveHolidayState {
+  year          Int                   @id
+  activeVersion Int?
+  active        LeaveHolidaySnapshot? @relation(fields: [year, activeVersion], references: [year, version], onDelete: Restrict, onUpdate: Restrict)
+  attempt       String                @db.Char(36)
+  attemptedAt   DateTime
+  verifiedAt    DateTime?
+  verifiedBy    LeaveHolidaySource?
+  outcome       String                @db.VarChar(16)
+  failure       String?               @db.VarChar(64)
+
+  @@unique([year, activeVersion])
+  @@map("leave_holiday_states")
+}

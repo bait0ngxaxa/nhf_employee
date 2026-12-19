@@ -94,6 +94,9 @@ export type {
     LeaveReportScopeAvailability,
 } from "./application/types";
 
+// Server-owned holiday reads.
+export { activeHolidaySnapshot, historicalHolidaySnapshot, holidayStatus } from "./infrastructure/holidays/snapshots";
+
 // HTTP adapters and response serializers used by the existing route families.
 export { getHolidayReferenceResponse } from "./server/holiday-reference-api";
 export {
