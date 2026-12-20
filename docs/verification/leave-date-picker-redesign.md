@@ -56,7 +56,16 @@ MySQL integration ไม่ได้รันในเครื่อง ตร�
 
 ## GitHub CI
 
-รอผล
+Run: [50590091239](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/50590091239) · SHA ที่ทดสอบ: `4c228a70953791593fb0e4b408e19e43fce0b0b6` (commit 4)
+
+| Job | ผลลัพธ์ |
+| --- | --- |
+| Code Quality (รวม architecture checker) | success |
+| Unit Tests | success — 507 files, 6023 tests ผ่าน |
+| Full MySQL Integration | success — 30 files, 272 tests ผ่าน; cleanup ยืนยันแล้ว |
+| Production Build | success |
+
+commit ถัดไปเปลี่ยนเฉพาะบันทึกฉบับนี้ ผล CI ของ HEAD สุดท้ายตรวจบน PR #52
 
 ## ตรวจด้วยเบราว์เซอร์
 
