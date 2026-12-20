@@ -66,3 +66,13 @@ describe("leave report model", () => {
         expect(rows.summaryRows[0]?.approvedRequestCount).toBe(0);
     });
 });
+
+it("keeps the stored total separate from the filtered historical allocation", () => {
+    const request = exportRequest({ durationHalfDays: 8, publicDates: new Set(["2031-06-02"]) });
+    const rows = buildLeaveReportRows(workbookInput({ fromMonth: 6, toMonth: 6, requests: [request] }));
+    expect(rows.detailRows[0]).toMatchObject({ requestedDays: 4, effectiveDays: 2 });
+    expect(rows.monthlyRows[0]).toMatchObject({ months: { 6: 2 }, total: 2 });
+    const damaged = buildLeaveReportRows(workbookInput({ requests: [{ ...request, publicDates: null }] }));
+    expect(damaged.monthlyRows).toEqual([]);
+    expect(damaged.detailRows[0]?.status).toContain("ตรวจสอบยอดรายเดือนไม่ได้");
+});

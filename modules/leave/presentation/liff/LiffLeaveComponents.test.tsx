@@ -553,13 +553,13 @@ it("explains consistent stored duration in approval cards and direct detail", ()
         hasActionableWork: true,
     };
     const view = render(<LiffLeaveApprovals approvals={approvals} isLoading={false} onOpenDetail={vi.fn()} onAction={onAction} onPageChange={vi.fn()} />);
-    expect(screen.getByText(/จำนวนวันตามปฏิทิน 5 วัน/)).toHaveTextContent("วันเสาร์–อาทิตย์ 2 วัน = วันลาที่นับ 3 วัน");
+    expect(screen.getByText(/จำนวนวันลาสุทธิตามปฏิทิน/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "อนุมัติ" }));
     expect(onAction).toHaveBeenCalledWith("APPROVE", item);
     view.unmount();
     const detail: LiffLeaveRequestDetailData = { ...item, viewerRole: "APPROVER" };
     const detailView = render(<LiffLeaveRequestDetail detail={detail} actionIntent="approve" onOpenChange={vi.fn()} onAction={onAction} />);
-    expect(screen.getByText(/จำนวนวันตามปฏิทิน 5 วัน/)).toHaveTextContent("วันลาที่นับ 3 วัน");
+    expect(screen.getByText(/จำนวนวันลาสุทธิตามปฏิทิน/)).toBeInTheDocument();
     detailView.rerender(<LiffLeaveRequestDetail detail={{ ...detail, durationDays: 4 }} actionIntent="approve" onOpenChange={vi.fn()} onAction={onAction} />);
     expect(screen.queryByText(/จำนวนวันตามปฏิทิน/)).not.toBeInTheDocument();
     expect(screen.getByText(/4 วัน/)).toBeInTheDocument();

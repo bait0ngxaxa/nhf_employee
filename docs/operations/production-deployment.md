@@ -1101,6 +1101,10 @@ Tunnel rule จะเป็นแบบใด
 
 ## Leave holiday sync
 
+ก่อนใช้ migration 20261220090000_leave_request_holiday ครั้งแรก ให้หยุดการยื่นลาและตรวจว่าตาราง leave_requests ที่มีอยู่ไม่มีข้อมูลด้วย `SELECT COUNT(*) FROM leave_requests;` หากพบแม้แต่หนึ่งรายการให้หยุดก่อน deploy เจ้าของฐานพัฒนาต้องตรวจสอบ สำรอง และตัดสินใจแยกต่างหากว่าจะเก็บฐานเดิมไว้และเตรียมฐานพัฒนาใหม่ที่ว่างอย่างไร ห้ามล้างฐานหรือผูกข้อมูลเดิมเข้ากับปฏิทินปัจจุบันอัตโนมัติ migration ตรวจซ้ำด้วยตารางชั่วคราว leave_requests_must_be_empty ก่อน ALTER TABLE หากเกิด duplicate key ให้ตรวจข้อมูลและสถานะ migration กับเจ้าของก่อนดำเนินการต่อ
+
+ใช้ migration จาก PR #50 ก่อนเพิ่ม FK จากนั้นตรวจข้อมูลปีปัจจุบันและปีถัดไปก่อนเปิดรับคำขอครั้งแรก รวมปีก่อนหน้าหากมีการลาย้อนหลังข้ามช่วงปี ปีที่ยังไม่พร้อมจะยื่นไม่ได้ การซิงก์เพื่อกู้คืนใช้ขั้นตอนด้านล่าง ไม่เปลี่ยนยอดหรือปฏิทินของคำขอเดิม
+
 ใช้ขั้นตอน deploy ปกติเดิม รวมถึง `npm ci`, `npx prisma generate`, `npx prisma migrate deploy` และ `npm run build` ไม่ต้องซิงก์วันหยุดทุกครั้งที่ deploy
 
 CLI วันหยุดใช้ `tsx` ที่มีอยู่แล้วเช่นเดียวกับเครื่องมืออื่นใน repository ตามค่าเริ่มต้น [npm ci](https://docs.npmjs.com/cli/v11/commands/npm-ci/#omit) ติดตั้ง devDependencies ด้วย เครื่องที่รันงานต้องเก็บ `tsx` และแพ็กเกจที่จำเป็นไว้ การตั้ง `NODE_ENV=production` ใน shell ขณะติดตั้ง การตั้งค่า npm ให้ละเว้น dev การใช้ `npm ci --omit=dev` หรือการ [prune](https://docs.npmjs.com/cli/v11/commands/npm-prune/) ที่ตัด dev ภายหลังอาจทำให้ขาด `tsx` หากสภาพแวดล้อมติดตั้งละเว้น dev จึงค่อยเลือกใช้ `npm ci --include=dev` เพื่อให้รัน CLI ได้ การตั้ง `NODE_ENV=production` เฉพาะในแอปบน PM2 ไม่มีผลอัตโนมัติต่อ shell ที่แยกมารันคำสั่ง deploy

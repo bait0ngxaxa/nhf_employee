@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createLeaveReportFilenamePrefix, toLeaveExportRequest } from "./report-export";
 
 const row = {
+    holidaySnapshotId: "fixture",
     id: "r1",
     employeeId: 1,
     leaveType: "VACATION" as const,

@@ -11,7 +11,7 @@ export const LEAVE_REQUEST_MESSAGES = {
 export class LeaveRequestError extends Error {
     readonly statusCode: number;
 
-    constructor(message: string, statusCode: number) {
+    constructor(message: string, statusCode: number, readonly code?: string) {
         super(message);
         this.name = "LeaveRequestError";
         this.statusCode = statusCode;

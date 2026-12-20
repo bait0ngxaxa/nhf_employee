@@ -33,9 +33,10 @@ const bundle = await build({
         context.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({ contents: `
             export async function apiGet(url) {
                 const year = Number(new URL(url, "http://fixture").searchParams.get("quotaYear"));
-                return { success: true, data: url.includes("quotaYear") ? { quotas: [{ year, leaveType: "SICK", effectiveTotalDays: 30, usedDays: 0, remainingDays: 30 }] } : { year: 2026, events: [] } };
+                return { success: true, data: url.includes("quotaYear") ? { quotas: [{ year, leaveType: "SICK", effectiveTotalDays: 30, usedDays: 0, remainingDays: 30 }] } : { year: 2026, revision: "fixture", events: [{ date: "2026-01-01", name: "ปีใหม่", classification: "public-holiday" }] } };
             }
             export async function apiPost() { throw new Error("Smoke test must never submit"); }
+            export const apiPatch = apiPost;
             export async function apiPut() { throw new Error("Smoke test must never mutate"); }
         ` }));
     } }],
@@ -57,6 +58,9 @@ try {
             await page.setViewport({ width, height: 900, hasTouch: true });
             await page.goto(`${pathToFileURL(join(output, "index.html"))}?channel=${channel}`);
             await page.waitForSelector('[aria-label="เลือกเดือน"]');
+            await page.evaluate(() => Promise.all(document.getAnimations()
+                .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+                .map(animation => animation.finished.catch(() => undefined))));
             assert.equal(await page.$eval('[aria-label="เลือกปี พ.ศ."]', (select) => select.selectedOptions[0].text), "2569");
             await page.select('[aria-label="เลือกเดือน"]', "11");
             await page.select('[aria-label="เลือกปี พ.ศ."]', "2029");

@@ -231,7 +231,7 @@ export function LeaveDurationCalculation({ model }: { model: LeaveRequestFormMod
     if (!breakdown) return null;
     return (
         <p className="rounded-lg border border-border-subtle bg-surface-neutral-subtle p-3 text-sm leading-6 text-content-secondary" aria-live="polite">
-            จำนวนวันตามปฏิทิน {breakdown.calendarDays} วัน − วันเสาร์–อาทิตย์ {breakdown.weekendDays} วัน = วันทำงาน {breakdown.workingDays} วัน · ขอลา {formatLeaveDays(breakdown.requestedDays)} วัน
+            จำนวนวันตามปฏิทิน {breakdown.calendarDays} วัน − วันเสาร์–อาทิตย์ {breakdown.weekendDays} วัน{breakdown.publicHolidayDays > 0 ? ` − วันหยุดนักขัตฤกษ์ ${breakdown.publicHolidayDays} วัน` : ""} = วันทำงาน {breakdown.workingDays} วัน · วันลาสุทธิ {formatLeaveDays(breakdown.requestedDays)} วัน
         </p>
     );
 }

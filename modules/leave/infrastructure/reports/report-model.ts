@@ -50,7 +50,7 @@ export function buildLeaveReportRows(input: LeaveReportWorkbookInput): LeaveRepo
         monthlyRows: requestEmployees.flatMap((employee) =>
             buildMonthlyRows(employee, requestsByEmployee.get(employee.id) ?? [], input)),
         detailRows: requestEmployees.flatMap((employee) =>
-            buildDetailRows(employee, requestsByEmployee.get(employee.id) ?? [])),
+            buildDetailRows(employee, requestsByEmployee.get(employee.id) ?? [], input)),
         carryCreditRows: population.flatMap(buildCarryCreditRows),
     };
 }
@@ -193,9 +193,13 @@ function buildMonthlyRows(
 function buildDetailRows(
     employee: LeaveExportEmployee,
     requests: readonly LeaveExportRequest[],
+    range: Pick<LeaveReportWorkbookInput, "year" | "fromMonth" | "toMonth">,
 ): LeaveDetailRow[] {
     return [...requests].sort(compareRequests).map((request) => {
         const used = classifyLeaveStatusForReport(request.status) === "used";
+        const allocation = allocateLeaveHalfDaysByMonth(request);
+        const inRange = allocation.allocations.filter(entry => isAllocationInRange(entry, range))
+            .reduce((total, entry) => total + entry.halfDays, 0);
         return {
             employeeName: employee.name,
             department: employee.departmentName,
@@ -204,9 +208,9 @@ function buildDetailRows(
             startDate: request.startDate,
             endDate: request.endDate,
             period: LEAVE_PERIOD_TH[request.period] ?? request.period,
-            status: LEAVE_STATUS_TH[request.status] ?? request.status,
+            status: (LEAVE_STATUS_TH[request.status] ?? request.status) + (allocation.mismatched ? " (ตรวจสอบยอดรายเดือนไม่ได้)" : ""),
             requestedDays: days(request.durationHalfDays),
-            effectiveDays: used ? days(request.durationHalfDays) : 0,
+            effectiveDays: used ? days(inRange) : 0,
             overQuotaDays: used ? days(request.overQuotaHalfDays) : 0,
             content: request.content,
             createdAt: request.createdAt,

@@ -26,7 +26,7 @@ type LeaveRecoveryRequestWithSummaries = Omit<
 
 export type SerializedLeaveRecoveryRequest = Omit<
     LeaveRecoveryRequestWithSummaries,
-    "durationHalfDays" | "overQuotaHalfDays" | "approvalActionVersion"
+    "durationHalfDays" | "overQuotaHalfDays" | "approvalActionVersion" | "holidaySnapshotId"
 > & {
     durationDays: number;
     overQuotaDays: number;

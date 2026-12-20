@@ -1,3 +1,4 @@
+import { historicalCalendars } from "../holidays/snapshots";
 import { EmployeeStatus, Prisma, type LeaveType } from "@prisma/client";
 
 import { prisma } from "@/lib/db/prisma";
@@ -48,6 +49,7 @@ const ANALYTICS_REQUEST_SELECT = {
     startDate: true,
     endDate: true,
     period: true,
+    holidaySnapshotId: true,
     durationHalfDays: true,
     overQuotaHalfDays: true,
 } as const satisfies Prisma.LeaveRequestSelect;
@@ -126,9 +128,14 @@ export async function readLeaveAnalytics(
     const scope: LeaveReportScope = { view: query.view, actorEmployeeId, filters: query };
     return prisma.$transaction(async (tx) => {
         await assertLeaveReportRowLimit(tx, scope);
-        const requests: LeaveAnalyticsRequest[] = await tx.leaveRequest.findMany({
+        const rows = await tx.leaveRequest.findMany({
             where: createReportRequestWhere(scope),
             select: ANALYTICS_REQUEST_SELECT,
+        });
+        const calendars = await historicalCalendars(tx, rows);
+        const requests: LeaveAnalyticsRequest[] = rows.map(row => {
+            const calendar = calendars.get(row.holidaySnapshotId);
+            return { ...row, publicDates: calendar?.year === scope.filters.year ? calendar.publicDates : null };
         });
         const population = await loadLeaveBalancePopulation(
             tx,

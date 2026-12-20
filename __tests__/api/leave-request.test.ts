@@ -1,5 +1,4 @@
-// @vitest-environment node
-
+import { testSnapshot } from "../helpers/leave-snapshot";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { POST as submitLeaveRequest } from "@/app/api/leave/request/route";
 import { getApiAuthSession } from "@/lib/auth/server";
@@ -92,6 +91,10 @@ vi.mock("@/lib/db/prisma", () => ({
             upsert: vi.fn(),
             update: vi.fn(),
         },
+        leaveHolidayState: {
+            findUnique: async () => ({ active: { id: "fixture", ...testSnapshot(2030) }, verifiedAt: new Date(), verifiedBy: "GOOGLE_TH" }),
+        },
+        leaveHolidaySnapshot: { findMany: async () => [{ id: "fixture", ...testSnapshot(2030) }] },
         leaveRequest: {
             create: vi.fn(),
             findMany: vi.fn(),
@@ -158,6 +161,9 @@ describe("POST /api/leave/request", () => {
     }
 
     beforeEach(() => {
+        vi.mocked(prisma.$transaction).mockImplementation(async callback => callback(prisma));
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2030-01-01T00:00:00Z"));
         vi.clearAllMocks();
         resetMutationRateLimit();
         authorizationMocks.resolve.mockImplementation(
@@ -224,6 +230,7 @@ describe("POST /api/leave/request", () => {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 leaveType: "PERSONAL",
+                expectedRevision: "fixture",
                 startDate: "2030-05-10",
                 endDate: "2030-05-10",
                 period: "FULL_DAY",
@@ -329,6 +336,7 @@ describe("POST /api/leave/request", () => {
 
         const payload = {
             leaveType: "SICK",
+            expectedRevision: "fixture",
             startDate: "2030-01-01",
             endDate: "2030-01-02",
             period: "MORNING",
@@ -351,6 +359,7 @@ describe("POST /api/leave/request", () => {
 
         const payload = {
             leaveType: "SICK",
+            expectedRevision: "fixture",
             startDate: "2030-05-10", // Friday
             endDate: "2030-05-11",   // Saturday
             period: "FULL_DAY",
@@ -365,7 +374,7 @@ describe("POST /api/leave/request", () => {
         const res = await submitLeaveRequest(req);
         expect(res.status).toBe(400);
         const data = await res.json();
-        expect(data.error).toBe("วันที่ลาตรงกับวันหยุด");
+        expect(data.error).toBe("วันสิ้นสุดเป็นวันเสาร์หรือวันอาทิตย์ กรุณาเลือกวันทำงาน");
     });
 
     it("should allow full-day leave that crosses weekend in the middle", async () => {
@@ -397,6 +406,7 @@ describe("POST /api/leave/request", () => {
 
         const payload = {
             leaveType: "SICK",
+            expectedRevision: "fixture",
             startDate: "2030-05-10", // Friday
             endDate: "2030-05-13",   // Monday
             period: "FULL_DAY",
@@ -422,6 +432,7 @@ describe("POST /api/leave/request", () => {
     describe("Transaction Logic", () => {
         const validPayload = {
             leaveType: "PERSONAL",
+            expectedRevision: "fixture",
             startDate: "2030-05-10",
             endDate: "2030-05-10",
             period: "FULL_DAY",
@@ -576,6 +587,7 @@ describe("POST /api/leave/request", () => {
         });
 
         it("should enqueue and process emergency backdated leave notification", async () => {
+            vi.useRealTimers();
             vi.useFakeTimers();
             vi.setSystemTime(new Date("2030-05-15T12:00:00.000Z"));
 
@@ -598,6 +610,7 @@ describe("POST /api/leave/request", () => {
                 method: "POST",
                 body: JSON.stringify({
                     leaveType: "SICK",
+                    expectedRevision: "fixture",
                     startDate: "2030-05-13",
                     endDate: "2030-05-13",
                     period: "FULL_DAY",
@@ -645,7 +658,7 @@ describe("POST /api/leave/request", () => {
             const candidate = {
                 startDate: new Date("2030-05-10T00:00:00Z"),
                 endDate: new Date("2030-05-10T00:00:00Z"),
-                period: existing,
+                holidaySnapshotId: "fixture", durationHalfDays: 1, period: existing,
             } as const;
             vi.mocked(prisma.leaveRequest.findMany).mockResolvedValue([candidate] as never);
             vi.mocked(prisma.leaveQuota.upsert).mockResolvedValue({
@@ -671,8 +684,8 @@ describe("POST /api/leave/request", () => {
                 endDate: new Date("2030-05-10T00:00:00Z"),
             };
             vi.mocked(prisma.leaveRequest.findMany).mockResolvedValue([
-                { ...dates, period: "MORNING" },
-                { ...dates, period: "AFTERNOON" },
+                { ...dates, holidaySnapshotId: "fixture", durationHalfDays: 1, period: "MORNING" },
+                { ...dates, holidaySnapshotId: "fixture", durationHalfDays: 1, period: "AFTERNOON" },
             ] as never);
             const response = await submitLeaveRequest(createLeaveRequestRequest({
                 method: "POST",
@@ -689,13 +702,14 @@ describe("POST /api/leave/request", () => {
                         { endDate: { gte: dates.startDate } },
                     ],
                 },
-                select: { startDate: true, endDate: true, period: true },
+                select: { startDate: true, endDate: true, period: true, holidaySnapshotId: true, durationHalfDays: true },
             });
         });
 
         it("should throw error if requests overlap", async () => {
             (prisma.employee.findUnique as unknown as { mockResolvedValue: (v: ReturnType<typeof buildEmployeeWithManager>) => void }).mockResolvedValue(buildEmployeeWithManager());
             vi.mocked(prisma.leaveRequest.findMany).mockResolvedValue([{
+                holidaySnapshotId: "fixture", durationHalfDays: 2,
                 startDate: new Date("2030-05-10T00:00:00Z"),
                 endDate: new Date("2030-05-10T00:00:00Z"),
                 period: "FULL_DAY",
@@ -720,7 +734,7 @@ describe("POST /api/leave/request", () => {
                 attachments: [],
             };
             vi.mocked(prisma.leaveRequestIdempotency.findUnique).mockResolvedValue({
-                requestHash: "c607d41308fd5c69b7d86fea0bf507e577fd4f81785ea3b31030490572299841",
+                requestHash: "8acafbc33b6ae6b79dcae51ab2d44da1613ab208a4ef08611ade8e1861c58e6b",
                 leaveRequest: replayedRequest,
             } as never);
 
@@ -780,6 +794,7 @@ describe("POST /api/leave/request", () => {
         it("should retry a write conflict and return overlap conflict", async () => {
             (prisma.employee.findUnique as unknown as { mockResolvedValue: (v: ReturnType<typeof buildEmployeeWithManager>) => void }).mockResolvedValue(buildEmployeeWithManager());
             vi.mocked(prisma.leaveRequest.findMany).mockResolvedValue([{
+                holidaySnapshotId: "fixture", durationHalfDays: 2,
                 startDate: new Date("2030-05-10T00:00:00Z"),
                 endDate: new Date("2030-05-10T00:00:00Z"),
                 period: "FULL_DAY",
@@ -936,6 +951,7 @@ describe("POST /api/leave/request", () => {
     describe("multipart attachments", () => {
         const validPayload = {
             leaveType: "PERSONAL",
+            expectedRevision: "fixture",
             startDate: "2030-05-10",
             endDate: "2030-05-10",
             period: "FULL_DAY",

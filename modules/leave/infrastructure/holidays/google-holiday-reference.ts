@@ -1,7 +1,7 @@
 import ICAL from "ical.js";
 import { isValidDateOnly, toDateOnlyString } from "../../domain/business-date";
 import {
-    holidayReferenceSchema,
+    normalizedHolidayYearSchema,
     MAX_HOLIDAY_REFERENCE_EVENTS,
     type HolidayReference,
     type HolidayReferenceEvent,
@@ -34,7 +34,7 @@ function normalizeDate(time: ICAL.Time): string {
     return toDateOnlyString(time.toJSDate());
 }
 
-export function parseGoogleHolidayReference(ics: string, year: number): HolidayReference {
+export function parseGoogleHolidayReference(ics: string, year: number): Omit<HolidayReference, "revision"> {
     try {
         if (!ics.trim().startsWith("BEGIN:VCALENDAR") || !ics.trim().endsWith("END:VCALENDAR")) {
             throw new HolidayReferenceError("invalid-source");
@@ -141,7 +141,7 @@ export function parseGoogleHolidayReference(ics: string, year: number): HolidayR
         if (coveredQuarters.size !== 4) {
             throw new HolidayReferenceError("incomplete");
         }
-        return holidayReferenceSchema.parse({
+        return normalizedHolidayYearSchema.parse({
             year,
             events: [...normalized.values()].sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name, "th")),
         });
@@ -197,14 +197,5 @@ export async function downloadHolidayFeed(source: "GOOGLE_TH" | "GOOGLE_EN"): Pr
         throw new HolidayReferenceError("network");
     } finally {
         clearTimeout(timer);
-    }
-}
-
-export async function fetchGoogleHolidayReference(year: number): Promise<HolidayReference> {
-    try {
-        return parseGoogleHolidayReference(await downloadHolidayFeed("GOOGLE_TH"), year);
-    } catch {
-        // Each source must independently satisfy all parser and coverage safeguards.
-        return parseGoogleHolidayReference(await downloadHolidayFeed("GOOGLE_EN"), year);
     }
 }

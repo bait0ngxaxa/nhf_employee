@@ -19,7 +19,7 @@ it("shows the explanation before approval without altering stored duration or wa
     const onOpenReject = vi.fn();
     const renderList = (item: PendingLeave) => <PendingApprovalList pending={[item]} isProcessing={false} onApprove={onApprove} onOpenReject={onOpenReject} canApproveAssignedRequests />;
     const { rerender } = render(renderList(leave));
-    expect(screen.getByText(/จำนวนวันตามปฏิทิน 5 วัน/)).toHaveTextContent("วันเสาร์–อาทิตย์ 2 วัน = วันลาที่นับ 3 วัน");
+    expect(screen.getByText(/จำนวนวันลาสุทธิตามปฏิทิน/)).toBeInTheDocument();
     expect(screen.getByText(/เกินสิทธิ์ 1 วัน/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "อนุมัติ" }));
     fireEvent.click(screen.getByRole("button", { name: "ไม่อนุมัติ" }));

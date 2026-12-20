@@ -1,3 +1,6 @@
+import { publishTestCalendar } from "@/modules/leave/__tests__/integration/working-calendar";
+
+let holidaySnapshotId: string;
 import type { LeavePeriod, LeaveStatus, LeaveType } from "@prisma/client";
 import ExcelJS from "exceljs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -125,6 +128,7 @@ async function createRequest(input: {
 }): Promise<void> {
     await prisma.leaveRequest.create({
         data: {
+            holidaySnapshotId,
             employeeId: input.employeeId,
             approverId: input.approverId,
             exceptionApproverId: input.exceptionApproverId,
@@ -164,6 +168,7 @@ describe.sequential("Leave report analytics with real MySQL", () => {
     beforeAll(async () => {
         assertDedicatedDatabase();
         await prisma.$connect();
+        holidaySnapshotId = await publishTestCalendar(2031);
     });
 
     beforeEach(async () => {
@@ -366,6 +371,7 @@ describe.sequential("Leave report analytics with real MySQL", () => {
         const maxRows = EXPORT_LIMITS.leave.maxRows;
         await prisma.leaveRequest.createMany({
             data: Array.from({ length: maxRows }, () => ({
+                holidaySnapshotId,
                 employeeId: fixture.member2,
                 approverId: fixture.approverA,
                 leaveType: "PERSONAL" as const,

@@ -40,6 +40,7 @@ export function exportRequest(overrides: Partial<LeaveExportRequest> = {}): Leav
         startDate: new Date("2031-05-29T00:00:00.000Z"),
         endDate: new Date("2031-06-04T00:00:00.000Z"),
         period: "FULL_DAY",
+        publicDates: new Set<string>(),
         durationHalfDays: 10,
         overQuotaHalfDays: 2,
         createdAt: new Date("2031-05-01T03:00:00.000Z"),

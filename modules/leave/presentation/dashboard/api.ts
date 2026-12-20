@@ -1,3 +1,4 @@
+import { checkHolidaySubmission } from "../holiday-submission";
 import { apiGet, apiPatch, apiPost, apiPut, type ApiResponse } from "@/lib/client/api-client";
 import { fetchWithRefresh } from "@/modules/auth/client";
 import { createIdempotencyKey } from "@/lib/client/idempotency-key";
@@ -182,6 +183,7 @@ export const submitLeaveRequest = async (
         formData,
         { headers: { "Idempotency-Key": idempotencyKey } },
     );
+    checkHolidaySubmission(response);
     ensureSuccess(response);
 };
 

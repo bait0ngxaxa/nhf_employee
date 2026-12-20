@@ -22,6 +22,7 @@ function request(overrides: Partial<LeaveAnalyticsRequest> = {}): LeaveAnalytics
         startDate: "2031-06-09",
         endDate: "2031-06-13",
         period: "FULL_DAY",
+        publicDates: new Set<string>(),
         durationHalfDays: 10,
         overQuotaHalfDays: 0,
         ...overrides,
@@ -101,13 +102,13 @@ describe("allocateLeaveHalfDaysByMonth", () => {
         });
     });
 
-    it("falls back to the start month with a mismatch flag instead of dropping days", () => {
+    it("flags mismatches without inventing a month", () => {
         expect(allocateLeaveHalfDaysByMonth(request({
             startDate: "2031-05-29",
             endDate: "2031-06-04",
             durationHalfDays: 7,
         }))).toEqual({
-            allocations: [{ year: 2031, month: 5, halfDays: 7 }],
+            allocations: [],
             mismatched: true,
         });
         expect(allocateLeaveHalfDaysByMonth(request({
@@ -116,7 +117,7 @@ describe("allocateLeaveHalfDaysByMonth", () => {
             period: "MORNING",
             durationHalfDays: 1,
         }))).toEqual({
-            allocations: [{ year: 2031, month: 6, halfDays: 1 }],
+            allocations: [],
             mismatched: true,
         });
     });
@@ -212,7 +213,7 @@ describe("aggregateLeaveAnalytics", () => {
         ], EMPLOYEES, { year: 2031, fromMonth: 6, toMonth: 6 });
 
         expect(result.kpis.pendingCount).toBe(0);
-        expect(result.kpis.usedHalfDays).toBe(3);
+        expect(result.kpis.usedHalfDays).toBe(0);
         expect(result.mismatchedRequests).toBe(1);
     });
 });
@@ -253,4 +254,13 @@ describe("balances and averages", () => {
         expect(averageDaysPerEmployee(10, 3)).toBe(1.67);
         expect(averageDaysPerEmployee(9, 0)).toBe(0);
     });
+});
+
+it("allocates only historical working dates across April and May", () => {
+    const row = request({ startDate: "2027-04-29", endDate: "2027-05-04", durationHalfDays: 6,
+        publicDates: new Set(["2027-05-01", "2027-05-03"]) });
+    expect(allocateLeaveHalfDaysByMonth(row)).toEqual({ mismatched: false, allocations: [
+        { year: 2027, month: 4, halfDays: 4 }, { year: 2027, month: 5, halfDays: 2 },
+    ] });
+    expect(allocateLeaveHalfDaysByMonth({ ...row, publicDates: null })).toEqual({ mismatched: true, allocations: [] });
 });

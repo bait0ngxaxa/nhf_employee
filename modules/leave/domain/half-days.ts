@@ -37,6 +37,7 @@ type StoredLeaveRequest = {
     durationHalfDays: number;
     overQuotaHalfDays: number;
     approvalActionVersion?: number;
+    holidaySnapshotId?: string;
 };
 
 export function toLeaveQuotaDays<T extends StoredLeaveQuota>(
@@ -83,6 +84,7 @@ export function toLeaveRequestDays<T extends StoredLeaveRequest>(
         durationHalfDays,
         overQuotaHalfDays,
         approvalActionVersion: _approvalActionVersion,
+        holidaySnapshotId: _holidaySnapshotId,
         ...rest
     } = request;
     return {

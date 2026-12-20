@@ -4,7 +4,7 @@ export const MAX_HOLIDAY_REFERENCE_EVENTS = 2000;
 
 export const HOLIDAY_YEAR_RADIUS = 2;
 
-// Reference availability only; this window never restricts leave eligibility.
+// New requests and calendar previews share this window.
 export function isSupportedHolidayYear(year: number, currentYear: number): boolean {
     return Number.isInteger(year) && year >= currentYear - HOLIDAY_YEAR_RADIUS && year <= currentYear + HOLIDAY_YEAR_RADIUS;
 }
@@ -20,8 +20,9 @@ export const normalizedHolidayYearSchema = z.object({
     events: z.array(holidayReferenceEventSchema).min(1).max(MAX_HOLIDAY_REFERENCE_EVENTS),
 }).refine(({ year, events }) => events.every((event) => event.date.startsWith(`${year}-`)));
 
-// Display-only contract. Never use these events as Leave policy inputs.
-export const holidayReferenceSchema = normalizedHolidayYearSchema;
+export const holidayReferenceSchema = normalizedHolidayYearSchema.and(z.object({
+    revision: z.string().min(1).max(191),
+}));
 
 export type HolidayReferenceEvent = z.infer<typeof holidayReferenceEventSchema>;
 export type HolidayReference = z.infer<typeof holidayReferenceSchema>;

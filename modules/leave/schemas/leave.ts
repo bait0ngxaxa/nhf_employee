@@ -33,6 +33,7 @@ export const leaveRequestSchema = z.object({
   }),
   startDate: leaveDateSchema,
   endDate: leaveDateSchema,
+  expectedRevision: z.string().min(1).max(191).optional(),
   period: z.enum(["FULL_DAY", "MORNING", "AFTERNOON"], {
     message: "กรุณาเลือกช่วงเวลา",
   }),

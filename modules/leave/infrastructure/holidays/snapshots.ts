@@ -33,9 +33,25 @@ export async function historicalHolidaySnapshot(db: PrismaClient, id: string): P
 
 const include = { active: { include: { events: true } } } as const;
 
-export async function activeHolidaySnapshot(db: PrismaClient, year: number): Promise<Validated | null> {
+export async function historicalCalendars(
+    db: Pick<PrismaClient, "leaveHolidaySnapshot">,
+    rows: readonly { holidaySnapshotId: string }[],
+): Promise<Map<string, HolidayContent>> {
+    const calendars = new Map<string, HolidayContent>();
+    if (!rows.length) return calendars;
+    const ids = [...new Set(rows.map(row => row.holidaySnapshotId))];
+    const snapshots = await db.leaveHolidaySnapshot.findMany({ where: { id: { in: ids } }, include: { events: true } });
+    for (const snapshot of snapshots) {
+        const valid = validate(snapshot);
+        if (valid) calendars.set(valid.id, valid.content);
+    }
+    return calendars;
+}
+
+export async function activeHolidaySnapshot(db: Pick<PrismaClient, "leaveHolidayState">, year: number): Promise<Validated | null> {
     const state = await db.leaveHolidayState.findUnique({ where: { year }, include });
-    return validate(state?.active ?? null);
+    if (!state?.verifiedAt || !state.verifiedBy || state.active?.year !== year) return null;
+    return validate(state.active);
 }
 
 interface HolidayStatus extends ReturnType<typeof holidayHealth> {
@@ -60,7 +76,7 @@ export async function holidayStatus(db: PrismaClient, years: number[], now: Date
     return years.map(year => {
         const state = byYear.get(year);
         const snapshot = validate(state?.active ?? null);
-        const verifiedAt = state?.verifiedAt ?? null;
+        const verifiedAt = state?.verifiedBy ? state.verifiedAt : null;
         return {
             year, ...holidayHealth(!!snapshot, verifiedAt, state?.outcome, now),
             version: snapshot?.version ?? null, source: snapshot?.source ?? null,

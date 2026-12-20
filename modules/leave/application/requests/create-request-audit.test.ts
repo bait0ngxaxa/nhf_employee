@@ -10,13 +10,14 @@ describe("Leave creation audit details", () => {
                 id: "leave-1",
                 employeeId: 9,
                 leaveType: "SICK",
-                startDate: new Date("2026-07-10T00:00:00.000Z"),
-                endDate: new Date("2026-07-11T00:00:00.000Z"),
+                startDate: new Date("2026-07-09T00:00:00.000Z"),
+                endDate: new Date("2026-07-13T00:00:00.000Z"),
                 period: "FULL_DAY",
                 durationHalfDays: 4,
             },
             employeeName: "สมชาย ใจดี",
             attachmentCount: 1,
+            calculation: { holidaySnapshotId: "fixture", weekendDays: 2, publicHolidayDays: 1 },
         });
         const result = formatAuditLogDisplay({
             action: "LEAVE_REQUEST_CREATE",
@@ -27,6 +28,6 @@ describe("Leave creation audit details", () => {
 
         expect(result.summary).toContain("ยื่นคำขอลาป่วยของ สมชาย ใจดี");
         expect(result.summary).toContain("จำนวน 2 วัน (เต็มวัน)");
-        expect(details.metadata.attachmentCount).toBe(1);
+        expect(details.metadata).toMatchObject({ attachmentCount: 1, holidaySnapshotId: "fixture", weekendDays: 2, publicHolidayDays: 1 });
     });
 });

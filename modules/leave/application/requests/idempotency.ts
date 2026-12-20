@@ -95,6 +95,7 @@ export function createLeaveRequestHash(
         startDate: payload.startDate,
         endDate: payload.endDate,
         period: payload.period,
+        expectedRevision: payload.expectedRevision,
         reason: payload.reason.trim(),
         emergencyReason: payload.emergencyReason?.trim() || null,
         specialReason: payload.specialReason?.trim() || null,

@@ -116,7 +116,7 @@ export function LeaveRequestForm({
                             <Button
                                 type="submit"
                                 className={LEAVE_THEME_BUTTON_CLASS}
-                                disabled={model.isSubmitting || !canCreateRequests}
+                                disabled={model.isSubmitting || !canCreateRequests || !model.calendarReady}
                                 aria-busy={model.isSubmitting}
                             >
                                 {model.isSubmitting ? (

@@ -17,14 +17,16 @@ const mockClient = `export const apiGet = async (url) => {
     window.holidayFetchCount = (window.holidayFetchCount || 0) + 1;
     if (window.holidayFailure) return { success: false, error: "Unavailable" };
     const year = Number(new URL(url, "https://nhf.test").searchParams.get("year") || 2026);
-    return { success: true, data: { year, events: [
-        { date: "2026-11-02", name: "New Year's Day", classification: "public-holiday" },
+    return { success: true, data: { year, revision: "fixture", events: [
+        { date: "2026-11-05", name: "วันหยุดทดสอบ", classification: "public-holiday" },
+        { date: "2026-11-02", name: "New Year's Day", classification: "observance" },
         { date: "2026-11-07", name: "Valentine's Day", classification: "observance" },
         { date: "2026-11-07", name: "รายการทดสอบเพิ่มเติมในวันเดียวกัน", classification: "unverified" },
         ...Array.from({ length: 24 }, (_, index) => ({ date: "2026-11-02", name: "รายการวันหยุดยาวสำหรับทดสอบการเลื่อนอ่านบนมือถือ ลำดับ " + (index + 1), classification: "observance" }))
     ] } };
 };
 export const apiPost = async () => { throw new Error("Mutations are forbidden in this smoke test"); };
+export const apiPatch = apiPost;
 export const apiPut = apiPost;
 export const fetchWithRefresh = apiPost;
 export const fetchLiffWithSessionRecovery = apiPost;
@@ -77,6 +79,9 @@ try {
             });
             await page.goto(`${pathToFileURL(join(output, "index.html"))}?channel=${channel}`);
             await page.waitForSelector('[data-calendar-month="2026-11"]');
+            await page.evaluate(() => Promise.all(document.getAnimations()
+                .filter(animation => animation.effect?.getTiming().iterations !== Infinity)
+                .map(animation => animation.finished.catch(() => undefined))));
             const parent = channel === "liff" ? '[data-slot="sheet-content"]' : '[data-slot="dialog-content"]';
             const day = (number) => `[data-day="2026-11-${String(number).padStart(2, "0")}"] button`;
             const clickText = async (text) => {
@@ -174,7 +179,7 @@ try {
             assert.equal(await page.$eval(day(7), (node) => node.getAttribute("aria-pressed")), "true", "weekend inside range");
             assert.equal(await page.$eval(day(8), (node) => node.getAttribute("aria-pressed")), "true");
             await clickText("ยืนยันวันที่ลา");
-            assert.ok(await page.evaluate(() => document.body.textContent.includes("วันทำงาน 2 วัน · ขอลา 2 วัน")));
+            assert.ok(await page.evaluate(() => document.body.textContent.includes("วันทำงาน 2 วัน · วันลาสุทธิ 2 วัน")));
             await clickDay(7);
             await page.waitForSelector('[role="dialog"][aria-label="ข้อมูลวันหยุด"]');
             assert.ok(await page.$eval('[role="dialog"][aria-label="ข้อมูลวันหยุด"]', (node) => node.textContent.includes("รายการทดสอบเพิ่มเติมในวันเดียวกัน")));
@@ -195,19 +200,21 @@ try {
             await clickText("แก้ไข");
             assert.equal(await page.$eval("textarea", (node) => node.value), "พักรักษาตัว");
             assert.equal(await page.$eval(day(6), (node) => node.getAttribute("aria-pressed")), "true");
-            await clickDay(2);
+            await clickDay(5);
+            assert.equal(await page.$eval(day(5), node => node.getAttribute("aria-disabled")), "true");
+            await page.waitForSelector('[role="dialog"][aria-label="ข้อมูลวันหยุด"]');
             await page.click('button[aria-label="เดือนถัดไป"]');
             await page.waitForSelector('[role="dialog"][aria-label="ข้อมูลวันหยุด"]', { hidden: true });
             const geometry = await page.$eval(parent, (node) => ({ width: node.clientWidth, scrollWidth: node.scrollWidth }));
             assert.ok(geometry.scrollWidth <= geometry.width + 1, `${channel}/${width}: horizontal overflow`);
-            // A new year creates a fresh reference request; failed data must not block selection.
+            // A new year creates a fresh reference request; failed data must block selection.
             await page.evaluate(() => { window.holidayFailure = true; });
             await page.click('button[aria-label="เดือนถัดไป"]');
-            await page.waitForFunction(() => document.body.textContent.includes("ยังเลือกวันที่ลาได้ตามปกติ"));
+            await page.waitForFunction(() => document.body.textContent.includes("กรุณาเลือกปีที่มีข้อมูล"));
             await clickText("วันเดียว");
             await page.click('[data-day="2027-01-04"] button');
-            await clickText("ยืนยันวันที่ลา");
-            assert.ok(await page.evaluate(() => document.body.textContent.includes("วันที่ในคำขอ: 4 มกราคม 2570")));
+            assert.equal(await page.$eval('[data-day="2027-01-04"] button', node => node.getAttribute("aria-disabled")), "true");
+            assert.ok(await page.evaluate(() => !document.body.textContent.includes("วันที่ในคำขอ: 4 มกราคม 2570")));
             assert.equal(await page.evaluate(() => window.parentClosed), undefined);
             assert.deepEqual(errors, []);
             await page.close(); cases++;

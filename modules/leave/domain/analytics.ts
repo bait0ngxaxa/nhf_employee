@@ -3,7 +3,8 @@ import type { LeavePeriod, LeaveStatus, LeaveType } from "@prisma/client";
 import { ALL_LEAVE_TYPES } from "./constants";
 import { getBusinessDate, type BusinessDate } from "./business-date";
 import { HALF_DAYS_PER_DAY } from "./half-days";
-import { getWorkingDays } from "./utils";
+import { toDateOnlyString } from "./business-date";
+import { evaluateLeaveSelection } from "./utils";
 
 /**
  * Pure Leave report analytics (ADR 0005). All quantities are half-days so
@@ -37,6 +38,7 @@ export function classifyLeaveStatusForReport(status: LeaveStatus): LeaveReportSt
 }
 
 export interface LeaveAllocationInput {
+    readonly publicDates: ReadonlySet<string> | null;
     readonly startDate: Date | string;
     readonly endDate: Date | string;
     readonly period: LeavePeriod;
@@ -60,63 +62,25 @@ function daysInMonth(year: number, month: number): number {
     return new Date(Date.UTC(year, month, 0)).getUTCDate();
 }
 
-function monthIndex(date: Pick<BusinessDate, "year" | "month">): number {
-    return date.year * 12 + (date.month - 1);
-}
-
-function maxDate(left: BusinessDate, right: BusinessDate): BusinessDate {
-    return compareDates(left, right) >= 0 ? left : right;
-}
-
-function minDate(left: BusinessDate, right: BusinessDate): BusinessDate {
-    return compareDates(left, right) <= 0 ? left : right;
-}
-
 function compareDates(left: BusinessDate, right: BusinessDate): number {
     return left.year - right.year || left.month - right.month || left.day - right.day;
 }
 
-/**
- * Splits a request's half-days across calendar months by Monday-Friday
- * working days. A half-day period places its single half-day in its date's
- * month. When the split does not equal the stored duration (legacy data),
- * the whole stored duration goes to the start month and `mismatched` is set:
- * days are never dropped.
- */
-export function allocateLeaveHalfDaysByMonth(
-    request: LeaveAllocationInput,
-): LeaveMonthAllocationResult {
-    const start = getBusinessDate(request.startDate);
-    const end = getBusinessDate(request.endDate);
+export function allocateLeaveHalfDaysByMonth(request: LeaveAllocationInput): LeaveMonthAllocationResult {
+    const selection = evaluateLeaveSelection(toDateOnlyString(request.startDate), toDateOnlyString(request.endDate),
+        request.period, request.publicDates);
+    if (!selection.valid || selection.breakdown.durationHalfDays !== request.durationHalfDays) {
+        return { allocations: [], mismatched: true };
+    }
     const allocations: LeaveMonthAllocation[] = [];
-
-    if (request.period !== "FULL_DAY") {
-        if (compareDates(start, end) === 0 && getWorkingDays(start, end) === 1) {
-            allocations.push({ year: start.year, month: start.month, halfDays: 1 });
-        }
-    } else if (compareDates(start, end) <= 0) {
-        for (let index = monthIndex(start); index <= monthIndex(end); index++) {
-            const year = Math.floor(index / 12);
-            const month = (index % 12) + 1;
-            const from = maxDate(start, { year, month, day: 1 });
-            const to = minDate(end, { year, month, day: daysInMonth(year, month) });
-            const halfDays = getWorkingDays(from, to) * 2;
-            if (halfDays > 0) {
-                allocations.push({ year, month, halfDays });
-            }
-        }
+    const units = request.period === "FULL_DAY" ? 2 : 1;
+    for (const date of selection.breakdown.workingDates) {
+        const { year, month } = getBusinessDate(date);
+        const last = allocations.at(-1);
+        if (last?.month === month) allocations[allocations.length - 1] = { year, month, halfDays: last.halfDays + units };
+        else allocations.push({ year, month, halfDays: units });
     }
-
-    const total = allocations.reduce((sum, allocation) => sum + allocation.halfDays, 0);
-    if (total === request.durationHalfDays) {
-        return { allocations, mismatched: false };
-    }
-    return {
-        allocations: request.durationHalfDays === 0
-            ? []
-            : [{ year: start.year, month: start.month, halfDays: request.durationHalfDays }],
-        mismatched: true,
-    };
+    return { allocations, mismatched: false };
 }
 
 export interface LeaveReportMonthRange {

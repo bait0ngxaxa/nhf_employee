@@ -142,7 +142,7 @@ export function LiffLeaveRequestForm({
                             <Button
                                 type="submit"
                                 className="min-h-12 bg-module-leave-solid text-content-on-brand hover:bg-module-leave-solid-hover"
-                                disabled={model.isSubmitting || !canCreateRequests}
+                                disabled={model.isSubmitting || !canCreateRequests || !model.calendarReady}
                                 aria-busy={model.isSubmitting}
                             >
                                 {model.isSubmitting ? (
