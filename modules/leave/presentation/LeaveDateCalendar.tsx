@@ -7,22 +7,20 @@ import { Button } from "@/components/ui/button";
 import { toDateOnlyString, LEAVE_BUSINESS_TIME_ZONE } from "../domain/business-date";
 import { isWeekday } from "../domain/utils";
 import type { useLeaveRequestFormModel } from "./dashboard/hooks/useLeaveRequestFormModel";
-import type { HolidayReferenceChannel } from "./holiday-reference-client";
 import { HolidayReferenceClientError } from "./holiday-reference-client";
-import { useHolidayReference } from "./useHolidayReference";
 import { AnnualHolidayOverview, HolidayDetails } from "./HolidayDetails";
 import { formatCalendarDate, HOLIDAY_LABELS } from "./holiday-display";
 import type { HolidayReferenceEvent } from "../schemas/holiday-reference";
 
 type Model = ReturnType<typeof useLeaveRequestFormModel>;
 
-export function LeaveDateCalendar({ model, channel }: { model: Model; channel: HolidayReferenceChannel }): ReactElement {
+export function LeaveDateCalendar({ model }: { model: Model }): ReactElement {
     const [month, setMonth] = useState<Date>(() => new TZDate(`${model.startDateValue}T12:00:00+07:00`, LEAVE_BUSINESS_TIME_ZONE));
     const [detail, setDetail] = useState<{ date: string; anchor: HTMLButtonElement } | null>(null);
     const [host, setHost] = useState<HTMLDivElement | null>(null);
     const committedSummaryRef = useRef<HTMLParagraphElement>(null);
     const year = Number(toDateOnlyString(month).slice(0, 4));
-    const { data, error, isLoading, mutate, supported, publicDates } = useHolidayReference(channel, year);
+    const { data, error, isLoading, isValidating, mutate, supported, publicDates } = model.visibleCalendar;
     const events = !error ? data?.events ?? [] : [];
     const byDate = new Map<string, typeof events>();
     for (const event of events) byDate.set(event.date, [...(byDate.get(event.date) ?? []), event]);
@@ -65,7 +63,7 @@ export function LeaveDateCalendar({ model, channel }: { model: Model; channel: H
         <p className="text-xs leading-5 text-muted-foreground">วันนี้: ขีดใต้ · เสาร์–อาทิตย์: พื้นเทา · ขีดทึบ: วันหยุดตาม Google · วงกลมโปร่ง: วันสำคัญ · กรอบเส้นประ: ยังไม่ยืนยันประเภท</p>
         <div aria-live="polite" className="space-y-2 text-sm leading-6">
             {model.hasPendingDates ? <p>กำลังเลือก: {formatCalendarDate(start)}{model.isMultiDay ? ` – ${formatCalendarDate(end)}` : ""}</p> : null}
-            {model.draftDateWarning ? <p role="alert" className="text-status-danger-strong">{model.draftDateWarning}</p> : null}
+            {model.draftDateWarning && !isLoading ? <p role="alert" className="text-status-danger-strong">{model.draftDateWarning}</p> : null}
             {model.hasPendingDates ? <p>ยังไม่ยืนยันวันที่ กรุณายืนยันหรือยกเลิกก่อนตรวจสอบคำขอ</p> : null}
             {model.hasPendingDates ? <div className="flex flex-wrap gap-2">
                 <Button type="button" disabled={model.isSubmitting || !!model.draftDateWarning} onClick={() => {
@@ -85,7 +83,7 @@ export function LeaveDateCalendar({ model, channel }: { model: Model; channel: H
         {isLoading ? <p role="status" className="text-xs">กำลังโหลดข้อมูลวันหยุด...</p> : null}
         {!supported ? <p role="status" className="text-xs">ไม่มีข้อมูลวันหยุดอ้างอิงสำหรับปีนี้ กรุณาเลือกปีที่มีข้อมูลก่อนยื่นลา</p> : error ? <div role="status" className="text-xs leading-5">
             <p>{error instanceof HolidayReferenceClientError && error.incomplete ? "ข้อมูลวันหยุดปีนี้ยังไม่ครบถ้วนหรือยังยืนยันช่วงข้อมูลไม่ได้" : "ไม่สามารถโหลดข้อมูลวันหยุดได้ในขณะนี้"} · กรุณาเลือกปีที่มีข้อมูลก่อนยื่นลา</p>
-            <Button type="button" variant="ghost" disabled={model.isSubmitting} onClick={() => { void mutate(); }}>ลองใหม่</Button>
+            <Button type="button" variant="ghost" disabled={model.isSubmitting} onClick={() => { if (!isValidating) void mutate(); }}>ลองใหม่</Button>
         </div> : data ? <AnnualHolidayOverview events={events} year={year} /> : null}
     </section></CalendarEvents.Provider>;
 }

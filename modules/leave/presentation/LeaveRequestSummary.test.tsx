@@ -1,4 +1,5 @@
 vi.mock("@/modules/leave/presentation/useHolidayReference", () => ({
+    useHolidaySession: () => 1,
     useHolidayReference: () => ({ supported: true, data: { revision: "fixture", events: [] }, publicDates: new Set<string>() }),
 }));
 import { chooseLeaveDate } from "@/__tests__/helpers/leave-calendar";

@@ -16,16 +16,15 @@ import { cn } from "@/lib/ui/utils";
 import { LeaveEvidenceUploadField } from "./LeaveEvidenceUploadField";
 import { formatLeaveDays } from "../../liff/leave-format";
 import { LeaveDateCalendar } from "../../LeaveDateCalendar";
-import type { HolidayReferenceChannel } from "../../holiday-reference-client";
 
 type LeaveRequestFormModel = ReturnType<typeof useLeaveRequestFormModel>;
 
-export function LeaveDialogFields({ model, holidayChannel = "dashboard" }: { model: LeaveRequestFormModel; holidayChannel?: HolidayReferenceChannel }): ReactElement {
+export function LeaveDialogFields({ model }: { model: LeaveRequestFormModel }): ReactElement {
     return (
         <div className="flex flex-col gap-5">
             <LeaveTypeField model={model} />
             <LeaveDateModeField model={model} />
-            <LeaveDateCalendar key={model.step} model={model} channel={holidayChannel} />
+            <LeaveDateCalendar key={model.step} model={model} />
             {!model.isMultiDay ? <LeavePeriodField model={model} /> : null}
             <LeaveDurationCalculation model={model} />
             {model.quotaStatus !== "available" ? <div role="status" className="space-y-2 text-sm text-content-secondary">

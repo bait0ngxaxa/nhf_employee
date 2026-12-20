@@ -1,6 +1,7 @@
 import { HolidaySubmissionError } from "../../holiday-submission";
 const refreshCalendar = vi.hoisted(() => vi.fn());
 vi.mock("../../useHolidayReference", () => ({
+    useHolidaySession: () => 1,
     useHolidayReference: () => ({ mutate: refreshCalendar, data: { revision: "fixture" }, publicDates: new Set<string>() }),
 }));
 import { renderHook, act } from "@testing-library/react";
