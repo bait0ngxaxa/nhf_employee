@@ -1,3 +1,4 @@
+import { publishTestCalendar } from "./working-calendar";
 import { PUT as dashboardAmend } from "@/app/api/leave/special-reason/route";
 import { PUT as liffAmend } from "@/app/api/line/leave/special-reason/route";
 import type * as LineModule from "@/modules/line";
@@ -40,6 +41,7 @@ vi.mock("@/modules/line", async (original) => ({
 const DEPARTMENT_NAME = "Leave Quota Concurrency Integration";
 const DEPARTMENT_CODE = "LEAVE-QUOTA-CONCURRENCY";
 const LEAVE_YEAR = 2031;
+let holidaySnapshotId: string;
 
 type Fixture = {
     employeeId: number;
@@ -207,6 +209,7 @@ function createRequest(
             startDate,
             endDate: startDate,
             period: "FULL_DAY",
+            expectedRevision: holidaySnapshotId,
             reason: "Concurrent non-overlapping leave",
         }),
     });
@@ -217,7 +220,10 @@ describe.sequential("leave quota creation concurrency with real MySQL", () => {
 
     beforeAll(async () => {
         assertDedicatedDatabase();
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2031-01-02T00:00:00Z"));
         await prisma.$connect();
+        holidaySnapshotId = await publishTestCalendar(LEAVE_YEAR);
     });
 
     beforeEach(async () => {
@@ -230,6 +236,7 @@ describe.sequential("leave quota creation concurrency with real MySQL", () => {
 
     afterAll(async () => {
         await cleanFixture();
+        vi.useRealTimers();
         await prisma.$disconnect();
     });
 

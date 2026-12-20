@@ -1,3 +1,4 @@
+import { publishTestCalendar } from "./working-calendar";
 import { POST as submitLeaveRequest } from "@/app/api/leave/request/route";
 import type * as LineModule from "@/modules/line";
 import type { NextRequest } from "next/server";
@@ -40,6 +41,7 @@ const DEPARTMENT_NAME = "Leave Carry Credit Integration";
 const DEPARTMENT_CODE = "LEAVE-CARRY-CREDIT";
 const EMAIL_PREFIX = "leave-carry-credit";
 const LEAVE_YEAR = 2031;
+let holidaySnapshotId: string;
 const GRANT_NOW = new Date(`${LEAVE_YEAR}-03-02T03:00:00.000Z`);
 const VACATION_TOTAL_HALF_DAYS = 12;
 
@@ -212,6 +214,7 @@ function vacationRequest(idempotencyKey: string, startDate: string): NextRequest
             startDate,
             endDate: startDate,
             period: "FULL_DAY",
+            expectedRevision: holidaySnapshotId,
             reason: "Carry credit concurrency leave",
         }),
     });
@@ -253,7 +256,10 @@ describe.sequential("legacy carry credit with real MySQL", () => {
 
     beforeAll(async () => {
         assertDedicatedDatabase();
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2031-01-02T00:00:00Z"));
         await prisma.$connect();
+        holidaySnapshotId = await publishTestCalendar(LEAVE_YEAR);
     });
 
     beforeEach(async () => {
@@ -266,6 +272,7 @@ describe.sequential("legacy carry credit with real MySQL", () => {
 
     afterAll(async () => {
         await cleanFixture();
+        vi.useRealTimers();
         await prisma.$disconnect();
     });
 
