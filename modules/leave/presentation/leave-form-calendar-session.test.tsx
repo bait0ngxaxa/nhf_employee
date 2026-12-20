@@ -157,7 +157,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         await ready();
         await waitFor(() => expect(blocked(HOLIDAY)).toBe(false));
         chooseLeaveDate(HOLIDAY);
-        expect(screen.getByText(/จำนวนวันตามปฏิทิน 1 วัน/)).toHaveTextContent("วันลาสุทธิ 1 วัน");
+        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("· ลา 1 วัน");
     });
 
     it("makes an added holiday unavailable after reopening", async () => {
@@ -170,9 +170,9 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         await ready();
         expect(blocked("2026-11-06")).toBe(true);
         fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
-        chooseLeaveDate("2026-11-04", false);
+        chooseLeaveDate("2026-11-04");
         chooseLeaveDate("2026-11-09");
-        expect(screen.getByText(/จำนวนวันตามปฏิทิน 6 วัน/)).toHaveTextContent("วันหยุดนักขัตฤกษ์ 2 วัน = วันทำงาน 2 วัน");
+        expect(screen.getByTestId("leave-date-tray")).toHaveTextContent("· ลา 2 วันไม่นับ พฤ. 5 พ.ย. วันหยุดทดสอบ, ศ. 6 พ.ย. วันหยุดทดสอบ, เสาร์–อาทิตย์ 2 วัน");
     });
 
     it("never trusts the previous session's calendar when the refresh on reopening fails, and recovers on retry", async () => {
@@ -184,7 +184,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         await screen.findByText(/ไม่สามารถโหลดข้อมูลวันหยุดได้/);
         expect(blocked("2026-11-06")).toBe(true);
         expect(reviewButton()).toBeDisabled();
-        expect(screen.queryByText(/จำนวนวันตามปฏิทิน/)).toBeNull();
+        expect(screen.queryByText(/· ลา .* วัน/)).toBeNull();
 
         const pending = deferred();
         publish(pending.promise);
@@ -204,7 +204,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         publish(pending.promise);
         mount();
         expect(screen.getByText("กำลังโหลดข้อมูลวันหยุด...")).toBeInTheDocument();
-        expect(screen.queryByText(/จำนวนวันตามปฏิทิน/)).toBeNull();
+        expect(screen.queryByText(/· ลา .* วัน/)).toBeNull();
         expect(screen.queryByText(/กรุณารอข้อมูลวันหยุด/)).toBeNull();
         expect(reviewButton()).toBeDisabled();
         await act(async () => pending.resolve(calendar("V3", [])));
@@ -240,13 +240,13 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         fireEvent.change(screen.getByRole("combobox", { name: "เลือกเดือน" }), { target: { value: "0" } });
         fireEvent.change(year, { target: { value: "2027" } });
         fireEvent.click(day("2027-01-04"));
-        expect(screen.queryByText(/กำลังเลือก:/)).toBeNull();
+        expect(screen.getByTestId("leave-date-tray")).not.toHaveTextContent("4 ม.ค.");
         fireEvent.change(year, { target: { value: "2028" } });
         await ready(2571);
         await act(async () => slow.resolve(calendar("N1", [], 2027)));
         expect(blocked("2028-01-04")).toBe(true);
         chooseLeaveDate("2028-01-05");
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("5 มกราคม 2571");
+        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("พ. 5 ม.ค. 2571");
         expect(requests()).toEqual([2026, 2027, 2028]);
     });
 
@@ -254,10 +254,17 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         mount();
         await ready();
         chooseLeaveDate("2026-11-03");
-        chooseLeaveDate("2026-11-04", false);
+        chooseLeaveDate("2026-11-04");
         fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
         fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
         fireEvent.click(screen.getByRole("button", { name: "วันเดียว" }));
+        chooseLeaveDate(HOLIDAY);
+        fireEvent.click(screen.getByRole("button", { name: "ใช้ ศ. 6 พ.ย." }));
+        fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
+        chooseLeaveDate("2026-11-03");
+        fireEvent.mouseEnter(day("2026-11-06"));
+        expect(screen.getByText(/^ตัวอย่าง:/)).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" }));
         navigate("เดือนถัดไป");
         expect(requests()).toEqual([2026]);
     });
@@ -270,16 +277,19 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         navigate("เดือนถัดไป");
         navigate("เดือนถัดไป");
         await ready(2570);
-        fireEvent.click(day("2027-01-05"));
+        // An unfinished range keeps the request, and its year, unchanged.
+        fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
         fireEvent.click(day("2027-01-06"));
+        fireEvent.click(day("2027-01-05"));
         expect(requests()).toEqual([2026, 2027]);
 
         const pending = deferred();
         publish(pending.promise);
         navigate("เดือนก่อนหน้า");
         await waitFor(() => expect(requests()).toEqual([2026, 2027, 2026]));
+        fireEvent.click(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" }));
         // The background refresh keeps the confirmed preview on screen but blocks review.
-        expect(screen.getByText(/จำนวนวันตามปฏิทิน 1 วัน/)).toBeInTheDocument();
+        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("· ลา 1 วัน");
         expect(reviewButton()).toBeDisabled();
         await act(async () => pending.resolve(calendar("V4", ["2026-11-03"])));
         expect(screen.getByLabelText("เหตุผลการลา")).toHaveValue("พักรักษาตัว");
@@ -306,8 +316,8 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         publish(calendar("V4", ["2026-11-04"]));
         await reconnect();
         expect(await screen.findByText(/ตรงกับวันหยุดนักขัตฤกษ์/)).toBeInTheDocument();
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("4 พฤศจิกายน 2569");
-        expect(screen.queryByText(/จำนวนวันตามปฏิทิน/)).toBeNull();
+        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("พ. 4 พ.ย. 2569");
+        expect(screen.queryByText(/· ลา .* วัน/)).toBeNull();
         fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
         fireEvent.click(reviewButton());
         await act(async () => undefined);
@@ -371,7 +381,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         await act(async () => undefined);
 
         expect(submitRequest).toHaveBeenCalledOnce();
-        expect(screen.getByRole("group", { name: "ตรวจสอบคำขอลา" })).toHaveTextContent("วันลาสุทธิ 1 วัน");
+        expect(screen.getByRole("group", { name: "ตรวจสอบคำขอลา" })).toHaveTextContent("วันลาสุทธิที่ใช้สิทธิ์1 วัน");
         fireEvent.click(submitButton());
         await waitFor(() => expect(submitRequest).toHaveBeenCalledTimes(2));
         expect(submitRequest.mock.calls[1]).toEqual(submitRequest.mock.calls[0]);

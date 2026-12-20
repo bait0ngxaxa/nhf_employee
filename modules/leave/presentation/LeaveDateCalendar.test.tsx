@@ -20,6 +20,8 @@ const data: HolidayReference = { revision: "fixture", year: 2026, events: [
     { date: "2026-11-07", name: "วันสำคัญสุดสัปดาห์", classification: "unverified" },
 ] };
 const success = (): Awaited<ReturnType<typeof apiGet>> => ({ success: true, data, status: 200, requestId: "test" });
+const tray = (): HTMLElement => screen.getByTestId("leave-date-tray");
+const slotButton = (name: "วันเริ่มต้น" | "วันสิ้นสุด"): HTMLElement => within(tray()).getByRole("button", { name: new RegExp(`^${name}`) });
 const originalScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
 
 describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (channel) => {
@@ -56,16 +58,99 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(annual).not.toHaveAttribute("open");
     });
 
-    it("explains date eligibility without the obsolete reference-only policy", async () => {
+    it("explains in the legend which marked days can be boundaries", async () => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        const legend = screen.getByRole("list", { name: "ความหมายของสัญลักษณ์ในปฏิทิน" });
+        expect(within(legend).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+            "วันหยุด · เป็นวันเริ่ม/สิ้นสุดไม่ได้ อยู่กลางช่วงได้", "วันสำคัญ · เลือกได้", "ยังไม่ยืนยันประเภท · เลือกได้", "เสาร์–อาทิตย์",
+        ]);
         const section = screen.getByRole("region", { name: "เลือกวันที่ลา" });
-        expect(section).toHaveTextContent("เสาร์–อาทิตย์และวันหยุดนักขัตฤกษ์เลือกเป็นวันเริ่มต้นหรือสิ้นสุดไม่ได้");
         expect(section).not.toHaveTextContent("ใช้อ้างอิงเท่านั้น");
         expect(section).not.toHaveTextContent("ไม่มีผลต่อการนับวันลา");
         expect([...section.querySelectorAll("p")].filter((node) => !node.textContent?.trim())).toEqual([]);
-        chooseLeaveDate("2026-11-05", false);
-        expect(await screen.findByRole("dialog", { name: "ข้อมูลวันหยุด" })).toHaveTextContent("วันหยุดจริง");
-        expect(screen.queryByText(/กำลังเลือก:/)).toBeNull();
+        expect(screen.getByRole("button", { name: /^5 พฤศจิกายน/ })).toHaveAccessibleName("5 พฤศจิกายน 2569 · วันหยุดจริง (วันหยุดตาม Google) · เลือกเป็นวันเริ่มต้นหรือสิ้นสุดไม่ได้ ลาคร่อมได้");
+    });
+
+    it("answers a public holiday with its name and quick fixes, and a fix selects and moves focus to the active slot", async () => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
+        chooseLeaveDate("2026-11-04");
+        chooseLeaveDate("2026-11-05");
+        const alert = within(tray()).getByRole("alert");
+        expect(alert).toHaveTextContent("พฤ. 5 พ.ย. · วันหยุดจริง");
+        expect(alert).toHaveTextContent("วันหยุดนักขัตฤกษ์ เลือกเป็นวันสิ้นสุดไม่ได้ · ลาคร่อมวันนี้ได้ โดยเลือกวันทำงานเป็นวันสิ้นสุด ระบบไม่นับวันหยุดเป็นวันลา");
+        expect(within(alert).getAllByRole("button").map((button) => button.textContent)).toEqual(["สิ้นสุด พ. 4 พ.ย.", "สิ้นสุด ศ. 6 พ.ย."]);
+        expect(screen.queryByRole("dialog", { name: "ข้อมูลวันหยุด" })).toBeNull();
+        fireEvent.click(within(alert).getByRole("button", { name: "สิ้นสุด ศ. 6 พ.ย." }));
+        expect(within(tray()).queryByRole("alert")).toBeNull();
+        expect(slotButton("วันสิ้นสุด")).toHaveFocus();
+        expect(slotButton("วันสิ้นสุด")).toHaveTextContent("ศ. 6 พ.ย. 2569");
+        expect(tray()).toHaveTextContent("วันที่ในคำขอ: พ. 4 พ.ย. – ศ. 6 พ.ย. 2569 · ลา 2 วัน");
+        expect(tray()).toHaveTextContent("ไม่นับ พฤ. 5 พ.ย. วันหยุดจริง");
+    });
+
+    it("answers a weekend click, shows the month of a fix and clears the answer on navigation", async () => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        chooseLeaveDate("2026-11-08");
+        expect(within(tray()).getByRole("alert")).toHaveTextContent("อา. 8 พ.ย. · วันหยุดสุดสัปดาห์");
+        expect(within(tray()).getByRole("alert")).toHaveTextContent("เลือกเป็นวันที่ลาไม่ได้ · กรุณาเลือกวันทำงาน (จันทร์–ศุกร์ที่ไม่ใช่วันหยุด)");
+        fireEvent.click(screen.getByRole("button", { name: "เดือนก่อนหน้า" }));
+        expect(within(tray()).queryByRole("alert")).toBeNull();
+        chooseLeaveDate("2026-10-31");
+        fireEvent.click(within(tray()).getByRole("button", { name: "ใช้ จ. 2 พ.ย." }));
+        expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2026-11");
+        expect(tray()).toHaveTextContent("วันที่ในคำขอ: จ. 2 พ.ย. 2569 · ลา 1 วัน");
+    });
+
+    it("previews the range for pointer users only and drops it when the pointer leaves", async () => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
+        chooseLeaveDate("2026-11-04");
+        const end = screen.getByRole("button", { name: /^9 พฤศจิกายน/ });
+        fireEvent.mouseEnter(end);
+        const preview = screen.getByText("ตัวอย่าง: พ. 4 พ.ย. – จ. 9 พ.ย. · 3 วันทำงาน · ไม่นับ พฤ. 5 พ.ย. วันหยุดจริง, เสาร์–อาทิตย์ 2 วัน");
+        expect(preview).toHaveAttribute("aria-hidden", "true");
+        expect(preview.closest("[aria-live]")).toBeNull();
+        fireEvent.mouseLeave(screen.getByRole("grid").closest(".rdp-root, div[class*='pb-2']") ?? end);
+        expect(screen.queryByText(/^ตัวอย่าง:/)).toBeNull();
+    });
+
+    it("keeps the tray sticky inside a card that never clips it", async () => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        expect(tray()).toHaveClass("sticky");
+        const section = screen.getByRole("region", { name: "เลือกวันที่ลา" });
+        for (let node = tray().parentElement; node && node !== section.parentElement; node = node.parentElement) {
+            expect(node.className).not.toMatch(/overflow-/);
+        }
+    });
+
+    it("brings the tray into view and focuses the active slot when review is blocked by an incomplete range", async () => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
+        fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
+        expect(tray()).toHaveTextContent("แตะวันทำงานในปฏิทินเพื่อเลือกวันเริ่มต้น");
+        chooseLeaveDate("2026-11-06");
+        expect(tray()).toHaveTextContent("เลือกวันสิ้นสุด · วันหยุดอยู่กลางช่วงลาได้ และไม่นับเป็นวันลา");
+        expect(slotButton("วันสิ้นสุด")).toHaveAttribute("aria-pressed", "true");
+        const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+        fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบคำขอ" }));
+        expect(await screen.findByText("เลือกวันที่ลาให้ครบ หรือกด “คืนค่าวันที่เดิม” ก่อนตรวจสอบคำขอ")).toBeInTheDocument();
+        expect(scroll.mock.contexts).toContain(tray());
+        expect(slotButton("วันสิ้นสุด")).toHaveFocus();
+        expect(screen.queryByRole("group", { name: "ตรวจสอบคำขอลา" })).toBeNull();
+    });
+
+    it("edits only the start through its slot", async () => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
+        chooseLeaveDate("2026-11-03");
+        chooseLeaveDate("2026-11-04");
+        expect(tray()).toHaveTextContent("แตะช่องวันที่ด้านบนเพื่อแก้เฉพาะวันนั้น");
+        fireEvent.click(slotButton("วันเริ่มต้น"));
+        expect(slotButton("วันเริ่มต้น")).toHaveAttribute("aria-pressed", "true");
+        chooseLeaveDate("2026-11-02");
+        expect(tray()).toHaveTextContent("วันที่ในคำขอ: จ. 2 พ.ย. – พ. 4 พ.ย. 2569 · ลา 3 วัน");
+        expect(slotButton("วันสิ้นสุด")).toHaveAttribute("aria-pressed", "true");
     });
 
     it("jumps month and BE year without committing dates or losing incomplete ranges", async () => {
@@ -75,31 +160,35 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(within(month).getByRole("option", { name: "มกราคม" })).toHaveValue("0");
         expect(within(year).getByRole("option", { name: "2572" })).toHaveValue("2029");
         fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
-        chooseLeaveDate("2026-11-06", false);
+        chooseLeaveDate("2026-11-06");
         fireEvent.change(month, { target: { value: "11" } });
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2026-12");
         fireEvent.change(year, { target: { value: "2029" } });
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2029-12");
-        expect(screen.getByText(/กำลังเลือก:/)).toHaveTextContent("6 พฤศจิกายน 2569");
-        expect(screen.getByRole("button", { name: "ยืนยันวันที่ลา" })).toBeDisabled();
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("1 พฤศจิกายน 2569");
+        expect(slotButton("วันเริ่มต้น")).toHaveTextContent("ศ. 6 พ.ย. 2569");
+        expect(slotButton("วันสิ้นสุด")).toHaveTextContent("กำลังเลือก…");
+        expect(screen.queryByText(/วันที่ในคำขอ:/)).toBeNull();
         expect(screen.getByText(/ไม่มีข้อมูลวันหยุดอ้างอิงสำหรับปีนี้/)).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "เดือนถัดไป" }));
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2030-01");
-        fireEvent.click(screen.getByRole("button", { name: "ยกเลิกวันที่ที่กำลังเลือก" }));
+        fireEvent.click(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" }));
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2026-11");
+        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("อา. 1 พ.ย. 2569");
     });
 
-    it("returns to the committed month on draft discard without interrupting draft browsing", async () => {
+    it("returns to the committed month on restore without interrupting draft browsing", async () => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
         chooseLeaveDate("2026-11-02");
+        fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
         vi.mocked(apiGet).mockResolvedValueOnce({ success: true, status: 200, requestId: "next",
             data: { year: 2027, revision: "next", events: [{ date: "2027-01-01", name: "ปีใหม่", classification: "public-holiday" }] } });
-        chooseLeaveDate("2027-01-04", false);
+        chooseLeaveDate("2027-01-04");
         await screen.findByText(/รายการวันหยุดทั้งปี 2570/);
-        chooseLeaveDate("2027-01-04", false);
+        chooseLeaveDate("2027-01-04");
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2027-01");
-        fireEvent.click(screen.getByRole("button", { name: "ยกเลิกวันที่ที่กำลังเลือก" }));
+        fireEvent.click(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" }));
+        expect(screen.queryByRole("button", { name: "คืนค่าวันที่เดิม" })).toBeNull();
+        expect(slotButton("วันสิ้นสุด")).toHaveFocus();
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2026-11");
         expect(screen.getByRole("button", { name: /^2 พฤศจิกายน/ })).toHaveAttribute("aria-pressed", "true");
     });
@@ -115,146 +204,129 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         fireEvent.click(screen.getByRole("button", { name: "แก้ไข" }));
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2026-11");
         expect(screen.getByLabelText("เหตุผลการลา")).toHaveValue("พักรักษาตัว");
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("2 พฤศจิกายน 2569");
+        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("จ. 2 พ.ย. 2569");
     });
 
     it("closes without a discard prompt after clicking the unchanged committed day", async () => {
         vi.setSystemTime(new Date("2026-11-02T12:00:00+07:00"));
         const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
-        chooseLeaveDate("2026-11-02", false);
-        fireEvent.click(await screen.findByRole("button", { name: "ปิดข้อมูลวันหยุด" }));
+        chooseLeaveDate("2026-11-02");
         fireEvent.click(screen.getByRole("button", { name: "ยกเลิก" }));
         expect(screen.queryByRole("alertdialog")).toBeNull();
         expect(confirm).not.toHaveBeenCalled();
         expect(onClose).toHaveBeenCalledOnce();
     });
 
-    it.each([false, true])("hides confirmation after committing and restores it only for changed drafts (multi-day: %s)", async (multiDay) => {
+    it.each([false, true])("commits as soon as the dates are complete and offers restore only for an unfinished range (multi-day: %s)", async (multiDay) => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
         if (multiDay) fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
-        chooseLeaveDate("2026-11-02", false);
-        if (multiDay) chooseLeaveDate("2026-11-03", false);
-        fireEvent.click(screen.getByRole("button", { name: "ยืนยันวันที่ลา" }));
+        chooseLeaveDate("2026-11-03");
+        if (multiDay) {
+            expect(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" })).toBeInTheDocument();
+            chooseLeaveDate("2026-11-04");
+        }
         expect(screen.queryByRole("button", { name: "ยืนยันวันที่ลา" })).toBeNull();
-        expect(screen.queryByText(/กำลังเลือก:/)).toBeNull();
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("2 พฤศจิกายน 2569");
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveFocus();
+        expect(screen.queryByRole("button", { name: "คืนค่าวันที่เดิม" })).toBeNull();
+        expect(tray()).toHaveTextContent(multiDay ? "วันที่ในคำขอ: อ. 3 พ.ย. – พ. 4 พ.ย. 2569 · ลา 2 วัน" : "วันที่ในคำขอ: อ. 3 พ.ย. 2569 · ลา 1 วัน");
+        expect(screen.getByText(/วันที่ในคำขอ:/).closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
 
-        chooseLeaveDate("2026-11-04", false);
-        expect(screen.getByRole("button", { name: "ยืนยันวันที่ลา" })).toBeInTheDocument();
-        if (multiDay) expect(screen.getByRole("button", { name: "ยืนยันวันที่ลา" })).toBeDisabled();
-        fireEvent.click(screen.getByRole("button", { name: "ยกเลิกวันที่ที่กำลังเลือก" }));
-        expect(screen.queryByRole("button", { name: "ยืนยันวันที่ลา" })).toBeNull();
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("2 พฤศจิกายน 2569");
+        if (multiDay) {
+            fireEvent.click(slotButton("วันเริ่มต้น"));
+            chooseLeaveDate("2026-11-06");
+            fireEvent.click(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" }));
+            expect(tray()).toHaveTextContent("วันที่ในคำขอ: อ. 3 พ.ย. – พ. 4 พ.ย. 2569 · ลา 2 วัน");
+        }
     });
 
-    it("selects observances and shows multiple events without committing or blocking rapid range selection", async () => {
+    it("selects observances, explains that they count and does not block rapid range selection", async () => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        chooseLeaveDate("2026-11-02");
+        expect(tray()).toHaveTextContent("จ. 2 พ.ย. อีกหนึ่งวันสำคัญ เป็นวันสำคัญ ไม่ใช่วันหยุด จึงนับเป็นวันลา");
         fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
-        chooseLeaveDate("2026-11-02", false);
-        const details = await screen.findByRole("dialog", { name: "ข้อมูลวันหยุด" });
-        expect(within(details).getByText("วันหยุดทดสอบ")).toBeInTheDocument();
-        expect(within(details).getByText("อีกหนึ่งวันสำคัญ")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "ยืนยันวันที่ลา" })).toBeDisabled();
-        chooseLeaveDate("2026-11-05", false);
+        chooseLeaveDate("2026-11-02");
+        chooseLeaveDate("2026-11-05");
         expect(screen.getByRole("button", { name: /^5 พฤศจิกายน/ })).toHaveAttribute("aria-disabled", "true");
-        chooseLeaveDate("2026-11-06", false);
-        expect(screen.getByText(/กำลังเลือก:/)).toHaveTextContent("2 พฤศจิกายน 2569 – 6 พฤศจิกายน 2569");
-        expect(screen.queryByRole("dialog", { name: "ข้อมูลวันหยุด" })).not.toBeInTheDocument();
+        chooseLeaveDate("2026-11-06");
         expect(screen.getByRole("button", { name: /^4 พฤศจิกายน/ })).toHaveAttribute("aria-pressed", "true");
-        fireEvent.click(screen.getByRole("button", { name: "ยืนยันวันที่ลา" }));
-        expect(screen.getByText(/จำนวนวันตามปฏิทิน 5 วัน/)).toHaveTextContent("วันหยุดนักขัตฤกษ์ 1 วัน = วันทำงาน 4 วัน · วันลาสุทธิ 4 วัน");
+        expect(tray()).toHaveTextContent("วันที่ในคำขอ: จ. 2 พ.ย. – ศ. 6 พ.ย. 2569 · ลา 4 วัน");
+        expect(tray()).toHaveTextContent("ไม่นับ พฤ. 5 พ.ย. วันหยุดจริง");
         expect(onClose).not.toHaveBeenCalled();
     });
 
-    it("allows inspecting weekend holidays without selecting them, and Escape closes only details", async () => {
+    it("names a weekend event without selecting it, and keeps the request", async () => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
         chooseLeaveDate("2026-11-02");
-        chooseLeaveDate("2026-11-07", false);
+        chooseLeaveDate("2026-11-07");
         const weekend = screen.getByRole("button", { name: /^7 พฤศจิกายน/ });
         expect(weekend).toHaveAttribute("aria-disabled", "true");
         expect(weekend).toHaveAttribute("aria-pressed", "false");
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("2 พฤศจิกายน 2569");
-        const details = await screen.findByRole("dialog", { name: "ข้อมูลวันหยุด" });
-        fireEvent.keyDown(details, { key: "Escape" });
-        await waitFor(() => expect(screen.queryByRole("dialog", { name: "ข้อมูลวันหยุด" })).toBeNull());
-        expect(weekend).toHaveFocus(); expect(onClose).not.toHaveBeenCalled();
-    });
-
-    it("closes details on navigation and ordinary selection; browsing annual data preserves dates", async () => {
-        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
-        chooseLeaveDate("2026-11-02", false);
+        expect(within(tray()).getByRole("alert")).toHaveTextContent("ส. 7 พ.ย. · วันสำคัญสุดสัปดาห์ (ตรงวันเสาร์–อาทิตย์)");
+        expect(tray()).toHaveTextContent("จ. 2 พ.ย. 2569");
         fireEvent.click(screen.getByRole("button", { name: "เดือนถัดไป" }));
-        expect(screen.queryByRole("dialog", { name: "ข้อมูลวันหยุด" })).toBeNull();
-        expect(screen.getByText(/กำลังเลือก:/)).toHaveTextContent("2 พฤศจิกายน");
+        expect(tray()).toHaveTextContent("วันที่ในคำขอ: จ. 2 พ.ย. 2569 · ลา 1 วัน");
         fireEvent.click(screen.getByText(/รายการวันหยุดทั้งปี/));
-        expect(screen.getByText(/กำลังเลือก:/)).toHaveTextContent("2 พฤศจิกายน");
-        chooseLeaveDate("2026-11-02", false);
-        chooseLeaveDate("2026-11-03", false);
-        expect(screen.queryByRole("dialog", { name: "ข้อมูลวันหยุด" })).toBeNull();
+        expect(tray()).toHaveTextContent("วันที่ในคำขอ: จ. 2 พ.ย. 2569 · ลา 1 วัน");
     });
 
     it("highlights Friday through Monday including weekends, charges two days and preserves Step 2 round trip", async () => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
         fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
         fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
-        chooseLeaveDate("2026-11-06", false); chooseLeaveDate("2026-11-09", false);
+        chooseLeaveDate("2026-11-06"); chooseLeaveDate("2026-11-09");
         expect(screen.getByRole("button", { name: /^7 พฤศจิกายน/ })).toHaveAttribute("aria-pressed", "true");
         expect(screen.getByRole("button", { name: /^8 พฤศจิกายน/ })).toHaveAttribute("aria-pressed", "true");
-        fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบคำขอ" }));
-        expect(await screen.findByText(/กรุณายืนยันวันที่ลา หรือ/)).toBeInTheDocument();
-        expect(screen.queryByRole("group", { name: "ตรวจสอบคำขอลา" })).toBeNull();
-        fireEvent.click(screen.getByRole("button", { name: "ยืนยันวันที่ลา" }));
-        expect(screen.getByText(/จำนวนวันตามปฏิทิน 4 วัน/)).toHaveTextContent("วันทำงาน 2 วัน · วันลาสุทธิ 2 วัน");
+        expect(tray()).toHaveTextContent("ศ. 6 พ.ย. – จ. 9 พ.ย. 2569 · ลา 2 วัน");
+        expect(tray()).toHaveTextContent("ไม่นับ เสาร์–อาทิตย์ 2 วัน");
         fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบคำขอ" }));
         const review = await screen.findByRole("group", { name: "ตรวจสอบคำขอลา" });
         expect(review).toHaveTextContent("28 วัน");
         fireEvent.click(screen.getByRole("button", { name: "แก้ไข" }));
         expect(screen.getByRole("button", { name: /^6 พฤศจิกายน/ })).toHaveAttribute("aria-pressed", "true");
         expect(screen.getByLabelText("เหตุผลการลา")).toHaveValue("พักรักษาตัว");
-        chooseLeaveDate("2026-11-10", false);
-        expect(screen.getByRole("button", { name: "ยืนยันวันที่ลา" })).toBeDisabled();
-        fireEvent.click(screen.getByRole("button", { name: "ยกเลิกวันที่ที่กำลังเลือก" }));
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("6 พฤศจิกายน 2569 – 9 พฤศจิกายน 2569");
+        chooseLeaveDate("2026-11-10");
+        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("ศ. 6 พ.ย. – อ. 10 พ.ย. 2569 · ลา 3 วัน");
     });
 
     it("rejects cross-year drafts while allowing navigation beyond supported reference years", async () => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/); fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
-        chooseLeaveDate("2026-12-31", false);
+        chooseLeaveDate("2026-12-31");
         vi.mocked(apiGet).mockResolvedValueOnce({ success: true, status: 200, requestId: "next",
             data: { year: 2027, revision: "next", events: [{ date: "2027-01-01", name: "ปีใหม่", classification: "public-holiday" }] } });
-        chooseLeaveDate("2027-01-04", false);
+        chooseLeaveDate("2027-01-04");
         await screen.findByText(/รายการวันหยุดทั้งปี 2570/);
-        chooseLeaveDate("2027-01-04", false);
+        chooseLeaveDate("2027-01-04");
         expect(screen.getByText(/ไม่สามารถลาข้ามปี/)).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "ยืนยันวันที่ลา" })).toBeDisabled();
-        chooseLeaveDate("2029-01-01", false);
+        expect(screen.queryByText(/วันที่ในคำขอ:/)).toBeNull();
+        expect(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" })).toBeInTheDocument();
+        chooseLeaveDate("2029-01-01");
         expect(screen.getByText(/ไม่มีข้อมูลวันหยุดอ้างอิงสำหรับปีนี้/)).toBeInTheDocument();
         expect(vi.mocked(apiGet).mock.calls.every(([url]) => !String(url).includes("year=2029"))).toBe(true);
         fireEvent.click(screen.getByRole("button", { name: "วันเดียว" }));
-        chooseLeaveDate("2029-01-01", false);
-        expect(screen.getByText(/วันที่ในคำขอ:/)).not.toHaveTextContent("1 มกราคม 2572");
+        chooseLeaveDate("2029-01-01");
+        expect(screen.getByText(/วันที่ในคำขอ:/)).not.toHaveTextContent("2572");
     }, 20000);
 
     it.each([false, true])("blocks selection during unavailable/incomplete reference data (%s), with retry", async (incomplete) => {
         vi.mocked(apiGet).mockResolvedValueOnce({ success: false, error: "Unavailable", errorThai: "Unavailable", code: "NETWORK_ERROR", ...(incomplete ? { details: { code: "HOLIDAY_DATA_INCOMPLETE" } } : {}) });
         mount(); await screen.findByText(/กรุณาเลือกปีที่มีข้อมูล/);
-        chooseLeaveDate("2026-11-02", false);
-        expect(screen.queryByText(/จำนวนวันตามปฏิทิน/)).toBeNull();
+        chooseLeaveDate("2026-11-02");
+        expect(screen.queryByText(/· ลา .* วัน/)).toBeNull();
         expect(screen.getByRole("button", { name: "ตรวจสอบคำขอ" })).toBeDisabled();
         fireEvent.click(screen.getByRole("button", { name: "ลองใหม่" }));
         await screen.findByText(/รายการวันหยุดทั้งปี/);
         expect(apiGet).toHaveBeenCalledTimes(2);
         chooseLeaveDate("2026-11-02");
-        expect(screen.getByText(/จำนวนวันตามปฏิทิน 1 วัน/)).toHaveTextContent("วันลาสุทธิ 1 วัน");
+        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("· ลา 1 วัน");
     });
 
-    it.each(["ครึ่งวันเช้า", "ครึ่งวันบ่าย"])("keeps the existing %s control and quota preview functional", async (period) => {
+    it.each([["ครึ่งเช้า", "ครึ่งวันเช้า"], ["ครึ่งบ่าย", "ครึ่งวันบ่าย"]])("offers %s in the tray and keeps the quota preview functional", async (option, period) => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/); chooseLeaveDate("2026-11-03");
-        fireEvent.keyDown(screen.getByRole("combobox", { name: "ช่วงเวลา" }), { key: "ArrowDown" });
-        fireEvent.click(await screen.findByRole("option", { name: period }));
-        expect(screen.getByText(/จำนวนวันตามปฏิทิน 1 วัน/)).toHaveTextContent("วันลาสุทธิ 0.5 วัน");
+        const periods = within(tray()).getByRole("radiogroup", { name: "ช่วงเวลา" });
+        expect(within(periods).getByRole("radio", { name: "เต็มวัน" })).toBeChecked();
+        fireEvent.click(within(periods).getByRole("radio", { name: option }));
+        expect(within(periods).getByRole("radio", { name: option })).toBeChecked();
+        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("· ลา 0.5 วัน");
         fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
         fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบคำขอ" }));
         const review = await screen.findByRole("group", { name: "ตรวจสอบคำขอลา" });
@@ -262,10 +334,13 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(review).toHaveTextContent("29.5 วัน");
     });
 
-    it("shows backdated requirements only after confirmation and clears them when corrected", async () => {
-        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/); chooseLeaveDate("2026-10-30", false);
+    it("shows backdated requirements only for dates in the request and clears them when corrected", async () => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
+        chooseLeaveDate("2026-10-30");
         expect(screen.queryByLabelText("เหตุผลในการลาย้อนหลัง")).toBeNull();
-        fireEvent.click(screen.getByRole("button", { name: "ยืนยันวันที่ลา" }));
+        fireEvent.click(screen.getByRole("button", { name: "วันเดียว" }));
+        chooseLeaveDate("2026-10-30");
         expect(screen.getByLabelText("เหตุผลในการลาย้อนหลัง")).toBeInTheDocument();
         chooseLeaveDate("2026-11-02");
         await waitFor(() => expect(screen.queryByLabelText("เหตุผลในการลาย้อนหลัง")).toBeNull());
@@ -275,10 +350,10 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         let resolve: ((value: Awaited<ReturnType<typeof apiGet>>) => void) | undefined;
         vi.mocked(apiGet).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
         mount(); expect(screen.getByText("กำลังโหลดข้อมูลวันหยุด...")).toBeInTheDocument();
-        chooseLeaveDate("2026-11-03", false);
-        expect(screen.queryByText(/จำนวนวันตามปฏิทิน/)).toBeNull();
+        chooseLeaveDate("2026-11-03");
+        expect(screen.queryByText(/· ลา .* วัน/)).toBeNull();
         await act(async () => resolve?.(success()));
         chooseLeaveDate("2026-11-03");
-        expect(screen.getByText(/จำนวนวันตามปฏิทิน 1 วัน/)).toHaveTextContent("วันลาสุทธิ 1 วัน");
+        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("· ลา 1 วัน");
     });
 });

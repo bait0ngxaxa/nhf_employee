@@ -28,8 +28,7 @@ const mockClient = `export const apiGet = async (url) => {
         { date: "2026-11-05", name: "วันหยุดทดสอบ", classification: "public-holiday" },
         { date: "2026-11-02", name: "New Year's Day", classification: "observance" },
         { date: "2026-11-07", name: "Valentine's Day", classification: "observance" },
-        { date: "2026-11-07", name: "รายการทดสอบเพิ่มเติมในวันเดียวกัน", classification: "unverified" },
-        ...Array.from({ length: 24 }, (_, index) => ({ date: "2026-11-02", name: "รายการวันหยุดยาวสำหรับทดสอบการเลื่อนอ่านบนมือถือ ลำดับ " + (index + 1), classification: "observance" }))
+        { date: "2026-11-07", name: "รายการทดสอบเพิ่มเติมในวันเดียวกัน", classification: "unverified" }
     ] } };
 };
 export const apiPost = async (url, body) => {
@@ -116,118 +115,93 @@ try {
                 await element.click();
             };
             await page.waitForFunction(() => document.body.textContent.includes("รายการวันหยุดทั้งปี"));
-            await clickDay(2);
-            await page.waitForSelector('[role="dialog"][aria-label="ข้อมูลวันหยุด"]');
-            const bounds = await page.$eval('[role="dialog"][aria-label="ข้อมูลวันหยุด"]', (node) => {
-                const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+            const tray = '[data-testid="leave-date-tray"]';
+            const trayIncludes = (text) => page.waitForFunction((selector, value) => document.querySelector(selector).textContent.includes(value), {}, tray, text);
+            // Distance between the tray and the visible bottom edge of the scroll area; 0 while it is stuck there.
+            const trayPlacement = () => page.$eval(tray, (node) => {
+                let area = node.parentElement;
+                while (!/auto|scroll/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+                const box = node.getBoundingClientRect(), view = area.getBoundingClientRect();
+                return { visible: box.top >= view.top && box.bottom <= view.bottom + 1, gap: view.bottom - box.bottom, scrollTop: area.scrollTop };
             });
-            assert.ok(bounds.left >= 0 && bounds.right <= width && bounds.top >= 0 && bounds.bottom <= 900, `${channel}/${width}: popover viewport bounds`);
-            const parentBounds = await page.$eval(parent, (node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
-            assert.ok(bounds.left >= parentBounds.left && bounds.right <= parentBounds.right && bounds.top >= parentBounds.top && bounds.bottom <= parentBounds.bottom, `${channel}/${width}: popover modal clipping bounds`);
-            // Exercise real wheel and touch input; DOM presence alone cannot prove scrollability.
-            const detailsSelector = '[role="dialog"][aria-label="ข้อมูลวันหยุด"]';
-            const listSelector = `${detailsSelector} [aria-label="รายการวันหยุดในวันที่เลือก"]`;
-            const scrollRegion = await page.$(listSelector) ? listSelector : detailsSelector;
-            const scrollBox = await page.$eval(scrollRegion, (node) => {
-                const r = node.getBoundingClientRect();
-                return { x: r.x + r.width / 2, top: r.top, height: r.height, scrollHeight: node.scrollHeight, clientHeight: node.clientHeight };
-            });
-            assert.ok(scrollBox.scrollHeight > scrollBox.clientHeight && scrollBox.height >= 44, `${channel}/${width}: long reference scroll region`);
-            await page.mouse.move(scrollBox.x, scrollBox.top + scrollBox.height / 2);
-            await page.mouse.wheel({ deltaY: 120 });
-            await page.waitForFunction((selector) => document.querySelector(selector).scrollTop > 0, { timeout: 3000 }, scrollRegion);
-            await page.mouse.move(scrollBox.x, scrollBox.top + scrollBox.height / 2);
-            await page.mouse.wheel({ deltaY: 5000 });
-            await page.waitForFunction((selector) => {
-                const node = document.querySelector(selector);
-                const region = node.getBoundingClientRect();
-                const last = node.querySelector("li:last-child").getBoundingClientRect();
-                return last.top >= region.top && last.bottom <= region.bottom + 1;
-            }, { timeout: 3000 }, scrollRegion).catch(async (error) => {
-                const metrics = await page.$eval(scrollRegion, (node) => {
-                    const region = node.getBoundingClientRect();
-                    const last = node.querySelector("li:last-child").getBoundingClientRect();
-                    return { top: region.top, bottom: region.bottom, lastTop: last.top, lastBottom: last.bottom, scrollTop: node.scrollTop, scrollHeight: node.scrollHeight, clientHeight: node.clientHeight };
-                });
-                await page.screenshot({ path: join(screenshots, `${channel}-${width}-scroll-failure.png`), fullPage: true });
-                throw new Error(`${channel}/${width}: last reference event not visible: ${JSON.stringify(metrics)}`, { cause: error });
-            });
-            assert.equal(await page.evaluate(() => window.parentClosed), undefined, "scrolling must not dismiss parent");
-            await page.screenshot({ path: join(screenshots, `${channel}-${width}-long-events.png`), fullPage: true });
-            const beforeTouch = await page.$eval(scrollRegion, (node) => node.scrollTop);
-            const touchBox = await page.$eval(scrollRegion, (node) => {
-                const r = node.getBoundingClientRect(); return { x: r.x + r.width / 2, top: r.top, height: r.height };
-            });
-            const direction = beforeTouch > 0 ? 1 : -1;
-            const touchStart = direction > 0 ? touchBox.top + 8 : touchBox.top + touchBox.height - 8;
-            const distance = Math.min(120, touchBox.height - 16);
-            await page.touchscreen.touchStart(touchBox.x, touchStart);
-            for (let step = 1; step <= 10; step++) {
-                await page.touchscreen.touchMove(touchBox.x, touchStart + direction * distance * step / 10);
-                await new Promise((resolve) => setTimeout(resolve, 20));
-            }
-            await page.touchscreen.touchEnd();
-            await page.waitForFunction((selector, previous, movement) => movement > 0
-                ? document.querySelector(selector).scrollTop < previous
-                : document.querySelector(selector).scrollTop > previous,
-            { timeout: 3000 }, scrollRegion, beforeTouch, direction);
-            await page.keyboard.press("Escape");
-            await page.waitForSelector('[role="dialog"][aria-label="ข้อมูลวันหยุด"]', { hidden: true });
-            assert.equal(await page.evaluate(() => window.parentClosed), undefined);
-            assert.ok(await page.$eval(day(2), (node) => node === document.activeElement), "Escape restores day focus");
-            await page.keyboard.press("ArrowRight");
-            assert.ok(await page.$eval(day(3), (node) => node === document.activeElement), "arrow-key navigation");
+            const scrollFormTo = (top) => page.$eval(tray, (node, value) => {
+                let area = node.parentElement;
+                while (!/auto|scroll/.test(getComputedStyle(area).overflowY)) area = area.parentElement;
+                area.scrollTop = value;
+            }, top);
+            const shoot = (name) => page.screenshot({ path: join(screenshots, `${channel}-${width}-${name}.png`) });
+
+            // The answer to a click is in view while the grid is partly scrolled, and nothing shifts.
+            await clickText("หลายวัน");
+            await scrollFormTo(60);
+            await clickDay(3);
+            await trayIncludes("กำลังเลือก…");
+            const before = await trayPlacement();
+            await clickDay(5);
+            await trayIncludes("พฤ. 5 พ.ย. · วันหยุดทดสอบ");
+            const rejected = await trayPlacement();
+            assert.ok(before.visible && rejected.visible, `${channel}/${width}: tray in view`);
+            const covered = await page.evaluate((selector, target) => document.querySelector(target).getBoundingClientRect().bottom - document.querySelector(selector).getBoundingClientRect().top, tray, day(5));
+            assert.ok(covered <= 1, `${channel}/${width}: the explanation covers the rejected day by ${covered}px`);
+            assert.equal(await page.$('[role="dialog"][aria-label="ข้อมูลวันหยุด"]'), null);
+            assert.ok(await page.$$eval(`${tray} button`, (nodes) => nodes.every((node) => node.getBoundingClientRect().height >= 44)), `${channel}/${width}: tray touch targets`);
+            await shoot("rejection");
+            await clickText("สิ้นสุด ศ. 6 พ.ย.");
+            await trayIncludes("วันที่ในคำขอ: อ. 3 พ.ย. – ศ. 6 พ.ย. 2569 · ลา 3 วัน");
+            assert.equal((await trayPlacement()).scrollTop, rejected.scrollTop, `${channel}/${width}: a quick fix must not scroll the form`);
+            assert.match(await page.evaluate(() => document.activeElement.textContent), /^วันสิ้นสุด/, "quick fix focuses the active slot");
+
+            // Keyboard only: the focused day stays clear of the sticky tray.
+            await page.focus(day(6));
+            for (const key of ["ArrowDown", "ArrowDown", "ArrowDown"]) await page.keyboard.press(key);
+            const clear = await page.evaluate((selector) => document.activeElement.getBoundingClientRect().bottom <= document.querySelector(selector).getBoundingClientRect().top, tray);
+            assert.ok(clear, `${channel}/${width}: tray covers the focused day`);
             await page.keyboard.press("Enter");
-            await clickText("ยืนยันวันที่ลา");
+            await trayIncludes("อ. 3 พ.ย. – ศ. 27 พ.ย. 2569");
             // Tab remains inside the actual parent Dialog/Sheet.
             for (let index = 0; index < 35; index++) {
                 await page.keyboard.press("Tab");
                 assert.ok(await page.$eval(parent, (node) => node.contains(document.activeElement)), `${channel}/${width}: focus containment`);
             }
-            await clickText("หลายวัน");
-            await clickDay(2);
-            await page.waitForSelector('[role="dialog"][aria-label="ข้อมูลวันหยุด"]');
-            const separation = await page.evaluate(() => {
-                const grid = document.querySelector('[aria-label="เลือกวันที่ลา"] [role="grid"]').getBoundingClientRect();
-                const details = document.querySelector('[role="dialog"][aria-label="ข้อมูลวันหยุด"]').getBoundingClientRect();
-                return details.bottom <= grid.top || details.top >= grid.bottom || details.right <= grid.left || details.left >= grid.right;
-            });
-            assert.ok(separation, `${channel}/${width}: reference details must not cover date boundaries`);
-            await clickDay(6);
-            await page.waitForSelector('[role="dialog"][aria-label="ข้อมูลวันหยุด"]', { hidden: true });
-            assert.equal(await page.$eval(day(4), (node) => node.getAttribute("aria-pressed")), "true", "range endpoint remains clickable after holiday start");
-            await clickDay(6);
-            assert.ok(await page.$eval('button ::-p-text(ยืนยันวันที่ลา)', (node) => node.closest("button").disabled), "incomplete range");
-            await clickDay(9);
-            assert.equal(await page.$eval(day(7), (node) => node.getAttribute("aria-pressed")), "true", "weekend inside range");
-            assert.equal(await page.$eval(day(8), (node) => node.getAttribute("aria-pressed")), "true");
-            await clickText("ยืนยันวันที่ลา");
-            assert.ok(await page.evaluate(() => document.body.textContent.includes("วันทำงาน 2 วัน · วันลาสุทธิ 2 วัน")));
-            await clickDay(7);
-            await page.waitForSelector('[role="dialog"][aria-label="ข้อมูลวันหยุด"]');
-            assert.ok(await page.$eval('[role="dialog"][aria-label="ข้อมูลวันหยุด"]', (node) => node.textContent.includes("รายการทดสอบเพิ่มเติมในวันเดียวกัน")));
-            const weekendBounds = await page.$eval('[role="dialog"][aria-label="ข้อมูลวันหยุด"]', (node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
-            assert.ok(weekendBounds.left >= parentBounds.left && weekendBounds.right <= parentBounds.right && weekendBounds.top >= parentBounds.top && weekendBounds.bottom <= parentBounds.bottom, `${channel}/${width}: weekend details clipped by modal`);
-            await page.screenshot({ path: join(screenshots, `${channel}-${width}.png`), fullPage: true });
-            // Outside-click dismisses only the reference popover and still selects a date.
-            await clickDay(10);
-            await page.waitForSelector('[role="dialog"][aria-label="ข้อมูลวันหยุด"]', { hidden: true });
-            await clickText("ยกเลิกวันที่ที่กำลังเลือก");
+
+            // Only the start changes through its slot; a later start leaves the range unfinished.
+            await clickText("วันเริ่มต้น");
+            await clickDay(30);
+            await trayIncludes("กำลังเลือก…");
             await page.$eval("textarea", (node) => {
                 Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(node, "พักรักษาตัว");
                 node.dispatchEvent(new Event("input", { bubbles: true }));
             });
+            await scrollFormTo(5000);
+            await clickText("ตรวจสอบคำขอ");
+            await page.waitForFunction(() => document.activeElement.textContent.startsWith("วันสิ้นสุด"));
+            assert.ok((await trayPlacement()).visible, `${channel}/${width}: blocked review shows the tray`);
+            await shoot("incomplete");
+            await clickText("คืนค่าวันที่เดิม");
+            await clickText("วันเริ่มต้น");
+            await clickDay(6);
+            await clickText("วันสิ้นสุด");
+            await clickDay(9);
+            assert.equal(await page.$eval(day(7), (node) => node.getAttribute("aria-pressed")), "true", "weekend inside range");
+            assert.equal(await page.$eval(day(8), (node) => node.getAttribute("aria-pressed")), "true");
+            await trayIncludes("วันที่ในคำขอ: ศ. 6 พ.ย. – จ. 9 พ.ย. 2569 · ลา 2 วันไม่นับ เสาร์–อาทิตย์ 2 วัน");
+            await shoot("range");
+
             await clickText("ตรวจสอบคำขอ");
             await page.waitForSelector('[role="group"][aria-label="ตรวจสอบคำขอลา"]');
-            assert.ok(await page.$eval('[role="group"][aria-label="ตรวจสอบคำขอลา"]', (node) => node.textContent.includes("28 วัน")));
+            const summary = await page.$eval('[aria-label="สรุปคำขอลา"]', (node) => ({ text: node.textContent, top: node.getBoundingClientRect().top }));
+            assert.match(summary.text, /วันลาสุทธิที่ใช้สิทธิ์2 วัน/);
+            assert.match(summary.text, /30 .*28 วัน/);
+            assert.ok(summary.top >= 0 && summary.top < 250, `${channel}/${width}: review opens at the total (${summary.top})`);
+            await shoot("review");
             await clickText("แก้ไข");
             assert.equal(await page.$eval("textarea", (node) => node.value), "พักรักษาตัว");
             assert.equal(await page.$eval(day(6), (node) => node.getAttribute("aria-pressed")), "true");
-            await clickDay(5);
-            assert.equal(await page.$eval(day(5), node => node.getAttribute("aria-disabled")), "true");
-            await page.waitForSelector('[role="dialog"][aria-label="ข้อมูลวันหยุด"]');
+            await clickDay(7);
+            await trayIncludes("ส. 7 พ.ย. · วันวาเลนไทน์ (ตรงวันเสาร์–อาทิตย์)");
+            assert.equal(await page.$eval(day(7), node => node.getAttribute("aria-disabled")), "true");
             await page.click('button[aria-label="เดือนถัดไป"]');
-            await page.waitForSelector('[role="dialog"][aria-label="ข้อมูลวันหยุด"]', { hidden: true });
+            await page.waitForSelector(`${tray} [role="alert"]`, { hidden: true });
             const geometry = await page.$eval(parent, (node) => ({ width: node.clientWidth, scrollWidth: node.scrollWidth }));
             assert.ok(geometry.scrollWidth <= geometry.width + 1, `${channel}/${width}: horizontal overflow`);
             // A new year creates a fresh reference request; failed data must block selection.
@@ -237,7 +211,7 @@ try {
             await clickText("วันเดียว");
             await page.click('[data-day="2027-01-04"] button');
             assert.equal(await page.$eval('[data-day="2027-01-04"] button', node => node.getAttribute("aria-disabled")), "true");
-            assert.ok(await page.evaluate(() => !document.body.textContent.includes("วันที่ในคำขอ: 4 มกราคม 2570")));
+            assert.ok(await page.evaluate(() => !document.body.textContent.includes("4 ม.ค. 2570")));
             assert.equal(await page.evaluate(() => window.parentClosed), undefined);
             assert.deepEqual(errors, []);
             await page.close(); cases++;
@@ -270,7 +244,7 @@ async function checkSessions(channel, width) {
     });
     await page.goto(`${pathToFileURL(join(output, "index.html"))}?channel=${channel}&session`);
     const parent = channel === "liff" ? '[data-slot="sheet-content"]' : '[data-slot="dialog-content"]';
-    const details = '[role="dialog"][aria-label="ข้อมูลวันหยุด"]';
+    const rejection = '[data-testid="leave-date-tray"] [role="alert"]';
     const day = (date) => `[data-day="${date}"] button`;
     const clickText = async (text) => { await (await page.waitForSelector(`button ::-p-text(${text})`)).click(); };
     const blocked = (date) => page.$eval(day(date), (node) => node.getAttribute("aria-disabled") === "true");
@@ -318,9 +292,7 @@ async function checkSessions(channel, width) {
     await expectRequests("first opening", [2026]);
     assert.ok(await blocked("2026-11-05"), `${label}: V3 holiday`);
     await page.click(day("2026-11-05"));
-    await page.waitForSelector(details);
-    await page.keyboard.press("Escape");
-    await page.waitForSelector(details, { hidden: true });
+    await page.waitForSelector(rejection);
     await layoutIsSound();
     await close();
     await publish("V4", []);
@@ -328,15 +300,14 @@ async function checkSessions(channel, width) {
     await expectRequests("reopening", [2026]);
     assert.equal(await blocked("2026-11-05"), false, `${label}: removed holiday selectable`);
     await page.click(day("2026-11-05"));
-    await clickText("ยืนยันวันที่ลา");
-    await includes("วันทำงาน 1 วัน · วันลาสุทธิ 1 วัน");
+    await includes("วันที่ในคำขอ: พฤ. 5 พ.ย. 2569 · ลา 1 วัน");
 
     // D: same-year browsing, date choices, typing and unrelated fields cost nothing.
     await page.type("textarea", "พักรักษาตัว");
     await clickText("หลายวัน");
     await page.click(day("2026-11-04"));
     await page.click(day("2026-11-09"));
-    await clickText("ยืนยันวันที่ลา");
+    await includes("พ. 4 พ.ย. – จ. 9 พ.ย. 2569 · ลา 4 วัน");
     await page.click('button[aria-label="เดือนถัดไป"]');
     await expectRequests("same-year navigation, dates and typing", []);
     await page.click('button[aria-label="เดือนถัดไป"]');
@@ -346,7 +317,7 @@ async function checkSessions(channel, width) {
     await new Promise((done) => setTimeout(done, 2100));
     await page.evaluate(() => {
         window.previewLost = false;
-        window.previewObserver = new MutationObserver(() => { if (!document.body.textContent.includes("วันทำงาน 4 วัน")) window.previewLost = true; });
+        window.previewObserver = new MutationObserver(() => { if (!document.body.textContent.includes("· ลา 4 วัน")) window.previewLost = true; });
         window.previewObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
     });
     await page.click('button[aria-label="เดือนก่อนหน้า"]');
@@ -360,12 +331,12 @@ async function checkSessions(channel, width) {
     await includes("NHFapp_logo_v1.png");
     await clickText("ตรวจสอบคำขอ");
     await page.waitForSelector('[role="group"][aria-label="ตรวจสอบคำขอลา"]');
-    await includes("วันทำงาน 4 วัน · วันลาสุทธิ 4 วัน");
+    await includes("วันลาสุทธิที่ใช้สิทธิ์4 วัน");
     await publish("V5", ["2026-11-06"]);
     await page.evaluate(() => { window.submitReply = { success: false, status: 409, details: { code: "LEAVE_HOLIDAY_SNAPSHOT_CHANGED" } }; });
     await clickText("ยืนยันส่งคำขอลา");
     await includes("ปฏิทินวันหยุดเปลี่ยนแปลง");
-    await includes("วันทำงาน 3 วัน · วันลาสุทธิ 3 วัน");
+    await includes("พ. 4 พ.ย. – จ. 9 พ.ย. 2569 · ลา 3 วัน");
     await page.waitForFunction(() => ![...document.querySelectorAll("button")].find(node => node.textContent.trim() === "ตรวจสอบคำขอ").disabled);
     await expectRequests("conflict recovery", [2026]);
     assert.equal(await page.$eval("textarea", (node) => node.value), "พักรักษาตัว");
@@ -395,14 +366,13 @@ async function checkSessions(channel, width) {
     await expectRequests("reopening after discard", [2026]);
     assert.ok(await blocked("2026-11-10"), `${label}: added holiday unavailable`);
     await page.click(day("2026-11-10"));
-    await page.waitForSelector(details);
-    await page.keyboard.press("Escape");
-    await page.waitForSelector(details, { hidden: true });
+    await page.waitForSelector(rejection);
+    // The form is scrolled to the rejected day, so bring the mode switch back like a person would.
+    await page.$eval('[aria-label="จำนวนวันลา"]', (node) => node.scrollIntoView({ block: "start" }));
     await clickText("หลายวัน");
     await page.click(day("2026-11-09"));
     await page.click(day("2026-11-11"));
-    await clickText("ยืนยันวันที่ลา");
-    await includes("วันหยุดนักขัตฤกษ์ 1 วัน = วันทำงาน 2 วัน · วันลาสุทธิ 2 วัน");
+    await includes("จ. 9 พ.ย. – พ. 11 พ.ย. 2569 · ลา 2 วันไม่นับ อ. 10 พ.ย. วันหยุดทดสอบ");
     await layoutIsSound();
     await page.$eval('[aria-label="เลือกวันที่ลา"]', (node) => node.scrollIntoView({ block: "nearest" }));
     await page.screenshot({ path: join(screenshots, `${channel}-${width}-session.png`) });
