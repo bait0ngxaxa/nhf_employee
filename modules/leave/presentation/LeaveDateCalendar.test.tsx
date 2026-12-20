@@ -89,6 +89,22 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(tray()).toHaveTextContent("ไม่นับ พฤ. 5 พ.ย. วันหยุดจริง");
     });
 
+    it("treats a non-working day before the start as a new start, and the fix restarts the range", async () => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
+        chooseLeaveDate("2026-11-10");
+        chooseLeaveDate("2026-11-11");
+        chooseLeaveDate("2026-11-08");
+        const alert = within(tray()).getByRole("alert");
+        expect(alert).toHaveTextContent("เลือกเป็นวันเริ่มต้นไม่ได้ · กรุณาเลือกวันทำงาน (จันทร์–ศุกร์ที่ไม่ใช่วันหยุด)");
+        expect(within(alert).getAllByRole("button").map((button) => button.textContent)).toEqual(["เริ่ม จ. 9 พ.ย."]);
+        fireEvent.click(within(alert).getByRole("button"));
+        expect(slotButton("วันเริ่มต้น")).toHaveTextContent("จ. 9 พ.ย. 2569");
+        expect(slotButton("วันสิ้นสุด")).toHaveTextContent("กำลังเลือก…");
+        expect(slotButton("วันสิ้นสุด")).toHaveFocus();
+        expect(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" })).toBeInTheDocument();
+    });
+
     it("answers a weekend click, shows the month of a fix and clears the answer on navigation", async () => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
         chooseLeaveDate("2026-11-08");

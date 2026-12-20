@@ -48,8 +48,13 @@ export function rejectLeaveDate(
     const next = findWorkingDay(date, 1, publicDates);
     // Without a start, a pick in the end slot becomes the start.
     if (isMultiDay && activeSlot === "end" && dates.start) {
-        // An earlier date would restart the range instead of ending it.
-        const suggestions = [findWorkingDay(date, -1, publicDates), next]
+        const previous = findWorkingDay(date, -1, publicDates);
+        // A pick before the start restarts the range there, so only earlier days can replace it.
+        if (date < dates.start) {
+            const restart = next && next < dates.start ? next : previous;
+            return { date, slot: "start", kind, suggestions: restart ? [restart] : [] };
+        }
+        const suggestions = [previous, next]
             .filter((suggestion): suggestion is string => suggestion !== null && suggestion >= dates.start);
         return { date, slot: "end", kind, suggestions };
     }
