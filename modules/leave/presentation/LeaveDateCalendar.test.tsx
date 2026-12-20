@@ -131,6 +131,23 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(screen.queryByText(/^ตัวอย่าง:/)).toBeNull();
     });
 
+    it("names at most two holidays in the tray and all of them in the review", async () => {
+        vi.mocked(apiGet).mockResolvedValue({ success: true, status: 200, requestId: "long", data: { year: 2026, revision: "long",
+            events: [4, 5, 10, 12].map((date) => ({ date: `2026-11-${String(date).padStart(2, "0")}`, name: `วันหยุด ${date}`, classification: "public-holiday" })) } });
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
+        fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
+        chooseLeaveDate("2026-11-03");
+        const skipped = "ไม่นับ พ. 4 พ.ย. วันหยุด 4, พฤ. 5 พ.ย. วันหยุด 5 และวันหยุดอีก 2 วัน, เสาร์–อาทิตย์ 2 วัน";
+        fireEvent.mouseEnter(screen.getByRole("button", { name: /^13 พฤศจิกายน/ }));
+        expect(screen.getByText(/^ตัวอย่าง:/)).toHaveTextContent(`· 5 วันทำงาน · ${skipped}`);
+        chooseLeaveDate("2026-11-13");
+        expect(screen.getByText(/^ไม่นับ/)).toHaveTextContent(skipped);
+        fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบคำขอ" }));
+        expect(await screen.findByRole("region", { name: "วิธีคำนวณวันลา" })).toHaveTextContent(
+            "พ. 4 พ.ย. วันหยุด 4, พฤ. 5 พ.ย. วันหยุด 5, อ. 10 พ.ย. วันหยุด 10, พฤ. 12 พ.ย. วันหยุด 124 วัน");
+    });
+
     it("keeps the tray sticky inside a card that never clips it", async () => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
         expect(tray()).toHaveClass("sticky");

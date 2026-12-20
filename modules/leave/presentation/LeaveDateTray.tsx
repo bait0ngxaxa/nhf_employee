@@ -273,9 +273,15 @@ function SelectionStatus({ model, events, lastPicked }: {
     );
 }
 
+const MAX_HOLIDAY_NAMES = 2;
+
+/** Names only the first holidays, so a long range cannot grow the sticky tray; the review lists them all. */
 function listSkippedDays(start: string, end: string, breakdown: LeaveDurationBreakdown, events: readonly HolidayReferenceEvent[]): string {
+    const holidays = listWeekdayHolidays(events, start, end);
+    const named = holidays.slice(0, MAX_HOLIDAY_NAMES).join(", ");
+    const unnamed = holidays.length - MAX_HOLIDAY_NAMES;
     return [
-        ...listWeekdayHolidays(events, start, end),
+        ...(named ? [unnamed > 0 ? `${named} และวันหยุดอีก ${unnamed} วัน` : named] : []),
         ...(breakdown.weekendDays > 0 ? [`เสาร์–อาทิตย์ ${breakdown.weekendDays} วัน`] : []),
     ].join(", ");
 }
