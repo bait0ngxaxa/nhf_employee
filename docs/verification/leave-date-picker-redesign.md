@@ -12,16 +12,19 @@ Branch: `feat/leave-date-picker-redesign` · PR: [#52](https://github.com/bait0n
 | 1. `e6e5bcf7` `feat(leave): slot-based date selection with auto-commit and explicit rejection` | `useLeaveRequestFormModel.ts`, `leave-date-selection.ts` (ใหม่) และ tests |
 | 2. `a2d4c033` `feat(leave): selection tray replaces holiday popover and confirm step` | `LeaveDateCalendar.tsx`, `LeaveDateTray.tsx` (ใหม่), `HolidayDetails.tsx`, `holiday-display.ts`, `LeaveRequestFormFields.tsx`, พื้นที่เลื่อนของทั้งสองฟอร์ม, tests, test helper และสคริปต์ตรวจเบราว์เซอร์ |
 | 3. `be478d9c` `feat(leave): emphasise calculated leave days in review` | `LeaveRequestSummary.tsx`, `LeaveDayBreakdown.tsx` (ใหม่), `LeaveRequestReview.tsx` และ tests |
-| 4. `docs: record leave date picker redesign` | เอกสารสามฉบับและภาพหน้าจอ |
+| 4. `4c228a70` `docs: record leave date picker redesign` | เอกสารสามฉบับและภาพหน้าจอ |
+| 5. `f4612ff3` `docs: record CI for leave date picker redesign` | บันทึกฉบับนี้ |
+| 6. `5345432b` `fix(leave): treat a day before the start as a new start when rejecting` (หลัง review) | `leave-date-selection.ts`, tests และเอกสารออกแบบ |
+| 7. `369c790a` `fix(leave): cap skipped-day names in the tray` (หลัง review) | `LeaveDateTray.tsx` และ test |
+| 8. `docs: record CI for leave date picker redesign` (หลัง review) | บันทึกฉบับนี้ |
 
-Commit 1 และ 2 ยัง typecheck ไม่ผ่านเมื่อแยกเดี่ยว เพราะผู้เรียก API เดิมถูกแก้ใน commit ถัดไป ครบเมื่อถึง commit 3
+Commit 1 และ 2 ยัง typecheck ไม่ผ่านเมื่อแยกเดี่ยว เพราะผู้เรียก API เดิมถูกแก้ใน commit ถัดไป ครบเมื่อถึง commit 3 จึงแนะนำให้ squash merge
 
 ## รายละเอียดที่ต่างจาก brief
 
 - แถบใช้ `-bottom-5` แทน `bottom-0` เพราะ padding ของพื้นที่เลื่อนทำให้มีช่องว่างใต้แถบ
 - เมื่อการตรวจสอบถูกระงับ ใช้ `scrollIntoView({ block: "end" })` แทน `nearest` เพราะ `nearest` พาแถบไปขอบบนและปฏิทินหลุดจอ
 - หน้าตรวจสอบเลื่อนไปต้นเนื้อหาก่อนรับ focus เดิมเปิดมาที่ตำแหน่งเลื่อนของขั้นตอน 1 จึงไม่เห็นวันลาสุทธิ
-- ปุ่มแก้ด่วนของวันสิ้นสุดเสนอเฉพาะวันที่ไม่ก่อนวันเริ่ม
 - ถ้าข้อความปฏิเสธบังวันที่เพิ่งแตะ ปฏิทินเลื่อนเท่าที่จำเป็นให้เห็น
 - วันที่ในคำขอซึ่งกลายเป็นวันหยุดภายหลัง แสดงคำเตือนพร้อมวันที่ในคำขอ โดยไม่แสดงจำนวนวัน
 - ชื่อวันหยุดระหว่างส่งซ้ำหลังไม่ได้รับผล มาจากปฏิทินรุ่นที่ตรวจสอบไว้ เหมือนตัวเลข
@@ -51,21 +54,24 @@ Commit 1 และ 2 ยัง typecheck ไม่ผ่านเมื่อแ
 | `scripts/check-leave-calendar.mjs` | 4 กรณีผ่าน |
 | `scripts/check-leave-holiday-calendar.mjs dates` / `sessions` | 8 และ 6 กรณีผ่าน |
 | ตรวจ `git diff` หา U+FFFD | ไม่พบ |
+| หลัง review: Vitest ของ `modules/leave/presentation` (รันทีละชุด) | 37 files, 387 tests ผ่าน |
+| หลัง review: `npm run lint:strict`, `npm run typecheck`, `npm run architecture:check` | ผ่านทั้งหมด |
+| หลัง review: `scripts/check-leave-holiday-calendar.mjs dates` / `sessions` | 8 และ 6 กรณีผ่าน |
 
 MySQL integration ไม่ได้รันในเครื่อง ตรวจบน CI
 
 ## GitHub CI
 
-Run: [50590091239](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/50590091239) · SHA ที่ทดสอบ: `4c228a70953791593fb0e4b408e19e43fce0b0b6` (commit 4)
+Run: [50592572594](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/50592572594) · SHA ที่ทดสอบ: `369c790a3c9769c02f97917ccd98aec326fc2d0b` (commit 7 โค้ดล่าสุด)
 
 | Job | ผลลัพธ์ |
 | --- | --- |
 | Code Quality (รวม architecture checker) | success |
-| Unit Tests | success — 507 files, 6023 tests ผ่าน |
+| Unit Tests | success — 507 files, 6031 tests ผ่าน |
 | Full MySQL Integration | success — 30 files, 272 tests ผ่าน; cleanup ยืนยันแล้ว |
 | Production Build | success |
 
-commit ถัดไปเปลี่ยนเฉพาะบันทึกฉบับนี้ ผล CI ของ HEAD สุดท้ายตรวจบน PR #52
+commit 8 เปลี่ยนเฉพาะบันทึกฉบับนี้ ซึ่งระบุ SHA ของตัวเองไม่ได้ ผล CI ของ HEAD สุดท้ายจึงอยู่ในคำอธิบาย PR #52
 
 ## ตรวจด้วยเบราว์เซอร์
 
@@ -81,4 +87,3 @@ commit ถัดไปเปลี่ยนเฉพาะบันทึกฉ�
 
 - ยังไม่ได้ทดสอบกับ screen reader จริง, LINE client, iOS Safari หรืออุปกรณ์จริง ตรวจเฉพาะโครงสร้าง role และ live region ใน tests
 - บนจอ 375×740px ตอนเปิดฟอร์ม LIFF แถบแบบวันเดียวและหัวฟอร์มเหลือที่ให้เห็นเพียงหัวปฏิทิน ต้องเลื่อนลงเล็กน้อยเพื่อเห็นวันที่
-- แถบแสดงชื่อวันหยุดทุกวันในช่วง ช่วงที่ยาวหลายเดือนจึงทำให้แถบสูงขึ้น
