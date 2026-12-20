@@ -1,0 +1,292 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type ReactElement, type Ref } from "react";
+import { Check, TriangleAlert } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { FormField, FormItem, FormMessage } from "@/components/ui/form";
+import { cn } from "@/lib/ui/utils";
+import type { LeaveDurationBreakdown } from "../domain/utils";
+import type { HolidayReferenceEvent } from "../schemas/holiday-reference";
+import type { useLeaveRequestFormModel } from "./dashboard/hooks/useLeaveRequestFormModel";
+import { describeCountedEvent, formatShortThaiDate, formatShortThaiRange, holidayDisplayName, listWeekdayHolidays } from "./holiday-display";
+import type { LeaveDateRejection, LeaveDateSlot } from "./leave-date-selection";
+import { formatLeaveDays } from "./liff/leave-format";
+
+type Model = ReturnType<typeof useLeaveRequestFormModel>;
+
+interface LeaveDateTrayProps {
+    model: Model;
+    /** Events of the year on screen. */
+    events: readonly HolidayReferenceEvent[];
+    lastPicked: string | null;
+    onPick: (date: string) => void;
+    onRestore: () => void;
+}
+
+const SLOT_LABELS: Record<LeaveDateRejection["slot"], string> = { single: "วันที่ลา", start: "วันเริ่มต้น", end: "วันสิ้นสุด" };
+const FIX_VERBS: Record<LeaveDateRejection["slot"], string> = { single: "ใช้", start: "เริ่ม", end: "สิ้นสุด" };
+const PERIODS = [
+    { value: "FULL_DAY", label: "เต็มวัน" },
+    { value: "MORNING", label: "ครึ่งเช้า" },
+    { value: "AFTERNOON", label: "ครึ่งบ่าย" },
+] as const;
+
+/**
+ * Stays at the bottom of the dialog's scroll area while the grid scrolls, so every pick is answered
+ * in view. No ancestor up to that scroll area may clip overflow, or the sticky position is lost.
+ * The negative offset cancels the scroll area's bottom padding (py-5), which sticky boxes respect.
+ */
+export function LeaveDateTray({ model, events, lastPicked, onPick, onRestore }: LeaveDateTrayProps): ReactElement {
+    const trayRef = useRef<HTMLDivElement>(null);
+    const activeSlotRef = useRef<HTMLElement>(null);
+    const [focusRequest, setFocusRequest] = useState(0);
+    const handled = useRef({ attention: model.datesAttention, focusRequest });
+
+    useEffect(() => {
+        const previous = handled.current;
+        if (previous.attention === model.datesAttention && previous.focusRequest === focusRequest) return;
+        handled.current = { attention: model.datesAttention, focusRequest };
+        if (previous.attention !== model.datesAttention) trayRef.current?.scrollIntoView({ block: "end" });
+        activeSlotRef.current?.focus({ preventScroll: true });
+    }, [model.datesAttention, focusRequest]);
+
+    // For controls that disappear once used. Focus leaves the grid first: where a tap does not move
+    // it, DayPicker would otherwise take it back to a day when the month changes.
+    const focusActiveSlotAfter = (action: () => void): void => {
+        activeSlotRef.current?.focus({ preventScroll: true });
+        action();
+        setFocusRequest((count) => count + 1);
+    };
+
+    return (
+        <div
+            ref={trayRef}
+            data-testid="leave-date-tray"
+            className="sticky -bottom-5 z-10 flex flex-col gap-2.5 rounded-b-xl border-t border-border-subtle bg-surface-raised px-4 pb-3.5 pt-3"
+        >
+            {model.hasPendingDates ? (
+                <Button
+                    type="button"
+                    variant="ghost"
+                    className="-my-2.5 -mr-2 min-h-11 self-end px-2"
+                    disabled={model.isSubmitting}
+                    onClick={() => focusActiveSlotAfter(onRestore)}
+                >
+                    คืนค่าวันที่เดิม
+                </Button>
+            ) : null}
+            {model.isMultiDay ? (
+                <div className="grid grid-cols-2 gap-2">
+                    {(["start", "end"] as const).map((slot) => (
+                        <DateSlotButton
+                            key={slot}
+                            slot={slot}
+                            model={model}
+                            buttonRef={model.activeSlot === slot ? (node) => { activeSlotRef.current = node; } : undefined}
+                        />
+                    ))}
+                </div>
+            ) : (
+                <div className="flex flex-wrap gap-2">
+                    <div
+                        ref={(node) => { activeSlotRef.current = node; }}
+                        tabIndex={-1}
+                        className="flex min-h-14 flex-[1_1_10rem] flex-col justify-center rounded-lg border border-input bg-background px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                        <SlotText label={SLOT_LABELS.single} date={model.draftDates.start} placeholder="แตะวันในปฏิทิน" />
+                    </div>
+                    <LeavePeriodField model={model} />
+                </div>
+            )}
+            <div className="flex min-h-12 flex-col justify-center">
+                {model.dateRejection ? (
+                    <RejectionNotice
+                        rejection={model.dateRejection}
+                        events={events}
+                        disabled={model.isSubmitting}
+                        onFix={(date) => focusActiveSlotAfter(() => onPick(date))}
+                    />
+                ) : model.previewBreakdown && model.hoverDate ? (
+                    <p aria-hidden="true" className="text-sm leading-6 text-action-primary-foreground">
+                        {describePreview(model.draftDates.start, model.hoverDate, model.previewBreakdown, events)}
+                    </p>
+                ) : null}
+                {/* Stays mounted so changes are announced; a preview only hides it visually. */}
+                <div aria-live="polite" aria-atomic="true" className={model.previewBreakdown ? "sr-only" : undefined}>
+                    {model.dateRejection ? null : <SelectionStatus model={model} events={events} lastPicked={lastPicked} />}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function SlotText({ label, date, placeholder }: { label: string; date: string; placeholder: string }): ReactElement {
+    return (
+        <>
+            <span className="text-xs font-semibold text-content-muted">{label}</span>
+            <span className={cn("text-[15px] leading-6", date ? "font-bold text-content-heading" : "font-medium text-content-muted")}>
+                {date ? formatShortThaiDate(date, true) : placeholder}
+            </span>
+        </>
+    );
+}
+
+function DateSlotButton({ slot, model, buttonRef }: {
+    slot: LeaveDateSlot;
+    model: Model;
+    buttonRef: Ref<HTMLButtonElement> | undefined;
+}): ReactElement {
+    const isActive = model.activeSlot === slot;
+    return (
+        <button
+            ref={buttonRef}
+            type="button"
+            aria-pressed={isActive}
+            disabled={model.isSubmitting}
+            onClick={() => model.setActiveSlot(slot)}
+            className={cn(
+                "flex min-h-14 min-w-0 flex-col justify-center rounded-lg px-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50",
+                isActive ? "border-2 border-action-primary-focus bg-action-primary-surface" : "border border-input bg-background",
+            )}
+        >
+            <SlotText
+                label={SLOT_LABELS[slot]}
+                date={model.draftDates[slot]}
+                placeholder={slot === "end" && isActive ? "กำลังเลือก…" : "แตะวันในปฏิทิน"}
+            />
+        </button>
+    );
+}
+
+function LeavePeriodField({ model }: { model: Model }): ReactElement {
+    const name = useId();
+    return (
+        <FormField
+            control={model.form.control}
+            name="period"
+            render={({ field }) => (
+                <FormItem className="flex-[1_1_16rem]">
+                    <div role="radiogroup" aria-label="ช่วงเวลา" className="grid min-h-14 grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+                        {PERIODS.map(({ value, label }) => (
+                            <label key={value} className="relative flex min-h-11 cursor-pointer items-center justify-center rounded-md px-2 text-sm font-medium text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground has-[:checked]:bg-background has-[:checked]:text-primary has-[:checked]:shadow-xs has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50">
+                                <input
+                                    type="radio"
+                                    name={name}
+                                    value={value}
+                                    checked={field.value === value}
+                                    disabled={model.isSubmitting}
+                                    onChange={() => field.onChange(value)}
+                                    onBlur={field.onBlur}
+                                    className="sr-only"
+                                />
+                                {label}
+                            </label>
+                        ))}
+                    </div>
+                    <FormMessage />
+                </FormItem>
+            )}
+        />
+    );
+}
+
+function RejectionNotice({ rejection, events, disabled, onFix }: {
+    rejection: LeaveDateRejection;
+    events: readonly HolidayReferenceEvent[];
+    disabled: boolean;
+    onFix: (date: string) => void;
+}): ReactElement {
+    const { date, slot, kind, suggestions } = rejection;
+    const onDate = events.filter((event) => event.date === date);
+    const holiday = onDate.find((event) => event.classification === "public-holiday") ?? onDate[0];
+    const reason = !holiday ? "วันหยุดสุดสัปดาห์"
+        : holidayDisplayName(holiday.name) + (kind === "weekend" ? " (ตรงวันเสาร์–อาทิตย์)" : "");
+    const subject = kind === "public-holiday" ? "วันหยุดนักขัตฤกษ์ " : "";
+    return (
+        <div role="alert" className="space-y-2 rounded-lg border border-status-warning-border bg-status-warning-surface px-3 py-2.5">
+            <div className="flex gap-2.5">
+                <TriangleAlert className="mt-0.5 size-5 shrink-0 text-status-warning-icon" aria-hidden="true" />
+                <div className="min-w-0 space-y-1">
+                    <p className="break-words text-sm font-bold leading-6 text-status-warning-strong">{formatShortThaiDate(date)} · {reason}</p>
+                    <p className="text-sm leading-6 text-content-body">
+                        {slot === "end"
+                            ? `${subject}เลือกเป็นวันสิ้นสุดไม่ได้ · ลาคร่อมวันนี้ได้ โดยเลือกวันทำงานเป็นวันสิ้นสุด ระบบไม่นับวันหยุดเป็นวันลา`
+                            : `${subject}เลือกเป็น${SLOT_LABELS[slot]}ไม่ได้ · กรุณาเลือกวันทำงาน (จันทร์–ศุกร์ที่ไม่ใช่วันหยุด)`}
+                    </p>
+                </div>
+            </div>
+            {suggestions.length ? (
+                <div className="flex flex-wrap gap-2">
+                    {suggestions.map((suggestion) => (
+                        <Button
+                            key={suggestion}
+                            type="button"
+                            variant="outline"
+                            className="min-h-11 border-status-warning-border-strong bg-status-warning-surface-strong text-status-warning-strong hover:bg-status-warning-surface hover:text-status-warning-strong"
+                            disabled={disabled}
+                            onClick={() => onFix(suggestion)}
+                        >
+                            {FIX_VERBS[slot]} {formatShortThaiDate(suggestion)}
+                        </Button>
+                    ))}
+                </div>
+            ) : null}
+        </div>
+    );
+}
+
+function SelectionStatus({ model, events, lastPicked }: {
+    model: Model;
+    events: readonly HolidayReferenceEvent[];
+    lastPicked: string | null;
+}): ReactElement {
+    const { start, end } = model.draftDates;
+    if (!start || !end) {
+        return (
+            <p className="text-sm leading-6 text-content-body">
+                {start ? "เลือกวันสิ้นสุด · วันหยุดอยู่กลางช่วงลาได้ และไม่นับเป็นวันลา"
+                    : `แตะวันทำงานในปฏิทินเพื่อเลือก${model.isMultiDay ? SLOT_LABELS.start : SLOT_LABELS.single}`}
+            </p>
+        );
+    }
+    const committed = `วันที่ในคำขอ: ${formatShortThaiRange(model.startDateValue, model.endDateValue)}`;
+    if (model.hasPendingDates || !model.breakdown) {
+        return (
+            <div className="text-sm leading-6">
+                {model.draftDateWarning && !model.visibleCalendar.isLoading
+                    ? <p className="font-medium text-status-danger-strong">{model.draftDateWarning}</p> : null}
+                {model.hasPendingDates ? null : <p className="text-content-muted">{committed}</p>}
+            </div>
+        );
+    }
+    const pickedNote = lastPicked === start || lastPicked === end ? describeCountedEvent(events, lastPicked) : null;
+    const skipped = listSkippedDays(start, end, model.breakdown, model.rangeHolidayEvents);
+    const detail = pickedNote ?? (skipped ? `ไม่นับ ${skipped}` : model.isMultiDay ? "แตะช่องวันที่ด้านบนเพื่อแก้เฉพาะวันนั้น" : null);
+    return (
+        <div className="flex items-start gap-2.5">
+            <Check className="mt-0.5 size-5 shrink-0 text-status-success-icon" aria-hidden="true" />
+            <div className="min-w-0 text-sm leading-6">
+                <p className="font-bold text-content-heading">{committed} · ลา {formatLeaveDays(model.breakdown.requestedDays)} วัน</p>
+                {detail ? <p className="break-words text-content-muted">{detail}</p> : null}
+            </div>
+        </div>
+    );
+}
+
+const MAX_HOLIDAY_NAMES = 2;
+
+/** Names only the first holidays, so a long range cannot grow the sticky tray; the review lists them all. */
+function listSkippedDays(start: string, end: string, breakdown: LeaveDurationBreakdown, events: readonly HolidayReferenceEvent[]): string {
+    const holidays = listWeekdayHolidays(events, start, end);
+    const named = holidays.slice(0, MAX_HOLIDAY_NAMES).join(", ");
+    const unnamed = holidays.length - MAX_HOLIDAY_NAMES;
+    return [
+        ...(named ? [unnamed > 0 ? `${named} และวันหยุดอีก ${unnamed} วัน` : named] : []),
+        ...(breakdown.weekendDays > 0 ? [`เสาร์–อาทิตย์ ${breakdown.weekendDays} วัน`] : []),
+    ].join(", ");
+}
+
+function describePreview(start: string, end: string, breakdown: LeaveDurationBreakdown, events: readonly HolidayReferenceEvent[]): string {
+    const skipped = listSkippedDays(start, end, breakdown, events);
+    return `ตัวอย่าง: ${formatShortThaiDate(start)} – ${formatShortThaiDate(end)} · ${breakdown.workingDays} วันทำงาน${skipped ? ` · ไม่นับ ${skipped}` : ""}`;
+}

@@ -105,7 +105,7 @@ export function LiffLeaveRequestForm({
                         onSubmit={model.form.handleSubmit(isReview ? model.submit : model.goToReview, () => { if (isReview) model.backToEdit(); })}
                         className="flex min-h-0 flex-1 flex-col bg-surface-subtle"
                     >
-                        <SheetScrollArea className="scroll-pb-6 px-4 py-5">
+                        <SheetScrollArea className="relative scroll-pb-6 px-4 py-5 [overflow-anchor:none]">
                             <div className="space-y-4">
                                 <LeaveFormError message={model.errorMsg} takeFocus={model.reviewInvalidated} />
                                 {isReview ? <LeaveRequestReview model={model} /> : null}

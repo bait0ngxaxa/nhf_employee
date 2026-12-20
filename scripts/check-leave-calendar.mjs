@@ -65,7 +65,7 @@ try {
             await page.select('[aria-label="เลือกเดือน"]', "11");
             await page.select('[aria-label="เลือกปี พ.ศ."]', "2029");
             assert.equal(await page.$eval('[aria-label="เลือกวันที่ลา"]', (section) => section.dataset.calendarMonth), "2029-12");
-            assert.match(await page.$eval('[aria-label="เลือกวันที่ลา"]', (section) => section.textContent), /วันที่ในคำขอ: 2 พฤศจิกายน 2569/);
+            assert.match(await page.$eval('[aria-label="เลือกวันที่ลา"]', (section) => section.textContent), /วันที่ในคำขอ: จ\. 2 พ\.ย\. 2569/);
             await page.click('[aria-label="เดือนถัดไป"]');
             assert.equal(await page.$eval('[aria-label="เลือกวันที่ลา"]', (section) => section.dataset.calendarMonth), "2030-01");
             await page.focus('[aria-label="เลือกเดือน"]');
@@ -74,10 +74,11 @@ try {
             assert.equal(await page.$eval('[aria-label="เลือกเดือน"]', (select) => select.value), "1");
             await page.select('[aria-label="เลือกปี พ.ศ."]', "2026");
             await page.select('[aria-label="เลือกเดือน"]', "10");
+            await page.evaluate(() => [...document.querySelectorAll("button")].find((button) => button.textContent === "หลายวัน").click());
             await page.click('[data-day="2026-11-06"] button');
             await page.select('[aria-label="เลือกเดือน"]', "11");
-            assert.match(await page.$eval('[aria-label="เลือกวันที่ลา"]', (section) => section.textContent), /กำลังเลือก: 6 พฤศจิกายน 2569/);
-            await page.evaluate(() => [...document.querySelectorAll("button")].find((button) => button.textContent === "ยกเลิกวันที่ที่กำลังเลือก").click());
+            assert.match(await page.$eval('[aria-label="เลือกวันที่ลา"]', (section) => section.textContent), /วันเริ่มต้นศ\. 6 พ\.ย\. 2569/);
+            await page.evaluate(() => [...document.querySelectorAll("button")].find((button) => button.textContent === "คืนค่าวันที่เดิม").click());
             assert.equal(await page.$eval('[aria-label="เลือกวันที่ลา"]', (section) => section.dataset.calendarMonth), "2026-11");
             await page.$eval('[aria-label="เลือกเดือน"]', (select) => select.scrollIntoView({ block: "center" }));
             const layout = await page.evaluate(() => ({

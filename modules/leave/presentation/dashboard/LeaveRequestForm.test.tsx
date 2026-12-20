@@ -52,6 +52,7 @@ describe("LeaveRequestForm", () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
         vi.useFakeTimers({ toFake: ["Date"] });
         vi.setSystemTime(new Date("2031-01-06T12:00:00+07:00"));
         vi.mocked(submitLeaveRequest).mockResolvedValue(undefined);
@@ -67,6 +68,7 @@ describe("LeaveRequestForm", () => {
 
     afterEach(() => {
         vi.useRealTimers();
+        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
         Reflect.deleteProperty(URL, "createObjectURL");
         Reflect.deleteProperty(URL, "revokeObjectURL");
     });
@@ -175,7 +177,7 @@ describe("LeaveRequestForm", () => {
         const review = await screen.findByRole("group", { name: "ตรวจสอบคำขอลา" });
         expect(screen.getByText("ขั้นตอน 2 จาก 2 · ตรวจสอบก่อนส่ง")).toBeInTheDocument();
         expect(review).toHaveFocus();
-        expect(review).toHaveTextContent("สรุปคำขอลา");
+        expect(screen.getByRole("region", { name: "สรุปคำขอลา" })).toHaveTextContent("วันลาสุทธิที่ใช้สิทธิ์1 วัน");
         expect(review).toHaveTextContent("พักรักษาตัวตามคำแนะนำแพทย์");
         expect(review).toHaveTextContent("เต็มวัน");
         expect(screen.getByLabelText("เหตุผลการลา")).not.toBeVisible();

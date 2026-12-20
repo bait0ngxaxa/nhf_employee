@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, type ReactElement } from "react";
+import { TriangleAlert } from "lucide-react";
 import type { useLeaveRequestFormModel } from "../hooks/useLeaveRequestFormModel";
-import { LeaveDurationCalculation } from "./LeaveRequestFormFields";
+import { LeaveDayStrip, LeaveDurationSteps } from "../../LeaveDayBreakdown";
 import { LeaveRequestSummary } from "../../LeaveRequestSummary";
-import { formatLeaveDateRange, getLeavePeriodLabel } from "../../liff/leave-format";
+import { formatLeaveDays } from "../../liff/leave-format";
 
 type LeaveRequestFormModel = ReturnType<typeof useLeaveRequestFormModel>;
 
@@ -32,7 +33,9 @@ export function LeaveRequestReview({ model }: { readonly model: LeaveRequestForm
     const specialReason = model.needsSpecialReason ? values.specialReason?.trim() : undefined;
 
     useEffect(() => {
-        containerRef.current?.focus();
+        // The step reuses the form's scroll position, which would otherwise hide the leave-day total.
+        containerRef.current?.scrollIntoView({ block: "start" });
+        containerRef.current?.focus({ preventScroll: true });
     }, []);
 
     return (
@@ -41,24 +44,19 @@ export function LeaveRequestReview({ model }: { readonly model: LeaveRequestForm
             role="group"
             aria-label="ตรวจสอบคำขอลา"
             tabIndex={-1}
-            className="flex flex-col gap-5 outline-none"
+            className="flex scroll-mt-5 flex-col gap-5 outline-none"
         >
-            <LeaveRequestSummary
-                leaveType={model.selectedLeaveType}
-                requestedDays={model.requestedDays}
-                remainingQuota={model.remainingQuota}
-                projectedRemainingQuota={model.projectedRemainingQuota}
-                overQuotaDays={model.overQuotaDays}
-                isDateRangeValid={model.isDateRangeValid}
-            />
-            <LeaveDurationCalculation model={model} />
+            {model.breakdown ? <LeaveCalculation model={model} breakdown={model.breakdown} /> : null}
+            {model.overQuotaDays !== null && model.overQuotaDays > 0 ? (
+                <div className="flex gap-2.5 rounded-lg border border-status-warning-border bg-status-warning-surface px-3 py-2.5 text-sm leading-6 text-status-warning-foreground">
+                    <TriangleAlert className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+                    <div className="min-w-0">
+                        <p className="font-semibold">คำขอนี้เกินสิทธิ์ {formatLeaveDays(model.overQuotaDays)} วัน</p>
+                        <p>ผู้อนุมัติจะพิจารณาจากเหตุผลพิเศษที่ระบุ</p>
+                    </div>
+                </div>
+            ) : null}
             <dl className="grid gap-4 rounded-xl border border-border-subtle p-4 sm:grid-cols-2">
-                <ReviewItem label={model.isMultiDay ? "ช่วงวันที่ลา" : "วันที่ลา"}>
-                    {formatLeaveDateRange(values.startDate, values.endDate)}
-                </ReviewItem>
-                <ReviewItem label="ช่วงเวลา">
-                    {getLeavePeriodLabel(values.period)}
-                </ReviewItem>
                 <div className="sm:col-span-2">
                     <ReviewItem label="เหตุผลการลา">{values.reason.trim()}</ReviewItem>
                 </div>
@@ -87,5 +85,31 @@ export function LeaveRequestReview({ model }: { readonly model: LeaveRequestForm
                 </div>
             </dl>
         </div>
+    );
+}
+
+function LeaveCalculation({ model, breakdown }: {
+    readonly model: LeaveRequestFormModel;
+    readonly breakdown: NonNullable<LeaveRequestFormModel["breakdown"]>;
+}): ReactElement {
+    const request = {
+        startDate: model.startDateValue,
+        endDate: model.endDateValue,
+        period: model.form.getValues("period"),
+        breakdown,
+    };
+    return (
+        <>
+            <LeaveRequestSummary
+                {...request}
+                leaveType={model.selectedLeaveType}
+                remainingQuota={model.remainingQuota}
+                projectedRemainingQuota={model.projectedRemainingQuota}
+                overQuotaDays={model.overQuotaDays}
+                isBackdated={model.needsEmergencyReason}
+            />
+            <LeaveDayStrip {...request} events={model.rangeHolidayEvents} />
+            <LeaveDurationSteps {...request} events={model.rangeHolidayEvents} />
+        </>
     );
 }

@@ -12,7 +12,6 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { useLeaveRequestFormModel } from "../hooks/useLeaveRequestFormModel";
-import { cn } from "@/lib/ui/utils";
 import { LeaveEvidenceUploadField } from "./LeaveEvidenceUploadField";
 import { formatLeaveDays } from "../../liff/leave-format";
 import { LeaveDateCalendar } from "../../LeaveDateCalendar";
@@ -23,10 +22,7 @@ export function LeaveDialogFields({ model }: { model: LeaveRequestFormModel }): 
     return (
         <div className="flex flex-col gap-5">
             <LeaveTypeField model={model} />
-            <LeaveDateModeField model={model} />
             <LeaveDateCalendar key={model.step} model={model} />
-            {!model.isMultiDay ? <LeavePeriodField model={model} /> : null}
-            <LeaveDurationCalculation model={model} />
             {model.quotaStatus !== "available" ? <div role="status" className="space-y-2 text-sm text-content-secondary">
                 <p>{model.quotaStatus === "loading" ? "กำลังตรวจสอบสิทธิ์ลาของปีที่เลือก..." : model.quotaStatus === "error" ? "ตรวจสอบสิทธิ์ลาไม่สำเร็จ กรุณาลองใหม่ก่อนส่งคำขอ" : "ไม่มีข้อมูลสิทธิ์ลาของปีที่เลือก ยังส่งคำขอไม่ได้"}</p>
                 {model.quotaStatus !== "loading" ? <button type="button" className="min-h-11 underline focus-visible:ring-2 focus-visible:ring-ring" onClick={model.retryQuota}>ตรวจสอบสิทธิ์ลาอีกครั้ง</button> : null}
@@ -67,72 +63,6 @@ function LeaveTypeField({ model }: { model: LeaveRequestFormModel }) {
                             <SelectItem value="SICK">ลาป่วย</SelectItem>
                             <SelectItem value="PERSONAL">ลากิจ</SelectItem>
                             <SelectItem value="VACATION">ลาพักร้อน</SelectItem>
-                        </SelectContent>
-                    </Select>
-                    <FormMessage />
-                </FormItem>
-            )}
-        />
-    );
-}
-
-function LeaveDateModeField({ model }: { model: LeaveRequestFormModel }) {
-    return (
-        <fieldset className="flex flex-col gap-2" disabled={model.isSubmitting}>
-            <legend className="text-sm font-medium text-foreground">จำนวนวันลา</legend>
-            <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
-                <button
-                    type="button"
-                    aria-pressed={!model.isMultiDay}
-                    onClick={model.switchToSingleDay}
-                    className={getDateModeButtonClassName(!model.isMultiDay)}
-                >
-                    วันเดียว
-                </button>
-                <button
-                    type="button"
-                    aria-pressed={model.isMultiDay}
-                    onClick={model.switchToMultiDay}
-                    className={getDateModeButtonClassName(model.isMultiDay)}
-                >
-                    หลายวัน
-                </button>
-            </div>
-        </fieldset>
-    );
-}
-
-function getDateModeButtonClassName(isSelected: boolean): string {
-    return cn(
-        "h-11 rounded-md px-3 text-sm font-medium transition-[color,background-color,box-shadow] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
-        isSelected
-            ? "bg-background text-primary shadow-xs"
-            : "text-muted-foreground hover:text-foreground",
-    );
-}
-
-function LeavePeriodField({ model }: { model: LeaveRequestFormModel }) {
-    return (
-        <FormField
-            control={model.form.control}
-            name="period"
-            render={({ field }) => (
-                <FormItem>
-                    <FormLabel>ช่วงเวลา</FormLabel>
-                    <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
-                        disabled={model.isSubmitting}
-                    >
-                        <FormControl>
-                            <SelectTrigger className="w-full">
-                                <SelectValue placeholder="เลือกช่วงเวลา" />
-                            </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                            <SelectItem value="FULL_DAY">เต็มวัน</SelectItem>
-                            <SelectItem value="MORNING">ครึ่งวันเช้า</SelectItem>
-                            <SelectItem value="AFTERNOON">ครึ่งวันบ่าย</SelectItem>
                         </SelectContent>
                     </Select>
                     <FormMessage />
@@ -222,15 +152,5 @@ function SpecialReasonField({ model }: { model: LeaveRequestFormModel }) {
                 </FormItem>
             )}
         />
-    );
-}
-
-export function LeaveDurationCalculation({ model }: { model: LeaveRequestFormModel }) {
-    const breakdown = model.breakdown;
-    if (!breakdown) return null;
-    return (
-        <p className="rounded-lg border border-border-subtle bg-surface-neutral-subtle p-3 text-sm leading-6 text-content-secondary" aria-live="polite">
-            จำนวนวันตามปฏิทิน {breakdown.calendarDays} วัน − วันเสาร์–อาทิตย์ {breakdown.weekendDays} วัน{breakdown.publicHolidayDays > 0 ? ` − วันหยุดนักขัตฤกษ์ ${breakdown.publicHolidayDays} วัน` : ""} = วันทำงาน {breakdown.workingDays} วัน · วันลาสุทธิ {formatLeaveDays(breakdown.requestedDays)} วัน
-        </p>
     );
 }

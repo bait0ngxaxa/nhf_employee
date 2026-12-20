@@ -1,3 +1,5 @@
+import { getBusinessDayOfWeek } from "../domain/business-date";
+import { isWeekday } from "../domain/utils";
 import type { HolidayReferenceEvent } from "../schemas/holiday-reference";
 
 // Exact source-title pairs checked against Google's Thai/English feeds. Unknown
@@ -32,4 +34,43 @@ const MONTH_FORMAT = new Intl.DateTimeFormat("th-TH", {
 export function formatCalendarDate(date: string, monthOnly = false): string {
     if (!date) return "ยังไม่ได้เลือก";
     return (monthOnly ? MONTH_FORMAT : DATE_FORMAT).format(new Date(`${date}T12:00:00+07:00`));
+}
+
+/** Weekday abbreviations, Sunday first. Intl spells Thursday "พฤหัส", so they are fixed here. */
+export const THAI_WEEKDAYS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"] as const;
+
+const SHORT_DATE_FORMAT = new Intl.DateTimeFormat("th-TH", {
+    day: "numeric", month: "short", timeZone: "Asia/Bangkok",
+});
+
+/** "พฤ. 10 ธ.ค." or, with the Buddhist-era year, "พฤ. 10 ธ.ค. 2569". */
+export function formatShortThaiDate(date: string, withYear = false): string {
+    const short = `${THAI_WEEKDAYS[getBusinessDayOfWeek(date)]}. ${SHORT_DATE_FORMAT.format(new Date(`${date}T12:00:00+07:00`))}`;
+    return withYear ? `${short} ${Number(date.slice(0, 4)) + 543}` : short;
+}
+
+export function formatShortThaiRange(start: string, end: string): string {
+    return start === end ? formatShortThaiDate(start, true) : `${formatShortThaiDate(start)} – ${formatShortThaiDate(end, true)}`;
+}
+
+/** One "date name" label per public holiday that falls on a weekday inside the range. */
+export function listWeekdayHolidays(events: readonly HolidayReferenceEvent[], start: string, end: string): string[] {
+    const names = new Map<string, string>();
+    for (const { date, name, classification } of events) {
+        if (classification === "public-holiday" && date >= start && date <= end && isWeekday(date) && !names.has(date)) names.set(date, name);
+    }
+    return [...names].sort(([left], [right]) => left.localeCompare(right))
+        .map(([date, name]) => `${formatShortThaiDate(date)} ${holidayDisplayName(name)}`);
+}
+
+/** Why a day that looks like a holiday still counts as leave; null for an ordinary day. */
+export function describeCountedEvent(events: readonly HolidayReferenceEvent[], date: string): string | null {
+    const onDate = events.filter((event) => event.date === date);
+    if (onDate.some((event) => event.classification === "public-holiday")) return null;
+    const event = onDate.find((item) => item.classification === "observance") ?? onDate[0];
+    if (!event) return null;
+    const label = `${formatShortThaiDate(date)} ${holidayDisplayName(event.name)}`;
+    return event.classification === "observance"
+        ? `${label} เป็นวันสำคัญ ไม่ใช่วันหยุด จึงนับเป็นวันลา`
+        : `${label} ยังไม่ยืนยันประเภท ระบบนับเป็นวันทำงาน`;
 }
