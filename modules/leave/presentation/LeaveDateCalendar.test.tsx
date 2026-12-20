@@ -56,6 +56,18 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(annual).not.toHaveAttribute("open");
     });
 
+    it("explains date eligibility without the obsolete reference-only policy", async () => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        const section = screen.getByRole("region", { name: "เลือกวันที่ลา" });
+        expect(section).toHaveTextContent("เสาร์–อาทิตย์และวันหยุดนักขัตฤกษ์เลือกเป็นวันเริ่มต้นหรือสิ้นสุดไม่ได้");
+        expect(section).not.toHaveTextContent("ใช้อ้างอิงเท่านั้น");
+        expect(section).not.toHaveTextContent("ไม่มีผลต่อการนับวันลา");
+        expect([...section.querySelectorAll("p")].filter((node) => !node.textContent?.trim())).toEqual([]);
+        chooseLeaveDate("2026-11-05", false);
+        expect(await screen.findByRole("dialog", { name: "ข้อมูลวันหยุด" })).toHaveTextContent("วันหยุดจริง");
+        expect(screen.queryByText(/กำลังเลือก:/)).toBeNull();
+    });
+
     it("jumps month and BE year without committing dates or losing incomplete ranges", async () => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
         const month = screen.getByRole("combobox", { name: "เลือกเดือน" });

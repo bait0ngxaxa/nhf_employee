@@ -82,7 +82,6 @@ export function LeaveDateCalendar({ model, channel }: { model: Model; channel: H
             </div> : null}
             <p ref={committedSummaryRef} tabIndex={-1} className="rounded-md text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">วันที่ในคำขอ: {formatCalendarDate(model.startDateValue)}{model.isMultiDay ? ` – ${formatCalendarDate(model.endDateValue)}` : ""}</p>
         </div>
-        <p className="text-xs leading-5 text-muted-foreground">ข้อมูลจาก Google Calendar ใช้อ้างอิงเท่านั้น อาจไม่ครบถ้วน ไม่มีผลต่อการนับวันลาหรือสิทธิ์ลาของ NHF</p>
         {isLoading ? <p role="status" className="text-xs">กำลังโหลดข้อมูลวันหยุด...</p> : null}
         {!supported ? <p role="status" className="text-xs">ไม่มีข้อมูลวันหยุดอ้างอิงสำหรับปีนี้ กรุณาเลือกปีที่มีข้อมูลก่อนยื่นลา</p> : error ? <div role="status" className="text-xs leading-5">
             <p>{error instanceof HolidayReferenceClientError && error.incomplete ? "ข้อมูลวันหยุดปีนี้ยังไม่ครบถ้วนหรือยังยืนยันช่วงข้อมูลไม่ได้" : "ไม่สามารถโหลดข้อมูลวันหยุดได้ในขณะนี้"} · กรุณาเลือกปีที่มีข้อมูลก่อนยื่นลา</p>
