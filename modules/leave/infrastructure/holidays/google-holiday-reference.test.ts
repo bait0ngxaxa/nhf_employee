@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchGoogleHolidayReference, parseGoogleHolidayReference } from "./google-holiday-reference";
+import { holidayFeedForRun } from "./holiday-feed";
+import { downloadHolidayFeed, parseGoogleHolidayReference } from "./google-holiday-reference";
+
+async function fetchGoogleHolidayReference(year: number) {
+    return parseGoogleHolidayReference(await downloadHolidayFeed("GOOGLE_TH"), year);
+}
 
 const fixture = readFileSync(new URL("./fixtures/reference.ics", import.meta.url), "utf8");
 const thaiFixture = readFileSync(new URL("./fixtures/thai-reference.ics", import.meta.url), "utf8");
@@ -209,7 +214,9 @@ describe("bounded external retrieval", () => {
             : Promise.resolve(response(fixture.replaceAll("2026", "2025"))))
             .mockImplementationOnce(() => Promise.resolve(response()));
         vi.stubGlobal("fetch", fetch);
-        expect((await fetchGoogleHolidayReference(2026)).events).toHaveLength(6);
+        const candidate = await holidayFeedForRun()(2026);
+        if ("failure" in candidate) throw new Error(candidate.failure);
+        expect(candidate.content.events).toHaveLength(6);
         expect(fetch.mock.calls[0][0]).toContain("/th.th%23");
         expect(fetch.mock.calls[1][0]).toContain("/en.th%23");
     });

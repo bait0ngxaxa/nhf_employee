@@ -5,6 +5,7 @@ import {
     getCalendarDaysDifference,
     isValidDateOnly,
     toUtcDate,
+    toDateOnlyString,
     type BusinessDateInput,
 } from "@/modules/leave/domain/business-date";
 import { getLeaveYearFromDateValue } from "./quota-year";
@@ -15,6 +16,7 @@ interface LeaveOccupancy {
     startDate: BusinessDateInput;
     endDate: BusinessDateInput;
     period: LeavePeriodValue;
+    publicDates: ReadonlySet<string>;
 }
 
 export function doLeaveRequestsOverlap(
@@ -27,9 +29,13 @@ export function doLeaveRequestsOverlap(
     ) {
         return false;
     }
-    return existing.period === "FULL_DAY"
-        || requested.period === "FULL_DAY"
-        || existing.period === requested.period;
+    if (existing.period !== "FULL_DAY" && requested.period !== "FULL_DAY" && existing.period !== requested.period) return false;
+    let date = compareBusinessDates(existing.startDate, requested.startDate) > 0 ? existing.startDate : requested.startDate;
+    while (compareBusinessDates(date, existing.endDate) <= 0 && compareBusinessDates(date, requested.endDate) <= 0) {
+        if (isWorkingDay(date, existing.publicDates) && isWorkingDay(date, requested.publicDates)) return true;
+        date = addCalendarDays(date, 1);
+    }
+    return false;
 }
 
 export const EMERGENCY_BACKDATE_LIMIT_DAYS = 7;
@@ -58,17 +64,21 @@ export interface LeaveDurationBreakdown {
     calendarDays: number;
     weekendDays: number;
     workingDays: number;
+    publicHolidayDays: number;
+    durationHalfDays: number;
+    workingDates: string[];
     requestedDays: number;
 }
 
 export type LeaveSelectionResult =
     | { valid: true; breakdown: LeaveDurationBreakdown }
-    | { valid: false; issue: LeaveDateRangeIssue | "half-day-multi-date" | "weekend-single" | "weekend-start" | "weekend-end" | "weekend-both" | "no-working-days"; message: string };
+    | { valid: false; issue: LeaveDateRangeIssue | "calendar" | "public-holiday" | "half-day-multi-date" | "weekend-single" | "weekend-start" | "weekend-end" | "weekend-both" | "no-working-days"; message: string };
 
 export function evaluateLeaveSelection(
     startDate: string,
     endDate: string,
     period: LeavePeriodValue,
+    publicDates: ReadonlySet<string> | null,
 ): LeaveSelectionResult {
     const rangeIssue = getLeaveDateRangeIssue(startDate, endDate);
     if (rangeIssue) {
@@ -82,9 +92,23 @@ export function evaluateLeaveSelection(
     if (period !== "FULL_DAY" && startDate !== endDate) {
         return { valid: false, issue: "half-day-multi-date", message: "การลาครึ่งวันต้องเลือกวันลาเพียงวันเดียว" };
     }
-    const workingDays = getWorkingDays(startDate, endDate);
-    const startWeekend = !isWorkingDay(startDate);
-    const endWeekend = !isWorkingDay(endDate);
+    if (!publicDates) return { valid: false, issue: "calendar", message: "กรุณารอข้อมูลวันหยุด หรือโหลดปฏิทินอีกครั้ง" };
+    const workingDates: string[] = [];
+    let publicHolidayDays = 0;
+    const calendarDays = getCalendarDaysDifference(endDate, startDate) + 1;
+    for (let i = 0; i < calendarDays; i++) {
+        const date = toDateOnlyString(addCalendarDays(startDate, i));
+        if (!isWeekday(date)) continue;
+        if (publicDates.has(date)) publicHolidayDays++;
+        else workingDates.push(date);
+    }
+    const workingDays = workingDates.length;
+    const startWeekend = !isWeekday(startDate);
+    const endWeekend = !isWeekday(endDate);
+    if ((!startWeekend && publicDates.has(startDate)) || (!endWeekend && publicDates.has(endDate))) {
+        const label = startDate === endDate ? "วันที่ลา" : publicDates.has(startDate) && !startWeekend ? "วันเริ่มต้น" : "วันสิ้นสุด";
+        return { valid: false, issue: "public-holiday", message: label + "ตรงกับวันหยุดนักขัตฤกษ์ กรุณาเลือกวันทำงาน" };
+    }
     if (startDate === endDate && startWeekend) {
         return { valid: false, issue: "weekend-single", message: "วันที่ลาเป็นวันเสาร์หรือวันอาทิตย์ กรุณาเลือกวันทำงาน" };
     }
@@ -101,14 +125,15 @@ export function evaluateLeaveSelection(
             message: startWeekend ? "วันเริ่มต้นเป็นวันเสาร์หรือวันอาทิตย์ กรุณาเลือกวันทำงาน" : "วันสิ้นสุดเป็นวันเสาร์หรือวันอาทิตย์ กรุณาเลือกวันทำงาน",
         };
     }
-    const calendarDays = getCalendarDaysDifference(endDate, startDate) + 1;
+    const durationHalfDays = period === "FULL_DAY" ? workingDays * 2 : 1;
     return {
         valid: true,
         breakdown: {
             calendarDays,
-            weekendDays: calendarDays - workingDays,
+            weekendDays: calendarDays - workingDays - publicHolidayDays,
+            publicHolidayDays, workingDates, durationHalfDays,
             workingDays,
-            requestedDays: calculateLeaveDuration(startDate, endDate, period),
+            requestedDays: durationHalfDays / 2,
         },
     };
 }
@@ -117,7 +142,11 @@ export function getStartOfDay(date: BusinessDateInput): Date {
     return toUtcDate(date);
 }
 
-export function isWorkingDay(date: BusinessDateInput): boolean {
+export function isWorkingDay(date: BusinessDateInput, publicDates: ReadonlySet<string>): boolean {
+    return isWeekday(date) && !publicDates.has(toDateOnlyString(date));
+}
+
+export function isWeekday(date: BusinessDateInput): boolean {
     const dayOfWeek = getBusinessDayOfWeek(date);
     return dayOfWeek !== 0 && dayOfWeek !== 6;
 }
@@ -156,45 +185,4 @@ export function isWithinEmergencyBackdateWindow(
 ): boolean {
     const daysAgo = getCalendarDaysAgo(date, today);
     return daysAgo >= 1 && daysAgo <= EMERGENCY_BACKDATE_LIMIT_DAYS;
-}
-
-export function getWorkingDays(
-    startDate: BusinessDateInput,
-    endDate: BusinessDateInput,
-): number {
-    let count = 0;
-    let current: BusinessDateInput = startDate;
-
-    while (compareBusinessDates(current, endDate) <= 0) {
-        if (isWorkingDay(current)) {
-            count++;
-        }
-        current = addCalendarDays(current, 1);
-    }
-
-    return count;
-}
-
-export function calculateLeaveDuration(
-    startDate: BusinessDateInput,
-    endDate: BusinessDateInput,
-    period: LeavePeriodValue,
-): number {
-    const workingDays = getWorkingDays(startDate, endDate);
-    if (period === "FULL_DAY") {
-        return workingDays;
-    }
-    return workingDays === 0 ? 0 : 0.5;
-}
-
-export function calculateLeaveDurationHalfDays(
-    startDate: BusinessDateInput,
-    endDate: BusinessDateInput,
-    period: LeavePeriodValue,
-): number {
-    const workingDays = getWorkingDays(startDate, endDate);
-    if (period === "FULL_DAY") {
-        return workingDays * 2;
-    }
-    return workingDays === 0 ? 0 : 1;
 }

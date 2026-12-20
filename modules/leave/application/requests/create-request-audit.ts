@@ -16,6 +16,7 @@ interface CreatedLeaveRequestAuditInput {
     };
     employeeName: string;
     attachmentCount: number;
+    calculation: { holidaySnapshotId: string; weekendDays: number; publicHolidayDays: number };
 }
 
 export function buildCreatedLeaveRequestAuditDetails(
@@ -23,9 +24,12 @@ export function buildCreatedLeaveRequestAuditDetails(
 ): LeaveAuditDetailsFor<"LEAVE_REQUEST_CREATE"> {
     return defineLeaveAuditDetails("LEAVE_REQUEST_CREATE", {
         after: { status: "PENDING" },
-        metadata: buildLeaveAuditContext(input.request, {
-            employeeName: input.employeeName,
-            attachmentCount: input.attachmentCount,
-        }),
+        metadata: {
+            ...buildLeaveAuditContext(input.request, {
+                employeeName: input.employeeName,
+                attachmentCount: input.attachmentCount,
+            }),
+            ...input.calculation,
+        },
     });
 }

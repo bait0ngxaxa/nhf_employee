@@ -1,3 +1,4 @@
+import { historicalCalendars } from "../holidays/snapshots";
 import { Prisma } from "@prisma/client";
 
 import { generateFilename } from "@/lib/helpers/date-helpers";
@@ -49,6 +50,7 @@ const EXPORT_REQUEST_SELECT = {
     startDate: true,
     endDate: true,
     period: true,
+    holidaySnapshotId: true,
     durationHalfDays: true,
     overQuotaHalfDays: true,
     createdAt: true,
@@ -81,13 +83,14 @@ function hasText(value: string | null): boolean {
  * ASSIGNED keeps the stored free text. ALL maps it to presence flags here,
  * so no text leaves this function for an organization export (ADR 0005).
  */
-export function toLeaveExportRequest(row: ExportRequestRow, view: LeaveReportView): LeaveExportRequest {
+export function toLeaveExportRequest(row: ExportRequestRow, view: LeaveReportView): Omit<LeaveExportRequest, "publicDates"> {
     const {
         reason,
         emergencyReason,
         specialReason,
         rejectReason,
         notTakenReason,
+        holidaySnapshotId: _holidaySnapshotId,
         ...rest
     } = row;
     return {
@@ -147,6 +150,7 @@ export async function createLeaveReportExportXlsxResponse(scope: LeaveReportScop
         for (const employee of population) {
             employees.set(employee.id, toExportEmployee(employee));
         }
+        const calendars = await historicalCalendars(tx, rows);
         const missing = Array.from(new Set(rows.map(({ employeeId }) => employeeId)))
             .filter((id) => !employees.has(id));
         if (missing.length > 0) {
@@ -169,7 +173,10 @@ export async function createLeaveReportExportXlsxResponse(scope: LeaveReportScop
             fromMonth: scope.filters.fromMonth,
             toMonth: scope.filters.toMonth,
             balancePopulation,
-            requests: rows.map((row) => toLeaveExportRequest(row, scope.view)),
+            requests: rows.map((row) => {
+                const calendar = calendars.get(row.holidaySnapshotId);
+                return { ...toLeaveExportRequest(row, scope.view), publicDates: calendar?.year === scope.filters.year ? calendar.publicDates : null };
+            }),
             employees,
         };
     }, TRANSACTION_OPTIONS);

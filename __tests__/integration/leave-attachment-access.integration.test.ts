@@ -1,3 +1,6 @@
+import { seedAttachmentCalendar } from "../helpers/leave-snapshot";
+
+let holidaySnapshotId: string;
 import {
     LeavePeriod,
     LeaveStatus,
@@ -118,6 +121,7 @@ async function createFixture(): Promise<Fixture> {
     ]);
     const leaveRequest = await prisma.leaveRequest.create({
         data: {
+            holidaySnapshotId,
             employeeId: owner.id,
             approverId: approver.id,
             leaveType: LeaveType.SICK,
@@ -200,6 +204,7 @@ describe.sequential("leave attachment access with real MySQL", () => {
     beforeAll(async () => {
         assertDedicatedDatabase();
         await prisma.$connect();
+        holidaySnapshotId = await seedAttachmentCalendar(prisma, 2031);
     });
 
     beforeEach(async () => {

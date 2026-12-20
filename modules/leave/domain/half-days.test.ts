@@ -43,6 +43,7 @@ describe("leave half-day units", () => {
 
         expect(toLeaveRequestDays({
             id: "leave-1",
+            holidaySnapshotId: "private",
             durationHalfDays: 1,
             overQuotaHalfDays: 1,
         })).toEqual({

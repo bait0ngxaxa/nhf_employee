@@ -92,7 +92,7 @@ function createErrorResponse(error: unknown): NextResponse {
         return jsonError(COMMON_API_MESSAGES.forbidden, 403);
     }
     if (error instanceof LeaveRequestError) {
-        return jsonError(error.message, error.statusCode);
+        return jsonError(error.message, error.statusCode, error.code ? { code: error.code } : undefined);
     }
 
     console.error("สร้างคำขอลาไม่สำเร็จ", {

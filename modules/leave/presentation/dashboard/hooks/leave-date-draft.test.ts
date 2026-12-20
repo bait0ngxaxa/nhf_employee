@@ -1,3 +1,7 @@
+vi.mock("../../useHolidayReference", () => ({
+    useHolidaySession: () => 1,
+    useHolidayReference: () => ({ data: { revision: "fixture" }, publicDates: new Set<string>() }),
+}));
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useLeaveRequestFormModel } from "./useLeaveRequestFormModel";

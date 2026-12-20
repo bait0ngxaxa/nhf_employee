@@ -10,10 +10,10 @@ React Hook Form ใน useLeaveRequestFormModel ยังคงเป็นเ�
 - หลายวัน: คลิกแรกเริ่มช่วง คลิกถัดไปจบช่วง คลิกหลังช่วงสมบูรณ์เริ่มใหม่ คลิกก่อนวันเริ่มจะเริ่มช่วงใหม่ ณ วันนั้น
 - เปลี่ยนเป็นหลายวัน: ตั้งเต็มวันตามพฤติกรรมเดิมและเริ่ม draft ว่าง; กลับวันเดียว: ยกเลิก draft และใช้วันเริ่มที่ยืนยันไว้
 - ยืนยันไม่ได้เมื่อช่วงไม่ครบหรือผิดกฎ; goToReview และ submit ปฏิเสธ draft ที่ต่างจาก committed แม้เรียกโดยตรงหรือส่งฟอร์มผ่าน Enter
-- **ยกเลิกวันที่ที่กำลังเลือก** คืนวันที่และเดือนที่แสดงตาม committed โดยไม่แตะประเภทลา เหตุผล ไฟล์แนบ หรือโควตา กลับจากขั้นตอน 2 คืนเดือนที่ยืนยันไว้โดย remount เฉพาะ calendar และรักษาฟอร์มเดิม การเลื่อนเดือนระหว่างเลือกช่วงไม่ถูกรีเซ็ต
-- เสาร์–อาทิตย์เลือกเป็นขอบช่วงไม่ได้ แต่รวมใน highlight ได้ ศุกร์–จันทร์คิดลา 2 วันตาม domain เดิม
-- ไม่จำกัดวันย้อนหลังเพิ่ม ไม่อนุญาตช่วงข้ามปี และไม่เปลี่ยน server-side leave validation
-- Google events เป็นข้อมูลแสดงผลเท่านั้น ไม่มีผลต่อสูตรวันลา สิทธิ์ลา การตรวจซ้อน การอนุมัติ หรือ persistence
+
+วันทำงานคือวันจันทร์ถึงศุกร์ตาม Asia/Bangkok ที่ไม่มีเหตุการณ์ `public-holiday` จาก Google Thailand ในชุดข้อมูลที่เซิร์ฟเวอร์ตรวจแล้ว นับวันซ้ำเพียงครั้งเดียวและนับวันหยุดที่ตรงเสาร์–อาทิตย์ในกลุ่มสุดสัปดาห์เท่านั้น `observance` และ `unverified` ไม่มีผลต่อสิทธิ์เลือกวัน ไม่มีการสร้างวันชดเชยเอง เปิดรายละเอียดวันที่เลือกไม่ได้ด้วยปุ่มเดิม
+
+ลาป่วย ลากิจ และลาพักร้อนใช้ `evaluateLeaveSelection` ร่วมกัน วันเริ่มและวันสิ้นสุดต้องเป็นวันทำงาน ช่วงหลายวันต้องเต็มวันและอยู่ในปีเดียวกัน นับสองหน่วยต่อวันทำงาน ครึ่งวันเช้าหรือบ่ายนับหนึ่งหน่วยในวันเดียว การลาฉุกเฉินย้อนหลังยังจำกัดเจ็ดวันปฏิทินและอาจต้องระบุทั้งเหตุผลฉุกเฉินกับเหตุผลเกินสิทธิ์
 
 ## รายละเอียดและ accessibility
 
@@ -40,62 +40,20 @@ HolidayDetails ใช้ Radix Popover จาก radix-ui เดิม เป็
 
 เก็บ name จาก source ไว้ตามเดิม holidayDisplayName ใช้เฉพาะ exact-name mappings ที่ตรวจเทียบ เช่น Chakri Day → วันจักรี ชื่อที่ไม่รู้จักคงภาษาอังกฤษ ชื่อไทยคงต้นฉบับแม้แหล่งข้อมูลสะกดคลาดเคลื่อน ไม่มี runtime LLM และไม่รวมรายการตามชื่อที่แปลแล้ว thai-reference.ics เป็นตัวอย่างสี่รายการจาก Thai feed จริงสำหรับ regression tests
 
-## API, cache และ failure isolation
 
-- GET /api/leave/holidays?year=YYYY ใช้ Dashboard workforce session; /api/line/leave/holidays?year=YYYY ใช้ LIFF workforce session แยกกัน คง authentication และ feature gates เดิม
-- ไม่ระบุปีใช้ปีปัจจุบัน Bangkok รับปีสี่หลักเพียงค่าเดียว ช่วงปีปัจจุบัน −2 ถึง +2 ตรวจทั้ง server/client ไม่รับ source URL จากผู้ใช้
-- นอกช่วงยังเลือกวันลาได้ แต่ไม่ร้องขอ holiday API และแสดงข้อจำกัด ไม่เปลี่ยน leave eligibility
-- normalized cache แยก key ตามปี อายุ 24 ชั่วโมง เฉพาะข้อมูลที่ตรวจผ่าน ใช้ namespace v2-th; response private, no-store
-- คง timeout 8 วินาทีต่อ source, 512 KiB, redirect:error, strict UTF-8, 2,000 source/normalized records และ 10,000 occurrences/expanded days
-- คง coverage guard: ต้องมี occurrence เริ่มในทุกไตรมาสของปีเป้าหมาย วันจาก duration เดียวไม่เติม coverage ไตรมาสอื่น คิดหลัง exceptions/cancellations และยังแสดงคำเตือนว่าอาจไม่ครบ
-- ข้อมูลล้มเหลว/ไม่ครบ/ปีไม่ตรง: ซ่อน indicators และ annual list แสดงคำเตือนพร้อม **ลองใหม่** ปฏิทินและการยืนยันวันที่ทำงานในเครื่องโดยไม่รอ Google
+## การอ่านและยื่นคำขอ
 
-## การตรวจสอบ
+Dashboard และ LIFF เรียก GET `/api/leave/holidays` และ `/api/line/leave/holidays` ตามลำดับ โดยส่ง year เป็น ค.ศ. ภายในปีกรุงเทพฯ ±2 ได้ year, events และ revision แบบ private, no-store ไม่มีการเรียก Google ระหว่างคำขอ ใช้ READY, STALE หรือ DEGRADED ได้เมื่อข้อมูลและหลักฐานการตรวจครั้งล่าสุดยังครบ ข้อมูลหาย เสีย หรือขาดการยืนยันทำให้ยื่นไม่ได้ (503) ปีนอกช่วงได้ 400
 
-Focused tests ครอบคลุม model, ฟอร์มทั้งสองช่องทาง, domain, Thai/English fallback, parser/resource limits, auth routes และ year validation ใช้ข้อมูลจำลอง ไม่ส่งคำขอลาจริง
+ส่ง expectedRevision ใน JSON หรือ payload ของ multipart ระบบตรวจสิทธิ์และตรวจ Idempotency-Key ก่อนอ่านปฏิทินใน Serializable transaction ใช้ปีเริ่มลา เลขรุ่นที่คาดหวังเป็นส่วนหนึ่งของ hash และต้องตรงกับ id ปัจจุบัน แม้เปลี่ยนแค่ชื่อวันหยุด หากไม่ตรงได้ 409 LEAVE_HOLIDAY_SNAPSHOT_CHANGED ให้โหลดปฏิทินและทบทวนอีกครั้ง ฟอร์มเก็บเหตุผลและไฟล์ไว้ ผู้ใช้ต้องยืนยันเอง การส่งซ้ำด้วยคีย์และข้อมูลเดิมหลัง commit จะได้คำขอเดิมแม้ปฏิทินเปลี่ยนหรือใช้ไม่ได้ การเปลี่ยนข้อมูลหลังทบทวนใช้คีย์ใหม่
 
-node scripts/check-leave-holiday-calendar.mjs bundle ฟอร์ม/CSS จริงด้วย mocked HTTP ไม่ต้องเปิด Next server หรือใช้ฐานข้อมูล ทดสอบ Dashboard/LIFF × 320/390/768/1280px รวมวัน/ช่วง เสาร์–อาทิตย์ popover, keyboard, focus, nested modals, overflow, กลับจาก Step 2, ค่าเดิม และ holiday failure สร้าง screenshots ใน temporary directory ที่รายงานเมื่อจบ
+ฟอร์มทั้งสองช่องทางยัง mount อยู่เมื่อปิด จึงใช้ `useHolidaySession` แยกปฏิทินตามการเปิดฟอร์มแต่ละครั้ง เปิดใหม่โหลดจากเซิร์ฟเวอร์เสมอหนึ่งคำขอต่อช่องทางและปี ฟอร์มที่ปิดไม่เรียกข้อมูล และไม่ใช้ cache ของการเปิดครั้งก่อนแม้โหลดไม่สำเร็จ ระหว่างฟอร์มเปิดอยู่ การกลับไปปีเดิมจะตรวจซ้ำเมื่อพ้นช่วงรวมคำขอของ SWR (2 วินาที) การเลือกวันหรือกรอกข้อความไม่เรียกข้อมูล ระหว่างตรวจซ้ำยังแสดงยอดเดิมแต่ตรวจสอบหรือส่งคำขอไม่ได้จนกว่าจะยืนยันสำเร็จ หากรุ่นเปลี่ยนหรือยืนยันไม่ได้ระหว่างทบทวน ฟอร์มกลับไปขั้นแก้ไขโดยเก็บข้อมูลไว้ ยกเว้นคำขอที่ส่งแล้วแต่ไม่ได้รับผล การกดส่งซ้ำจากหน้าทบทวนเดิมจะใช้ข้อมูล เลขรุ่น และคีย์เดิม ให้เซิร์ฟเวอร์ตัดสิน
 
-Chromium smoke ไม่เท่ากับการทดสอบ LINE WebView บนอุปกรณ์จริง ไม่มี deployment หรือการส่ง Leave Request อัตโนมัติ
+LeaveRequest.holidaySnapshotId ระบุชุดข้อมูลเดิมตลอดอายุคำขอ การตรวจวันซ้อนใช้ปฏิทินของแต่ละรายการ หากยืนยันไม่ได้จะระงับการยื่นที่อาจซ้อนกัน ประวัติแสดงยอดสุทธิที่บันทึกไว้ การยื่นยังไม่หักสิทธิ์ เมื่ออนุมัติตรวจโควตาอีกครั้งและหัก durationHalfDays ระหว่างรอยกเลิกยังคงยอด เมื่อยืนยันยกเลิกหรือยืนยันไม่ได้ใช้วันลา คืนยอดเดิมได้โดยไม่ต้องอ่านปฏิทินล่าสุด
 
-## ผลตรวจส่งมอบฟีเจอร์เดิม (ก่อนแก้ findings P2/P3)
+ดู [รายงาน](leave-reports.md) และ [รายการตรวจรับ](../verification/leave-holiday-sync.md)
 
-- npm run typecheck: ผ่าน
-- npm run lint: ผ่าน ไม่มี warning
-- npm run architecture:check: ผ่าน ตรวจ 1,379 source files ไม่พบการละเมิด boundary
-- Focused calendar/form-model/domain regression run ล่าสุด: 108 เคสผ่าน; ชุด parser, localization, auth/year API และฟอร์มเดิมผ่านใน focused runs แยกกัน
-- Chromium smoke: ผ่าน 8 ชุด (Dashboard/LIFF × 320/390/768/1280px) รวม parent-modal clipping assertions, Tab containment, Escape/focus, ช่วงศุกร์–จันทร์, Step 2 round trip และ API failure isolation
-- ตรวจภาพยืนยัน: ข้อบกพร่อง popover ถูกตัดแก้แล้วในขนาดที่พบปัญหาและ 320px ทั้งสองช่องทาง
-- npm test เต็ม repository: **4,231 ผ่าน, 4 timeout, 1 skipped** จาก 413 test files (410 ผ่าน, 3 ไม่ผ่าน) จึงไม่ถือว่าชุดเต็มเป็นสีเขียว
-- รันแยกหลังชุดเต็ม: calendar Friday–Monday ทั้ง Dashboard/LIFF ผ่าน (3.1s / 2.4s); summary parity ผ่าน (2.8s) เทียบกับ timeout 5s ระหว่างชุดเต็ม
-- architecture test ชื่อ “allows the current Routine browser graph” เรียก checker ทั้ง repository และยัง timeout 30s เมื่อรันแยก (34.5s) แม้ architecture:check ผ่าน ไม่ได้แก้ checker หรือเพิ่ม timeout เพื่อทำให้ผลเขียว และยังไม่ยืนยันว่า timeout นี้มีอยู่ใน base commit
-- ไม่รัน production build เพราะไม่มี framework/config/routing convention change; ไม่ทดสอบ LINE WebView บนอุปกรณ์จริง ไม่มีการส่งคำขอลาจริงหรือ deployment
-
-## ไฟล์ที่เปลี่ยน
-
-29 ไฟล์ รวมไฟล์ที่นำออก:
-
-- UI: modules/leave/presentation/LeaveDateCalendar.tsx, HolidayDetails.tsx, holiday-display.ts, useHolidayReference.ts, holiday-reference-client.ts
-- Shared form: modules/leave/presentation/dashboard/components/LeaveRequestFormFields.tsx, dashboard/hooks/useLeaveRequestFormModel.ts
-- Source/API: modules/leave/infrastructure/holidays/google-holiday-reference.ts, application/queries/holiday-reference.ts, schemas/holiday-reference.ts, server/holiday-reference-api.ts, app/api/leave/holidays/route.ts, app/api/line/leave/holidays/route.ts
-- Tests/fixtures: modules/leave/presentation/LeaveDateCalendar.test.tsx, holiday-display.test.ts, LeaveRequestSummary.test.tsx, dashboard/LeaveRequestForm.test.tsx, dashboard/hooks/leave-date-draft.test.ts; modules/leave/infrastructure/holidays/google-holiday-reference.test.ts และ fixtures/thai-reference.ics; modules/leave/server/holiday-reference-api.test.ts; __tests__/api/leave-holiday-routes.test.ts; __tests__/helpers/leave-calendar.ts
-- Browser/dependency/docs: scripts/check-leave-holiday-calendar.mjs, package.json, package-lock.json, docs/features/leave-holiday-reference.md
-- นำออก: modules/leave/presentation/HolidayReferenceViewer.tsx และ HolidayReferenceViewer.test.tsx โดยย้ายความรับผิดชอบและ regression coverage ไปยัง primary calendar
-
-## Regression ของ findings P2/P3
-
-- Dirty tracking ใช้ hasPendingDates แทน draft exists การคลิกวันเดิมไม่ทำให้ต้องยืนยันการทิ้งข้อมูล แต่การแก้ฟอร์มจริงและไฟล์แนบยังคงทำให้ dirty
-- Browser fixture เพิ่ม 24 events ในวันเดียวกัน ใช้ mouse wheel และ touchStart/touchMove/touchEnd จริงใน Chromium ยืนยัน scrollTop เปลี่ยนและเลื่อนไปจนรายการสุดท้ายอยู่ในกรอบที่มองเห็น ไม่ใช้การกำหนด scrollTop เพื่อทำให้เทสต์ผ่าน
-- ตรวจว่า popover ไม่ทับ grid และยังคลิกปลายช่วงหลังเลือกวันหยุดเป็นวันเริ่มได้ โดย parent Dialog/Sheet ไม่ปิด
-- ทดสอบทั้ง Dashboard/LIFF ที่ 320, 390, 768 และ 1280px พร้อมภาพรายการยาวและสถานะเลือกช่วง
-
-ผลตรวจรอบแก้ findings: calendar/form integration 34 เคสและ form model 44 เคสผ่าน รวม 78 เคส; Chromium wheel/touch smoke ผ่านทั้ง 8 ชุด พร้อมภาพรายการยาวและการตรวจ grid ไม่ถูกบัง; typecheck, lint และ architecture:check ผ่าน ไม่มีการเปลี่ยน domain/schema/authentication หรือกฎโควตา
-
-ช่วงรัน focused tests พร้อม browser เคยพบ timeout ใน UI tests จึงแยกรันจนผ่าน โดยไม่เพิ่ม timeout หรือลด assertions ไม่รัน full repository suite ซ้ำสำหรับการแก้ UI/form-state เฉพาะจุดนี้ ผล full suite ก่อนหน้ายังบันทึกแยกไว้ข้างต้น การจำลอง touch ใน Chromium ไม่ใช่การตรวจ LINE WebView บนอุปกรณ์จริง
-
-## ข้อมูลอ้างอิงฝั่งเซิร์ฟเวอร์สำหรับการคำนวณในอนาคต
-
-PR 1 เก็บประวัติ Google Thailand เพื่อให้การลาระบุชุดวันหยุดที่ใช้ได้ในอนาคต ยังไม่มีการเชื่อม LeaveRequest หรือเปลี่ยนการหักวันลา โควตา การอนุมัติ หรือรายงาน Dashboard และ LIFF ยังคงใช้ API แสดงผลเดิมที่มีแคช 24 ชั่วโมง ข้อมูลจาก client ใช้เป็นนโยบายไม่ได้
+## การจัดเก็บปฏิทิน
 
 CLI ดาวน์โหลด ICS สดจาก URL เดิมครั้งเดียวต่อภาษาในแต่ละรอบ ตรวจข้อมูลไทยก่อนรายปี หากไม่ผ่านจึงตรวจอังกฤษแยกทั้งปี ห้ามรวมผล ใช้ parser เดิมรวมถึงการตรวจวันเริ่มจริงครบสี่ไตรมาส และต้องมี public-holiday อย่างน้อยหนึ่งรายการ เกณฑ์นี้ช่วยพบช่องว่างขนาดใหญ่ แต่ยืนยันไม่ได้ว่าครบทุกวันหยุด Google อาจไม่มีข้อมูลบางปีในช่วงที่ขอ
 

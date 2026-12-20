@@ -46,8 +46,8 @@ it("publishes A/B/A, refreshes unchanged data and rolls back duplicate event ins
     expect((await activeHolidaySnapshot(db, 2026))?.version).toBe(3);
     expect(await db.leaveHolidayEvent.count({ where: { snapshot: { year: 2026 } } })).toBe(12);
     await expect(db.leaveHolidaySnapshot.delete({ where: { id: first.id } })).rejects.toMatchObject({ code: "P2003" });
-    await reserveYear(db, 2031, "another");
-    await expect(db.leaveHolidayState.update({ where: { year: 2031 }, data: { activeVersion: 1 } }))
+    await reserveYear(db, 2091, "another");
+    await expect(db.leaveHolidayState.update({ where: { year: 2091 }, data: { activeVersion: 1 } }))
         .rejects.toMatchObject({ code: "P2003" });
 });
 
@@ -121,7 +121,7 @@ const history = (year: number) => db.leaveHolidaySnapshot.findMany({
 });
 
 it.each([
-    [2032, "hash"], [2033, "missing event"], [2034, "changed event"],
+    [2092, "hash"], [2033, "missing event"], [2034, "changed event"],
 ] as const)("recovers %i after %s without comparing or rewriting damaged history", async (year, damage) => {
     await seedHistory(year);
     const third = (await history(year))[2];

@@ -1,3 +1,4 @@
+import { checkHolidaySubmission } from "../holiday-submission";
 import {
     apiGet,
     apiPost,
@@ -117,17 +118,12 @@ export async function submitLiffLeaveRequest(
     for (const attachment of attachments) {
         formData.append("attachments", attachment);
     }
-    await unwrapLeaveResponse(
-        await apiPost<unknown>(
-            API_ROUTES.line.leaveRequest,
-            formData,
-            {
-                ...LIFF_API_REQUEST_OPTIONS,
-                headers: { "Idempotency-Key": idempotencyKey },
-            },
-        ),
-        "บัญชีนี้ส่งคำขอลาไม่ได้",
-    );
+    const response = await apiPost<unknown>(API_ROUTES.line.leaveRequest, formData, {
+        ...LIFF_API_REQUEST_OPTIONS,
+        headers: { "Idempotency-Key": idempotencyKey },
+    });
+    checkHolidaySubmission(response);
+    await unwrapLeaveResponse(response, "บัญชีนี้ส่งคำขอลาไม่ได้");
 }
 
 async function postLeaveMutation(

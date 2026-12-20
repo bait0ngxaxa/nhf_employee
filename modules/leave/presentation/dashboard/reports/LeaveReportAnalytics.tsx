@@ -186,7 +186,7 @@ export function LeaveReportAnalytics({ availability }: { availability: LeaveRepo
                     {data.dataQuality.mismatchedRequests > 0 ? (
                         <p role="note" className="flex items-start gap-2 rounded-xl border border-status-info-border bg-status-info-surface p-3 text-sm text-status-info-foreground">
                             <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                            มีคำขอข้อมูลเดิม {data.dataQuality.mismatchedRequests.toLocaleString("th-TH")} รายการที่จำนวนวันไม่ตรงกับวันทำงานในช่วงวันที่ ระบบนับวันทั้งหมดไว้ที่เดือนเริ่มลาโดยไม่ตัดวันทิ้ง
+                            ตรวจสอบการแบ่งวันลารายเดือนไม่ได้ {data.dataQuality.mismatchedRequests.toLocaleString("th-TH")} รายการ จึงไม่นำวันลาเหล่านี้มารวมในยอดรายเดือน
                         </p>
                     ) : null}
                     <KpiGrid data={data} />

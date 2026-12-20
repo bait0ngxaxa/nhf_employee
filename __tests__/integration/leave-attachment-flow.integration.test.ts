@@ -1,3 +1,7 @@
+import { seedAttachmentCalendar } from "../helpers/leave-snapshot";
+
+let holidaySnapshotId: string;
+let otherYearSnapshot: string;
 import {
     createHash,
     randomUUID,
@@ -257,6 +261,7 @@ function createMultipartRequest(
     const formData = new FormData();
     formData.set("payload", JSON.stringify({
         leaveType: "PERSONAL",
+        expectedRevision: holidaySnapshotId,
         startDate: REQUEST_DATE,
         endDate: REQUEST_DATE,
         period: "FULL_DAY",
@@ -328,7 +333,11 @@ let attachmentIdForTest = "";
 describe.sequential("leave attachment flow with real MySQL", () => {
     beforeAll(async () => {
         assertDedicatedDatabase();
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2031-01-02T00:00:00Z"));
         await prisma.$connect();
+        holidaySnapshotId = await seedAttachmentCalendar(prisma, 2031);
+        otherYearSnapshot = await seedAttachmentCalendar(prisma, 2032);
     });
 
     beforeEach(async () => {
@@ -346,6 +355,7 @@ describe.sequential("leave attachment flow with real MySQL", () => {
 
     afterAll(async () => {
         await cleanFixture();
+        vi.useRealTimers();
         await prisma.$disconnect();
     });
 
@@ -476,6 +486,7 @@ describe.sequential("leave attachment flow with real MySQL", () => {
             "leave/conflict-request/0123456789abcdef0123456789abcdef.webp";
         await prisma.leaveRequest.create({
             data: {
+                holidaySnapshotId: otherYearSnapshot,
                 id: "conflict-request",
                 employeeId: fixture.outsiderEmployeeId,
                 leaveType: LeaveType.SICK,

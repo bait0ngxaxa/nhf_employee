@@ -30,9 +30,11 @@ import {
     ensureLeaveQuotaForYear,
     reconcileLeaveQuotaForward,
 } from "@/modules/leave/domain/quota-entitlement";
-import { getLeaveYearFromDateValue } from "@/modules/leave/domain/quota-year";
-import { calculateLeaveDurationHalfDays, doLeaveRequestsOverlap, isWorkingDay } from "@/modules/leave/domain/utils";
-import { toUtcDate } from "@/modules/leave/domain/business-date";
+import { activeHolidaySnapshot, historicalCalendars } from "../../infrastructure/holidays/snapshots";
+import { isSupportedHolidayYear } from "../../schemas/holiday-reference";
+import { getCurrentLeaveYear, getLeaveYearFromDateValue } from "@/modules/leave/domain/quota-year";
+import { evaluateLeaveSelection, doLeaveRequestsOverlap } from "@/modules/leave/domain/utils";
+import { toDateOnlyString, toUtcDate } from "@/modules/leave/domain/business-date";
 import { COMMON_API_MESSAGES } from "@/lib/ssot/messages";
 import { INITIAL_LEAVE_APPROVAL_ACTION_VERSION } from "@/modules/leave/domain/approval-action-version";
 import type { StoredLeaveAttachment } from "@/modules/leave/infrastructure/attachments/storage";
@@ -60,6 +62,10 @@ interface PreparedLeaveRequest {
     currentYear: number;
     durationHalfDays: number;
     durationDays: number;
+    holidaySnapshotId: string;
+    publicDates: ReadonlySet<string>;
+    weekendDays: number;
+    publicHolidayDays: number;
     emergencyReason: string | null;
     specialReason: string | null;
 }
@@ -95,27 +101,35 @@ export interface CreatedLeaveRequestResult {
     replayed: boolean;
 }
 
-function prepareLeaveRequest(payload: LeaveRequestValues): PreparedLeaveRequest {
+async function prepareLeaveRequest(tx: Prisma.TransactionClient, payload: LeaveRequestValues): Promise<PreparedLeaveRequest> {
     const { startDate, endDate, period } = payload;
-    if (period !== "FULL_DAY" && startDate !== endDate) {
-        throw new LeaveRequestError(LEAVE_REQUEST_MESSAGES.halfDayMultiDate, 400);
+    const currentYear = getLeaveYearFromDateValue(startDate);
+    if (!isSupportedHolidayYear(currentYear, getCurrentLeaveYear())) {
+        throw new LeaveRequestError("ปีข้อมูลวันหยุดไม่อยู่ในช่วงที่รองรับ", 400);
     }
-
-    const start = toUtcDate(startDate);
-    const end = toUtcDate(endDate);
-    const durationHalfDays = calculateLeaveDurationHalfDays(startDate, endDate, period);
-    if (durationHalfDays === 0) {
-        throw new LeaveRequestError(LEAVE_REQUEST_MESSAGES.holidayConflict, 400);
+    const snapshot = await activeHolidaySnapshot(tx, currentYear);
+    if (!snapshot) {
+        throw new LeaveRequestError("ยังไม่มีข้อมูลวันหยุดที่ยืนยันแล้ว กรุณาลองใหม่อีกครั้ง", 503, "LEAVE_HOLIDAY_CALENDAR_UNAVAILABLE");
     }
-    if (period === "FULL_DAY" && (!isWorkingDay(startDate) || !isWorkingDay(endDate))) {
-        throw new LeaveRequestError(LEAVE_REQUEST_MESSAGES.holidayConflict, 400);
+    if (payload.expectedRevision !== snapshot.id) {
+        throw new LeaveRequestError("ปฏิทินวันหยุดเปลี่ยนแปลง กรุณาตรวจสอบวันลาอีกครั้ง", 409, "LEAVE_HOLIDAY_SNAPSHOT_CHANGED");
     }
-
+    const { publicDates } = snapshot.content;
+    const selection = evaluateLeaveSelection(startDate, endDate, period, publicDates);
+    if (!selection.valid) {
+        throw new LeaveRequestError(selection.message, 400,
+            selection.issue === "public-holiday" ? "LEAVE_PUBLIC_HOLIDAY_CONFLICT" : "LEAVE_NO_WORKING_DAYS");
+    }
+    const { durationHalfDays, publicHolidayDays, weekendDays } = selection.breakdown;
     return {
         payload,
-        start,
-        end,
-        currentYear: getLeaveYearFromDateValue(startDate),
+        start: toUtcDate(startDate),
+        end: toUtcDate(endDate),
+        currentYear,
+        holidaySnapshotId: snapshot.id,
+        publicDates,
+        publicHolidayDays,
+        weekendDays,
         durationHalfDays,
         durationDays: halfDaysToDays(durationHalfDays),
         emergencyReason: payload.emergencyReason?.trim() || null,
@@ -188,6 +202,7 @@ async function assertNoOverlap(
     start: Date,
     end: Date,
     period: LeaveRequestValues["period"],
+    publicDates: ReadonlySet<string>,
 ): Promise<void> {
     const candidates = await tx.leaveRequest.findMany({
         where: {
@@ -198,13 +213,23 @@ async function assertNoOverlap(
                 { endDate: { gte: start } },
             ],
         },
-        select: { startDate: true, endDate: true, period: true },
+        select: { startDate: true, endDate: true, period: true, holidaySnapshotId: true, durationHalfDays: true },
     });
-    if (candidates.some((candidate) => doLeaveRequestsOverlap(
-        candidate,
-        { startDate: start, endDate: end, period },
-    ))) {
-        throw new LeaveRequestError(LEAVE_REQUEST_MESSAGES.overlapConflict, 409);
+    const calendars = await historicalCalendars(tx, candidates);
+    for (const candidate of candidates) {
+        const calendar = calendars.get(candidate.holidaySnapshotId);
+        const from = toDateOnlyString(candidate.startDate);
+        const selection = evaluateLeaveSelection(from, toDateOnlyString(candidate.endDate), candidate.period, calendar?.publicDates ?? null);
+        if (!calendar || calendar.year !== getLeaveYearFromDateValue(from) || !selection.valid
+            || selection.breakdown.durationHalfDays !== candidate.durationHalfDays) {
+            throw new LeaveRequestError("ตรวจสอบวันลาที่ซ้อนกันไม่ได้ กรุณาติดต่อผู้ดูแลระบบ", 409);
+        }
+        if (doLeaveRequestsOverlap(
+            { ...candidate, publicDates: calendar.publicDates },
+            { startDate: start, endDate: end, period, publicDates },
+        )) {
+            throw new LeaveRequestError(LEAVE_REQUEST_MESSAGES.overlapConflict, 409);
+        }
     }
 }
 
@@ -265,7 +290,6 @@ async function enqueueLeaveNotification(
 async function createInTransaction(
     tx: Prisma.TransactionClient,
     input: CreateLeaveRequestInput,
-    prepared: PreparedLeaveRequest,
     requestHash: string,
 ): Promise<CreatedLeaveRequestResult> {
     await assertActiveRequester(tx, input);
@@ -288,9 +312,10 @@ async function createInTransaction(
         return { request: replayedRequest, replayed: true };
     }
 
+    const prepared = await prepareLeaveRequest(tx, input.payload);
     const employee = await getEligibleEmployee(tx, input);
     await assertNoOverlap(
-        tx, input.employeeId, prepared.start, prepared.end, prepared.payload.period,
+        tx, input.employeeId, prepared.start, prepared.end, prepared.payload.period, prepared.publicDates,
     );
     const quota = await ensureLeaveQuotaForYear(tx, {
         employeeId: input.employeeId,
@@ -322,6 +347,7 @@ async function createInTransaction(
             endDate: prepared.end,
             period: prepared.payload.period,
             durationHalfDays: prepared.durationHalfDays,
+            holidaySnapshotId: prepared.holidaySnapshotId,
             reason: prepared.payload.reason,
             emergencyReason: prepared.emergencyReason,
             specialReason: prepared.specialReason,
@@ -360,6 +386,11 @@ async function createInTransaction(
             request: leaveRequest,
             employeeName: getEmployeeDisplayName(employee),
             attachmentCount: input.attachments.length,
+            calculation: {
+                holidaySnapshotId: prepared.holidaySnapshotId,
+                publicHolidayDays: prepared.publicHolidayDays,
+                weekendDays: prepared.weekendDays,
+            },
         }),
     );
     return { request: leaveRequest, replayed: false };
@@ -368,12 +399,11 @@ async function createInTransaction(
 export async function createLeaveRequest(
     input: CreateLeaveRequestInput,
 ): Promise<CreatedLeaveRequestResult> {
-    const prepared = prepareLeaveRequest(input.payload);
     const requestHash = createLeaveRequestHash(input.payload, input.attachments);
     let result: CreatedLeaveRequestResult;
     try {
         result = await runSerializableTransaction((tx) =>
-            createInTransaction(tx, input, prepared, requestHash),
+            createInTransaction(tx, input, requestHash),
         );
     } catch (error) {
         if (!isLeaveRequestIdempotencyConflict(error)) {

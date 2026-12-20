@@ -262,6 +262,7 @@ describe("/api/leave/not-taken", () => {
 
     it("records employee not-taken request for an approved past leave", async () => {
         vi.mocked(prisma.leaveRequest.findUnique).mockResolvedValue({
+            holidaySnapshotId: "fixture",
             id: "leave-1",
             employeeId: 10,
             leaveType: "SICK",
@@ -465,6 +466,7 @@ describe("/api/leave/not-taken", () => {
 
     it("does not create notifications when another request already claimed the leave", async () => {
         vi.mocked(prisma.leaveRequest.findUnique).mockResolvedValue({
+            holidaySnapshotId: "fixture",
             id: "leave-duplicate",
             employeeId: 10,
             leaveType: "SICK",
@@ -538,6 +540,7 @@ describe("/api/leave/not-taken", () => {
         } as never);
         vi.mocked(prisma.user.findFirst).mockResolvedValue(activeAuthorizationUser(1, 20));
         vi.mocked(prisma.leaveRequest.findUnique).mockResolvedValue({
+            holidaySnapshotId: "fixture",
             id: "leave-2",
             employeeId: 10,
             leaveType: "VACATION",
@@ -1197,6 +1200,7 @@ describe("/api/leave/not-taken", () => {
         } as never);
         vi.mocked(prisma.user.findFirst).mockResolvedValue(activeAuthorizationUser(1, 20));
         vi.mocked(prisma.leaveRequest.findUnique).mockResolvedValue({
+            holidaySnapshotId: "fixture",
             id: "leave-3",
             employeeId: 10,
             leaveType: "VACATION",

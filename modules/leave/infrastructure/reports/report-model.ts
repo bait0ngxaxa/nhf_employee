@@ -2,9 +2,9 @@ import type { LeaveType } from "@prisma/client";
 
 import { ALL_LEAVE_TYPES } from "@/modules/leave/domain/constants";
 import {
-    allocateLeaveHalfDaysByMonth,
+    allocateLeaveHalfDaysInRange,
     classifyLeaveStatusForReport,
-    isAllocationInRange,
+    type LeaveRangeAllocation,
 } from "@/modules/leave/domain/analytics";
 import { signedHalfDaysToDays } from "@/modules/leave/domain/half-days";
 import {
@@ -29,13 +29,16 @@ import type {
 const days = (halfDays: number): number => signedHalfDaysToDays(halfDays);
 const UNKNOWN_EMPLOYEE: LeaveExportEmployee = { id: 0, name: "-", position: "-", departmentName: "-" };
 
+/** A request with its allocation in the report range, computed once per workbook. */
+type AllocatedRequest = { request: LeaveExportRequest; allocation: LeaveRangeAllocation };
+
 export const LEAVE_SUMMARY_TOTAL_LABEL = {
     assigned: "รวมทั้งทีม",
     organization: "รวมทั้งองค์กร",
 } as const;
 
 export function buildLeaveReportRows(input: LeaveReportWorkbookInput): LeaveReportRows {
-    const requestsByEmployee = groupRequestsByEmployee(input.requests);
+    const requestsByEmployee = groupRequestsByEmployee(input);
     const population = [...input.balancePopulation].sort(compareEmployees);
     const summaryRows = population.map((employee) =>
         buildSummaryRow(employee, requestsByEmployee.get(employee.id) ?? []));
@@ -56,12 +59,12 @@ export function buildLeaveReportRows(input: LeaveReportWorkbookInput): LeaveRepo
 }
 
 function groupRequestsByEmployee(
-    requests: readonly LeaveExportRequest[],
-): Map<number, LeaveExportRequest[]> {
-    const grouped = new Map<number, LeaveExportRequest[]>();
-    for (const request of requests) {
+    input: Pick<LeaveReportWorkbookInput, "requests" | "year" | "fromMonth" | "toMonth">,
+): Map<number, AllocatedRequest[]> {
+    const grouped = new Map<number, AllocatedRequest[]>();
+    for (const request of input.requests) {
         const list = grouped.get(request.employeeId) ?? [];
-        list.push(request);
+        list.push({ request, allocation: allocateLeaveHalfDaysInRange(request, input) });
         grouped.set(request.employeeId, list);
     }
     return grouped;
@@ -69,11 +72,12 @@ function groupRequestsByEmployee(
 
 /**
  * Quota, used and remaining are the full leave year's current balance; the
- * request counts come from the view's request population in the period.
+ * request counts come from the view's request population in the period, and
+ * pending days only from the working dates allocated to the selected months.
  */
 function buildSummaryRow(
     employee: LeaveExportBalanceEmployee,
-    requests: readonly LeaveExportRequest[],
+    requests: readonly AllocatedRequest[],
 ): LeaveSummaryRow {
     const { SICK, PERSONAL, VACATION } = employee.balances;
     let overQuota = 0;
@@ -83,7 +87,7 @@ function buildSummaryRow(
     let inactive = 0;
     let notTaken = 0;
     let latestApproved: Date | null = null;
-    for (const request of requests) {
+    for (const { request, allocation } of requests) {
         const statusClass = classifyLeaveStatusForReport(request.status);
         if (statusClass === "used") {
             approved++;
@@ -91,7 +95,7 @@ function buildSummaryRow(
             if (!latestApproved || request.startDate > latestApproved) latestApproved = request.startDate;
         } else if (statusClass === "pending") {
             pending++;
-            pendingHalfDays += request.durationHalfDays;
+            pendingHalfDays += allocation.halfDays;
         } else if (statusClass === "inactive") {
             inactive++;
         } else {
@@ -156,15 +160,13 @@ function buildTotalRow(rows: readonly LeaveSummaryRow[], label: string): LeaveSu
 /** Used days allocated by working days into the selected months, per leave type. */
 function buildMonthlyRows(
     employee: LeaveExportEmployee,
-    requests: readonly LeaveExportRequest[],
-    input: Pick<LeaveReportWorkbookInput, "year" | "fromMonth" | "toMonth">,
+    requests: readonly AllocatedRequest[],
+    range: Pick<LeaveReportWorkbookInput, "fromMonth" | "toMonth">,
 ): LeaveMonthlyRow[] {
-    const range = { year: input.year, fromMonth: input.fromMonth, toMonth: input.toMonth };
     const byType = new Map<LeaveType, Record<number, number>>();
-    for (const request of requests) {
+    for (const { request, allocation } of requests) {
         if (classifyLeaveStatusForReport(request.status) !== "used") continue;
-        for (const entry of allocateLeaveHalfDaysByMonth(request).allocations) {
-            if (!isAllocationInRange(entry, range)) continue;
+        for (const entry of allocation.allocations) {
             const months = byType.get(request.leaveType) ?? {};
             months[entry.month] = (months[entry.month] ?? 0) + entry.halfDays;
             byType.set(request.leaveType, months);
@@ -192,9 +194,9 @@ function buildMonthlyRows(
 
 function buildDetailRows(
     employee: LeaveExportEmployee,
-    requests: readonly LeaveExportRequest[],
+    requests: readonly AllocatedRequest[],
 ): LeaveDetailRow[] {
-    return [...requests].sort(compareRequests).map((request) => {
+    return [...requests].sort(compareRequests).map(({ request, allocation }) => {
         const used = classifyLeaveStatusForReport(request.status) === "used";
         return {
             employeeName: employee.name,
@@ -204,9 +206,9 @@ function buildDetailRows(
             startDate: request.startDate,
             endDate: request.endDate,
             period: LEAVE_PERIOD_TH[request.period] ?? request.period,
-            status: LEAVE_STATUS_TH[request.status] ?? request.status,
+            status: (LEAVE_STATUS_TH[request.status] ?? request.status) + (allocation.mismatched ? " (ตรวจสอบยอดรายเดือนไม่ได้)" : ""),
             requestedDays: days(request.durationHalfDays),
-            effectiveDays: used ? days(request.durationHalfDays) : 0,
+            effectiveDays: used ? days(allocation.halfDays) : 0,
             overQuotaDays: used ? days(request.overQuotaHalfDays) : 0,
             content: request.content,
             createdAt: request.createdAt,
@@ -235,7 +237,7 @@ function compareEmployees(left: LeaveExportEmployee, right: LeaveExportEmployee)
         || left.id - right.id;
 }
 
-function compareRequests(left: LeaveExportRequest, right: LeaveExportRequest): number {
+function compareRequests({ request: left }: AllocatedRequest, { request: right }: AllocatedRequest): number {
     return left.startDate.getTime() - right.startDate.getTime()
         || left.status.localeCompare(right.status)
         || left.id.localeCompare(right.id);

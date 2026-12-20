@@ -39,6 +39,7 @@ export type LeaveExportRequestContent =
     };
 
 export type LeaveExportRequest = {
+    publicDates: ReadonlySet<string> | null;
     id: string;
     employeeId: number;
     leaveType: LeaveType;

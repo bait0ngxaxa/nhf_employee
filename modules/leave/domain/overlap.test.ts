@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { doLeaveRequestsOverlap, type LeavePeriodValue } from "./utils";
 
 const periods: LeavePeriodValue[] = ["FULL_DAY", "MORNING", "AFTERNOON"];
-const day = { startDate: "2031-05-12", endDate: "2031-05-12" };
+const day = { publicDates: new Set<string>(), startDate: "2031-05-12", endDate: "2031-05-12" };
 
 describe("leave request overlap", () => {
     it.each([
@@ -27,7 +27,7 @@ describe("leave request overlap", () => {
         "includes the multi-day range boundary/interior %s in both directions",
         (date) => {
             const full = { ...day, endDate: "2031-05-14", period: "FULL_DAY" } as const;
-            const half = { startDate: date, endDate: date, period: "MORNING" } as const;
+            const half = { publicDates: new Set<string>(), startDate: date, endDate: date, period: "MORNING" } as const;
             expect(doLeaveRequestsOverlap(full, half)).toBe(true);
             expect(doLeaveRequestsOverlap(half, full)).toBe(true);
         },
@@ -36,7 +36,7 @@ describe("leave request overlap", () => {
     it("allows disjoint dates in both directions, including full days", () => {
         for (const period of periods) {
             const existing = { ...day, period };
-            const later = { startDate: "2031-05-13", endDate: "2031-05-13", period: "FULL_DAY" } as const;
+            const later = { publicDates: new Set<string>(), startDate: "2031-05-13", endDate: "2031-05-13", period: "FULL_DAY" } as const;
             expect(doLeaveRequestsOverlap(existing, later)).toBe(false);
             expect(doLeaveRequestsOverlap(later, existing)).toBe(false);
         }
@@ -46,6 +46,7 @@ describe("leave request overlap", () => {
         expect(doLeaveRequestsOverlap(
             { ...day, period: "FULL_DAY" },
             {
+                publicDates: new Set<string>(),
                 startDate: new Date("2031-05-11T18:00:00Z"),
                 endDate: new Date("2031-05-11T18:00:00Z"),
                 period: "MORNING",

@@ -17,7 +17,7 @@ export interface LeaveAuditContext extends Record<string, unknown> {
 
 export interface LeaveCreateAuditDetails extends AuditDetails {
     after: Record<string, unknown> & { status: string };
-    metadata: LeaveAuditContext;
+    metadata: LeaveAuditContext & { holidaySnapshotId: string; weekendDays: number; publicHolidayDays: number };
 }
 
 export interface LeaveMutationAuditDetails extends AuditDetails {

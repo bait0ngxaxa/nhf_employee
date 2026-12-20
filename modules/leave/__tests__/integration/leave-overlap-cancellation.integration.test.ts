@@ -1,6 +1,9 @@
+import { publishTestCalendar } from "@/modules/leave/__tests__/integration/working-calendar";
+
+let holidaySnapshotId: string;
 import { randomUUID } from "node:crypto";
 import { LeaveStatus } from "@prisma/client";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { prisma } from "@/lib/db/prisma";
 import { buildLeaveAuthorizationContext } from "../../application/authorization";
@@ -178,25 +181,29 @@ async function createFixture(): Promise<Fixture> {
     };
 }
 
-async function createRequest(
+async function submitRequest(
     fixture: Fixture,
     idempotencyKey: string,
     payload: Partial<Parameters<typeof createLeaveRequest>[0]["payload"]> = {},
-): Promise<string> {
+) {
     const result = await createLeaveRequest({
         id: randomUUID(),
         userId: fixture.employeeUserId,
         userEmail: fixture.employeeUserEmail,
         employeeId: fixture.employeeId,
         idempotencyKey,
-        payload: { ...LEAVE_PAYLOAD, ...payload },
+        payload: { expectedRevision: holidaySnapshotId, ...LEAVE_PAYLOAD, ...payload },
         attachments: [],
         authorization: authorization(
             fixture.employeeUserId,
             fixture.employeeId,
         ),
     });
-    return result.request.id;
+    return result;
+}
+
+async function createRequest(...args: Parameters<typeof submitRequest>): Promise<string> {
+    return (await submitRequest(...args)).request.id;
 }
 
 describe.sequential("leave cancellation lifecycle with real MySQL", () => {
@@ -204,7 +211,10 @@ describe.sequential("leave cancellation lifecycle with real MySQL", () => {
 
     beforeAll(async () => {
         assertDedicatedDatabase();
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2031-01-02T00:00:00Z"));
         await prisma.$connect();
+        holidaySnapshotId = await publishTestCalendar(2031);
     });
 
     beforeEach(async () => {
@@ -214,7 +224,73 @@ describe.sequential("leave cancellation lifecycle with real MySQL", () => {
 
     afterAll(async () => {
         await cleanFixture();
+        vi.useRealTimers();
         await prisma.$disconnect();
+    });
+
+    it("returns one request for concurrent identical submissions", async () => {
+        const key = randomUUID();
+        const replies = await Promise.all([submitRequest(fixture, key), submitRequest(fixture, key)]);
+        expect(replies.map(reply => reply.replayed).sort()).toEqual([false, true]);
+        const [first, second] = replies;
+        expect(first.request.id).toBe(second.request.id);
+        expect(await prisma.leaveRequest.count({ where: { employeeId: fixture.employeeId } })).toBe(1);
+        expect(await prisma.notificationOutbox.count({ where: { payload: { contains: first.request.id } } })).toBe(1);
+    });
+
+    it("serializes publication against creation and prices each revision independently", async () => {
+        const payload = { endDate: "2031-05-14" };
+        try {
+            const [submission, publication] = await Promise.allSettled([
+                submitRequest(fixture, randomUUID(), payload),
+                publishTestCalendar(2031, ["2031-05-13"]),
+            ]);
+            if (publication.status === "rejected") throw publication.reason;
+            const revision = publication.value;
+            if (submission.status === "fulfilled") {
+                expect(submission.value.request).toMatchObject({ holidaySnapshotId, durationHalfDays: 6 });
+                await expect(submitRequest(fixture, randomUUID(), {
+                    ...payload, expectedRevision: revision,
+                })).rejects.toMatchObject({ statusCode: 409 });
+            } else {
+                expect(submission.reason).toMatchObject({ code: "LEAVE_HOLIDAY_SNAPSHOT_CHANGED" });
+                const current = await submitRequest(fixture, randomUUID(), { ...payload, expectedRevision: revision });
+                expect(current.request).toMatchObject({ holidaySnapshotId: revision, durationHalfDays: 4 });
+            }
+        } finally {
+            holidaySnapshotId = await publishTestCalendar(2031);
+        }
+    });
+
+    it.each(["SICK", "PERSONAL", "VACATION"] as const)("excludes holidays for %s and permits a newly working interior date", async leaveType => {
+        const old = await publishTestCalendar(2031, ["2031-05-13"]);
+        try {
+            const request = await submitRequest(fixture, randomUUID(), { leaveType, expectedRevision: old, endDate: "2031-05-14" });
+            expect(request.request).toMatchObject({ durationHalfDays: 4, holidaySnapshotId: old });
+        } finally {
+            holidaySnapshotId = await publishTestCalendar(2031);
+        }
+        const interior = await submitRequest(fixture, randomUUID(), {
+            leaveType, startDate: "2031-05-13", endDate: "2031-05-13",
+        });
+        expect(interior.request.durationHalfDays).toBe(2);
+    });
+
+    it("replays a committed request after publication and loss of verification", async () => {
+        const key = randomUUID();
+        const payload = { endDate: "2031-05-14" };
+        const original = await submitRequest(fixture, key, payload);
+        try {
+            const revision = await publishTestCalendar(2031, ["2031-05-13"]);
+            await expect(submitRequest(fixture, randomUUID(), payload)).rejects.toMatchObject({ statusCode: 409, code: "LEAVE_HOLIDAY_SNAPSHOT_CHANGED" });
+            await expect(submitRequest(fixture, key, payload)).resolves.toMatchObject({ replayed: true, request: { id: original.request.id, durationHalfDays: 6, holidaySnapshotId } });
+            await expect(submitRequest(fixture, key, { ...payload, expectedRevision: revision })).rejects.toThrow();
+            await prisma.leaveHolidayState.update({ where: { year: 2031 }, data: { verifiedAt: null } });
+            await expect(submitRequest(fixture, key, payload)).resolves.toMatchObject({ replayed: true });
+            await expect(submitRequest(fixture, randomUUID(), payload)).rejects.toMatchObject({ statusCode: 503 });
+        } finally {
+            holidaySnapshotId = await publishTestCalendar(2031);
+        }
     });
 
     it.each([

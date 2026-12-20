@@ -134,3 +134,7 @@ authorization โดยให้ exception approver มี precedence เหน�
 - UI notification mapping tests หรือ component tests สำหรับ icon/label ของ type ใหม่ถ้ามีโครงสร้าง test รองรับ
 
 ไม่ต้องเพิ่ม E2E ในรอบแรก เพราะ behavior หลักอยู่ที่ server-side workflow และ processor
+
+## วันลาสุทธิ
+
+ข้อความอีเมล ในระบบ และ LINE OA ใช้จำนวนวันสุทธิจาก durationHalfDays ที่บันทึกไว้ ไม่คำนวณจากปฏิทินใหม่ การซิงก์ไม่สร้างข้อความถึงพนักงาน

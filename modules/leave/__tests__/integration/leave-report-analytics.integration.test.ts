@@ -1,3 +1,6 @@
+import { publishTestCalendar } from "@/modules/leave/__tests__/integration/working-calendar";
+
+let holidaySnapshotId: string;
 import type { LeavePeriod, LeaveStatus, LeaveType } from "@prisma/client";
 import ExcelJS from "exceljs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -112,6 +115,7 @@ async function createFixture(): Promise<Fixture> {
 }
 
 async function createRequest(input: {
+    holidaySnapshotId?: string;
     employeeId: number;
     approverId: number;
     exceptionApproverId?: number;
@@ -125,6 +129,7 @@ async function createRequest(input: {
 }): Promise<void> {
     await prisma.leaveRequest.create({
         data: {
+            holidaySnapshotId: input.holidaySnapshotId ?? holidaySnapshotId,
             employeeId: input.employeeId,
             approverId: input.approverId,
             exceptionApproverId: input.exceptionApproverId,
@@ -164,6 +169,7 @@ describe.sequential("Leave report analytics with real MySQL", () => {
     beforeAll(async () => {
         assertDedicatedDatabase();
         await prisma.$connect();
+        holidaySnapshotId = await publishTestCalendar(2031);
     });
 
     beforeEach(async () => {
@@ -362,10 +368,47 @@ describe.sequential("Leave report analytics with real MySQL", () => {
         })).resolves.toMatchObject({ requestCount: 6, employeeCount: 2, maxRows: EXPORT_LIMITS.leave.maxRows });
     });
 
+    it("allocates pending days identically in the dashboard and the exported summary, per historical snapshot", async () => {
+        // Wed 30 Apr - Mon 5 May 2031. Only the first request's snapshot closes Fri 2 May.
+        const closedFriday = await publishTestCalendar(YEAR, ["2031-05-02"]);
+        // Restore the suite calendar: the active snapshot now differs from the first request's.
+        const active = await publishTestCalendar(YEAR);
+        const pending = {
+            approverId: fixture.approverA, leaveType: "SICK", status: "PENDING",
+            startDate: "2031-04-30", endDate: "2031-05-05",
+        } as const;
+        await createRequest({ ...pending, employeeId: fixture.member1, holidaySnapshotId: closedFriday, durationHalfDays: 6 });
+        await createRequest({ ...pending, employeeId: fixture.member2, holidaySnapshotId: active, durationHalfDays: 8 });
+
+        for (const view of ["assigned", "organization"] as const) {
+            for (const [fromMonth, toMonth, days] of [[4, 4, 2], [5, 5, 5], [4, 5, 7], [1, 12, 8]] as const) {
+                const filters = query({
+                    view, fromMonth, toMonth,
+                    ...(view === "organization" ? { departmentId: fixture.departmentId } : {}),
+                });
+                const dashboard = await readLeaveAnalytics(filters, fixture.approverA);
+                const response = await createLeaveReportExportXlsxResponse({ view, actorEmployeeId: fixture.approverA, filters });
+                const workbook = new ExcelJS.Workbook();
+                await workbook.xlsx.load(await response.arrayBuffer());
+                const sheet = workbook.getWorksheet("สรุปรายคน");
+                const headers = sheet?.getRow(1).values;
+                const column = Array.isArray(headers) ? headers.indexOf("วันลารออนุมัติ") : -1;
+                let total: unknown;
+                sheet?.eachRow((row) => {
+                    if (String(row.getCell(1).value).startsWith("รวมทั้ง")) total = row.getCell(column).value;
+                });
+                expect(dashboard.kpis.pendingDays).toBe(days);
+                expect(total).toBe(days);
+                expect(dashboard.dataQuality.mismatchedRequests).toBe(0);
+            }
+        }
+    });
+
     it("fails with a row-cap error instead of truncating", async () => {
         const maxRows = EXPORT_LIMITS.leave.maxRows;
         await prisma.leaveRequest.createMany({
             data: Array.from({ length: maxRows }, () => ({
+                holidaySnapshotId,
                 employeeId: fixture.member2,
                 approverId: fixture.approverA,
                 leaveType: "PERSONAL" as const,

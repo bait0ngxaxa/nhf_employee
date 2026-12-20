@@ -1,3 +1,9 @@
+import { HolidaySubmissionError } from "../../holiday-submission";
+const refreshCalendar = vi.hoisted(() => vi.fn());
+vi.mock("../../useHolidayReference", () => ({
+    useHolidaySession: () => 1,
+    useHolidayReference: () => ({ mutate: refreshCalendar, data: { revision: "fixture" }, publicDates: new Set<string>() }),
+}));
 import { renderHook, act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
@@ -21,6 +27,14 @@ vi.mock("sonner", () => ({
         error: vi.fn(),
     },
 }));
+
+function reviewDate(result: { current: ReturnType<typeof useLeaveRequestFormModel> }, date: string): void {
+    act(() => {
+        result.current.form.setValue("startDate", date);
+        result.current.form.setValue("endDate", date);
+    });
+    act(() => result.current.goToReview(result.current.form.getValues()));
+}
 
 describe("useLeaveRequestFormModel", () => {
     const onSuccess = vi.fn();
@@ -444,13 +458,14 @@ describe("useLeaveRequestFormModel", () => {
             reason: "test",
         };
 
+        reviewDate(result, "2031-01-01");
         await act(async () => {
             await result.current.submit(payload);
         });
 
         expect(submitLeaveRequest).toHaveBeenCalledTimes(1);
         expect(submitLeaveRequest).toHaveBeenCalledWith(
-            payload,
+            { ...payload, expectedRevision: "fixture" },
             [],
             expect.any(String),
         );
@@ -471,6 +486,7 @@ describe("useLeaveRequestFormModel", () => {
         act(() => {
             result.current.addAttachments([attachment]);
         });
+        reviewDate(result, "2031-01-01");
         await act(async () => {
             await result.current.submit({
                 leaveType: "SICK",
@@ -487,6 +503,7 @@ describe("useLeaveRequestFormModel", () => {
             expect.any(String),
         );
         const firstIdempotencyKey = vi.mocked(submitLeaveRequest).mock.calls[0]?.[2];
+        reviewDate(result, "2031-01-01");
         await act(async () => {
             await result.current.submit({
                 leaveType: "SICK",
@@ -527,6 +544,7 @@ describe("useLeaveRequestFormModel", () => {
             reason: "พักรักษาตัว",
         };
 
+        reviewDate(result, "2031-01-01");
         await act(async () => {
             await result.current.submit(payload);
         });
@@ -534,6 +552,7 @@ describe("useLeaveRequestFormModel", () => {
         expect(result.current.errorMsg).toBe("เชื่อมต่อกับ LINE ใหม่เรียบร้อยแล้ว");
         const firstKey = submitRequest.mock.calls[0]?.[2];
 
+        reviewDate(result, "2031-01-01");
         await act(async () => {
             await result.current.submit(payload);
         });
@@ -552,6 +571,7 @@ describe("useLeaveRequestFormModel", () => {
         act(() => {
             result.current.addAttachments([attachment]);
         });
+        reviewDate(result, "2031-01-01");
         await act(async () => {
             await result.current.submit({
                 leaveType: "SICK",
@@ -587,6 +607,7 @@ describe("useLeaveRequestFormModel", () => {
         act(() => {
             result.current.addAttachments([attachment]);
         });
+        reviewDate(result, "2031-01-01");
         await act(async () => {
             await result.current.submit({
                 leaveType: "SICK",
@@ -625,6 +646,7 @@ describe("useLeaveRequestFormModel", () => {
         let firstSubmission: Promise<void> | undefined;
         let secondSubmission: Promise<void> | undefined;
 
+        reviewDate(result, "2031-01-01");
         await act(async () => {
             firstSubmission = result.current.submit(payload);
             secondSubmission = result.current.submit(payload);
@@ -643,6 +665,7 @@ describe("useLeaveRequestFormModel", () => {
         vi.mocked(submitLeaveRequest).mockRejectedValue(new Error("custom-error"));
         const { result } = renderHook(() => useLeaveRequestFormModel({ onSuccess }));
 
+        reviewDate(result, "2031-02-03");
         await act(async () => {
             await result.current.submit({
                 leaveType: "PERSONAL",
@@ -661,6 +684,7 @@ describe("useLeaveRequestFormModel", () => {
         vi.mocked(submitLeaveRequest).mockRejectedValue(new Error("ยังไม่ได้ตั้งค่าผู้อนุมัติ"));
         const { result } = renderHook(() => useLeaveRequestFormModel({ onSuccess }));
 
+        reviewDate(result, "2031-04-01");
         await act(async () => {
             await result.current.submit({
                 leaveType: "VACATION",
@@ -681,6 +705,7 @@ describe("useLeaveRequestFormModel", () => {
         );
         const { result } = renderHook(() => useLeaveRequestFormModel({ onSuccess }));
 
+        reviewDate(result, "2031-05-01");
         await act(async () => {
             await result.current.submit({
                 leaveType: "VACATION",
@@ -712,6 +737,8 @@ it("revalidates before submission and preserves the form", async () => {
         result.current.form.setValue("startDate", "2030-05-09");
         result.current.form.setValue("endDate", "2030-05-09");
         result.current.form.setValue("reason", "ทดสอบเหตุผล");
+    });
+    act(() => {
         result.current.goToReview(result.current.form.getValues());
     });
     expect(result.current.step).toBe("review");
@@ -735,6 +762,7 @@ it("updates half-day validation without clearing an unrelated submission error",
         result.current.form.setValue("endDate", "2030-05-09");
         result.current.form.setValue("reason", "เหตุผลทดสอบ");
     });
+    act(() => result.current.goToReview(result.current.form.getValues()));
     await act(async () => { await result.current.submit(result.current.form.getValues()); });
     expect(result.current.errorMsg).toBe("ระบบไม่พร้อมใช้งาน");
     act(() => {
@@ -764,4 +792,22 @@ it("shows an invalid default weekend date immediately", () => {
     } finally {
         vi.useRealTimers();
     }
+});
+
+it("preserves the draft and requires fresh review after a calendar conflict", async () => {
+    const submitRequest = vi.fn().mockRejectedValue(new HolidaySubmissionError("ปฏิทินวันหยุดเปลี่ยนแปลง"));
+    const { result } = renderHook(() => useLeaveRequestFormModel({ onSuccess: vi.fn(), submitRequest }));
+    const file = new File(["test"], "test.jpg", { type: "image/jpeg" });
+    act(() => {
+        result.current.addAttachments([file]);
+        result.current.form.setValue("reason", "ทดสอบเหตุผล");
+    });
+    reviewDate(result, "2031-01-01");
+    await act(async () => result.current.submit(result.current.form.getValues()));
+    expect(refreshCalendar).toHaveBeenCalledOnce();
+    expect(result.current.step).toBe("edit");
+    expect(result.current.form.getValues("reason")).toBe("ทดสอบเหตุผล");
+    expect(result.current.attachments).toEqual([file]);
+    await act(async () => result.current.submit(result.current.form.getValues()));
+    expect(submitRequest).toHaveBeenCalledOnce();
 });

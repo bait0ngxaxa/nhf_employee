@@ -796,6 +796,9 @@ model LeaveCarryCreditRevision {
 }
 
 model LeaveRequest {
+  holidaySnapshotId String
+  holidaySnapshot   LeaveHolidaySnapshot @relation(fields: [holidaySnapshotId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
   id                String      @id @default(cuid())
   employeeId        Int
   leaveType         LeaveType
@@ -844,6 +847,7 @@ model LeaveRequest {
   @@index([status])
   @@index([notTakenRequestedAt])
   @@index([cancellationRequestedAt])
+  @@index([holidaySnapshotId])
   @@map("leave_requests")
 }
 
@@ -1296,6 +1300,7 @@ model LeaveHolidaySnapshot {
   createdAt   DateTime            @default(now())
   events      LeaveHolidayEvent[]
   activeFor   LeaveHolidayState?
+  requests    LeaveRequest[]
 
   @@unique([year, version])
   @@map("leave_holiday_snapshots")

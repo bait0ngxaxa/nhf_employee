@@ -95,6 +95,7 @@ export type {
 } from "./application/types";
 
 // Server-owned holiday reads.
+export { holidayContent } from "./domain/holiday-snapshot";
 export { activeHolidaySnapshot, historicalHolidaySnapshot, holidayStatus } from "./infrastructure/holidays/snapshots";
 
 // HTTP adapters and response serializers used by the existing route families.

@@ -421,6 +421,7 @@ describe("POST /api/leave/decision", () => {
 
     it("recalculates over-quota days downward when quota is returned before approval", async () => {
         vi.mocked(prisma.leaveRequest.findUnique).mockResolvedValue({
+            holidaySnapshotId: "fixture",
             id: "leave-1",
             employeeId: 10,
             leaveType: "VACATION",
@@ -596,6 +597,7 @@ describe("POST /api/leave/decision", () => {
 
     it("records the full request when signed carry starts the year over quota", async () => {
         vi.mocked(prisma.leaveRequest.findUnique).mockResolvedValue({
+            holidaySnapshotId: "fixture",
             id: "leave-already-over-quota",
             employeeId: 10,
             leaveType: "VACATION",
@@ -680,6 +682,7 @@ describe("POST /api/leave/decision", () => {
 
     it("does not consume quota when cancelling wins the pending-state claim", async () => {
         vi.mocked(prisma.leaveRequest.findUnique).mockResolvedValue({
+            holidaySnapshotId: "fixture",
             id: "leave-1",
             employeeId: 10,
             leaveType: "VACATION",

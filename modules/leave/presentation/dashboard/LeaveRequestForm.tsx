@@ -23,6 +23,7 @@ import { useLeaveRequestFormModel } from "./hooks/useLeaveRequestFormModel";
 import type { LeaveQuota } from "./hooks/useLeaveProfile";
 import { LeaveDialogFields } from "./components/LeaveRequestFormFields";
 import { LeaveRequestReview } from "./components/LeaveRequestReview";
+import { LeaveFormError } from "../LeaveFormError";
 
 interface Props {
     open: boolean;
@@ -42,6 +43,7 @@ export function LeaveRequestForm({
     canCreateRequests = true,
 }: Props): ReactElement {
     const model = useLeaveRequestFormModel({
+        open,
         onSuccess,
         quotas,
         canSubmit: canCreateRequests,
@@ -87,7 +89,7 @@ export function LeaveRequestForm({
                     >
                         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
                             <div className="flex flex-col gap-5">
-                                <LeaveErrorAlert message={model.errorMsg} />
+                                <LeaveFormError message={model.errorMsg} takeFocus={model.reviewInvalidated} />
                                 {isReview ? <LeaveRequestReview model={model} /> : null}
                                 <div className="flex flex-col gap-5" hidden={isReview}>
                                     <LeaveExceptionNotice model={model} />
@@ -116,7 +118,7 @@ export function LeaveRequestForm({
                             <Button
                                 type="submit"
                                 className={LEAVE_THEME_BUTTON_CLASS}
-                                disabled={model.isSubmitting || !canCreateRequests}
+                                disabled={model.isSubmitting || !canCreateRequests || !model.calendarReady}
                                 aria-busy={model.isSubmitting}
                             >
                                 {model.isSubmitting ? (
@@ -139,19 +141,6 @@ export function LeaveRequestForm({
 function getSubmitLabel(isReview: boolean, isSubmitting: boolean): string {
     if (!isReview) return "ตรวจสอบคำขอ";
     return isSubmitting ? "กำลังส่งคำขอ" : "ยืนยันส่งคำขอลา";
-}
-
-function LeaveErrorAlert({ message }: { message: string | null }) {
-    if (!message) {
-        return null;
-    }
-
-    return (
-        <Alert variant="destructive">
-            <AlertCircle className="size-4" />
-            <AlertDescription className="break-words leading-6">{message}</AlertDescription>
-        </Alert>
-    );
 }
 
 function LeaveExceptionNotice({ model }: { model: LeaveRequestFormModel }) {

@@ -170,6 +170,7 @@ function buildCancellationRequest(
     overrides: Record<string, unknown> = {},
 ): Awaited<ReturnType<typeof prisma.leaveRequest.findUnique>> {
     return {
+        holidaySnapshotId: "fixture",
         id: "leave-cancellation",
         employeeId: 10,
         leaveType: "VACATION",
@@ -259,6 +260,7 @@ describe("POST /api/leave/cancel", () => {
 
     it("cancels a pending request even when its former approver has no account", async () => {
         vi.mocked(prisma.leaveRequest.findUnique).mockResolvedValue({
+            holidaySnapshotId: "fixture",
             id: "leave-1", employeeId: 10, leaveType: "SICK", startDate: new Date(), endDate: new Date(),
             period: "FULL_DAY", durationHalfDays: 2, reason: "ลาป่วย", emergencyReason: null, specialReason: null,
             overQuotaHalfDays: 0, status: "PENDING", approverId: 20, exceptionApproverId: null, exceptionApproverAssignedAt: null, approvalActionVersion: 1, approvedAt: null, rejectReason: null,
@@ -309,6 +311,7 @@ describe("POST /api/leave/cancel", () => {
             return result;
         });
         vi.mocked(prisma.leaveRequest.findUnique).mockResolvedValue({
+            holidaySnapshotId: "fixture",
             id: "leave-2", employeeId: 10, leaveType: "SICK", startDate: new Date(), endDate: new Date(),
             period: "FULL_DAY", durationHalfDays: 2, reason: "ลาป่วย", emergencyReason: null, specialReason: null,
             overQuotaHalfDays: 0, status: "PENDING", approverId: 20, exceptionApproverId: null, exceptionApproverAssignedAt: null, approvalActionVersion: 1, approvedAt: null, rejectReason: null,
@@ -347,6 +350,7 @@ describe("POST /api/leave/cancel", () => {
 
     it("requests cancellation for an approved future leave and stores the reason", async () => {
         vi.mocked(prisma.leaveRequest.findUnique).mockResolvedValue({
+            holidaySnapshotId: "fixture",
             id: "leave-approved",
             employeeId: 10,
             leaveType: "VACATION",
@@ -641,6 +645,7 @@ describe("POST /api/leave/cancel", () => {
         } as never);
         vi.mocked(prisma.user.findFirst).mockResolvedValue(activeAuthorizationUser(20));
         vi.mocked(prisma.leaveRequest.findUnique).mockResolvedValue({
+            holidaySnapshotId: "fixture",
             id: "leave-confirm",
             employeeId: 10,
             leaveType: "VACATION",

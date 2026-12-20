@@ -13,7 +13,8 @@ import {
     isPastDate,
     isWorkingDay,
 } from "../../../domain/utils";
-import { type LeavePeriodValue } from "../../types";
+import { HolidaySubmissionError } from "../../holiday-submission";
+import { useHolidayReference, useHolidaySession, type HolidayReferenceState } from "../../useHolidayReference";
 import { isValidDateOnly, toDateOnlyString } from "../../../domain/business-date";
 
 import { fetchLeaveQuotaProjection, type LeaveQuotaSnapshot } from "../../quota-client";
@@ -24,6 +25,8 @@ type LeaveTypeValue = LeaveRequestValues["leaveType"];
 export type LeaveRequestStep = "edit" | "review";
 
 interface UseLeaveRequestFormModelArgs {
+    /** The forms stay mounted while closed; each opening loads its own calendar. */
+    open?: boolean;
     onSuccess: () => void | Promise<void>;
     onSubmitError?: (error: unknown) => void | Promise<void>;
     quotas?: LeaveQuotaSnapshot[];
@@ -49,6 +52,10 @@ interface UseLeaveRequestFormModelResult {
     draftDates: { start: string; end: string };
     hasPendingDates: boolean;
     draftDateWarning: string | null;
+    visibleCalendar: HolidayReferenceState;
+    /** The calendar changed or could not be confirmed, so the reviewed calculation no longer stands. */
+    reviewInvalidated: boolean;
+    setCalendarYear: (year: number) => void;
     selectDraftDate: (date: string) => void;
     confirmDraftDates: () => void;
     discardDraftDates: () => void;
@@ -61,6 +68,7 @@ interface UseLeaveRequestFormModelResult {
     remainingQuota: number | null;
     projectedRemainingQuota: number | null;
     selectedLeaveType: LeaveTypeValue;
+    calendarReady: boolean;
     isDateRangeValid: boolean;
     dateWarning: string | null;
     breakdown: LeaveDurationBreakdown | null;
@@ -94,6 +102,16 @@ const createDefaultLeaveRequestValues = (): LeaveRequestValues => {
         specialReason: "",
     };
 };
+
+interface ReviewedCalendar {
+    revision: string;
+    publicDates: ReadonlySet<string>;
+}
+
+const CALENDAR_MESSAGES = {
+    changed: "ปฏิทินวันหยุดเปลี่ยนแปลง กรุณาตรวจสอบวันลาอีกครั้ง",
+    unconfirmed: "ยังยืนยันข้อมูลวันหยุดล่าสุดไม่ได้ กรุณารอหรือโหลดปฏิทินอีกครั้ง แล้วตรวจสอบคำขอใหม่",
+} as const;
 
 const hasThaiText = (value: string): boolean => /[ก-๿]/.test(value);
 
@@ -137,6 +155,7 @@ const normalizeLeaveRequestErrorMessage = (rawMessage: string): string => {
 };
 
 export function useLeaveRequestFormModel({
+    open = true,
     onSuccess,
     onSubmitError,
     quotas = [],
@@ -180,15 +199,41 @@ export function useLeaveRequestFormModel({
     const draftDates = draft ?? { start: startDateValue, end: endDateValue };
     const hasPendingDates = draft !== null && (draft.start !== startDateValue || draft.end !== endDateValue);
     const isDirty = isFormDirty || attachments.length > 0 || hasPendingDates;
-    const draftSelection = evaluateLeaveSelection(draftDates.start, draftDates.end, periodValue);
+    const holidaySession = useHolidaySession(open);
+    const calendar = useHolidayReference(quotaChannel, Number(startDateValue.slice(0, 4)), holidaySession);
+    const draftCalendar = useHolidayReference(quotaChannel, Number(draftDates.start.slice(0, 4)), holidaySession);
+    const [visibleYear, setCalendarYear] = useState<number | null>(null);
+    const visible = useHolidayReference(quotaChannel, visibleYear ?? Number(startDateValue.slice(0, 4)), holidaySession, { refreshOnYearChange: true });
+    const [reviewed, setReviewed] = useState<ReviewedCalendar | null>(null);
+    const [reviewInvalidated, setReviewInvalidated] = useState(false);
+    const [outcomeUnknown, setOutcomeUnknown] = useState(false);
+    // A submission in flight, or one whose response was lost, stays tied to the calendar it was
+    // reviewed with: only the identical payload and key can replay a request already committed.
+    const submittedCalendar = step === "review" && (isSubmitting || outcomeUnknown) ? reviewed : null;
+    const calendarConfirmed = calendar.publicDates !== null && !calendar.isValidating;
+    const publicDates = submittedCalendar ? submittedCalendar.publicDates : calendar.publicDates;
+    if (step === "review" && reviewed && !submittedCalendar) {
+        const invalidated = calendar.error ? CALENDAR_MESSAGES.unconfirmed
+            : calendar.data && calendar.data.revision !== reviewed.revision ? CALENDAR_MESSAGES.changed : null;
+        if (invalidated) {
+            setReviewed(null);
+            setReviewInvalidated(true);
+            setStep("edit");
+            setErrorMsg(invalidated);
+        }
+    }
+    const draftSelection = evaluateLeaveSelection(draftDates.start, draftDates.end, periodValue, draftCalendar.publicDates);
     const draftDateWarning = !draftDates.start ? "กรุณาเลือกวันที่เริ่มต้น" : !draftDates.end ? "กรุณาเลือกวันที่สิ้นสุด" : !draftSelection.valid ? draftSelection.message : null;
     const discardDraftDates = (): void => {
         if (isSubmitting) return;
+        setCalendarYear(null);
         setDraft(null);
         setErrorMsg(null);
     };
     const selectDraftDate = (date: string): void => {
-        if (isSubmitting || !isValidDateOnly(date) || !isWorkingDay(date)) return;
+        const { publicDates } = visible;
+        if (visible.data?.year && !date.startsWith(visible.data.year + "-")) return;
+        if (isSubmitting || !isValidDateOnly(date) || !publicDates || !isWorkingDay(date, publicDates)) return;
         if (!isMultiDay) setDraft({ start: date, end: date });
         else if (!draft?.start || draft.end || date < draft.start) setDraft({ start: date, end: "" });
         else setDraft({ start: draft.start, end: date });
@@ -224,7 +269,7 @@ export function useLeaveRequestFormModel({
         : selectedYear === null || (preview?.key === previewKey && preview.quotas) ? "unavailable" : "loading";
     const retryQuota = (): void => { setPreview(null); setQuotaAttempt((value) => value + 1); };
     const remainingQuota = quota?.remainingDays ?? null;
-    const selection = evaluateLeaveSelection(startDateValue, endDateValue, periodValue);
+    const selection = evaluateLeaveSelection(startDateValue, endDateValue, periodValue, publicDates);
     const breakdown = selection.valid ? selection.breakdown : null;
     const isDateRangeValid = selection.valid;
     const requestedDays = breakdown?.requestedDays ?? 0;
@@ -301,6 +346,10 @@ export function useLeaveRequestFormModel({
 
     const resetForm = (): void => {
         setDraft(null);
+        setCalendarYear(null);
+        setReviewed(null);
+        setReviewInvalidated(false);
+        setOutcomeUnknown(false);
         form.reset(createDefaultLeaveRequestValues());
         clearAttachments();
         setErrorMsg(null);
@@ -316,7 +365,7 @@ export function useLeaveRequestFormModel({
             setErrorMsg("ยังตรวจสอบสิทธิ์ลาของปีที่เลือกไม่ได้ กรุณารอหรือลองตรวจสอบอีกครั้ง");
             return false;
         }
-        const submitRequestedDays = getRequestedDays(data.startDate, data.endDate, data.period);
+        const submitRequestedDays = breakdown?.requestedDays ?? 0;
         const submitOverQuotaDays = submitQuota
             ? calculateAdditionalOverQuotaDays(
                 submitQuota.effectiveTotalDays,
@@ -340,8 +389,13 @@ export function useLeaveRequestFormModel({
             setErrorMsg("กรุณายืนยันวันที่ลา หรือยกเลิกวันที่ที่กำลังเลือกก่อนตรวจสอบคำขอ");
             return false;
         }
-        const result = evaluateLeaveSelection(data.startDate, data.endDate, data.period);
-        if (!result.valid) {
+        if (!calendarConfirmed) {
+            setStep("edit");
+            setErrorMsg(CALENDAR_MESSAGES.unconfirmed);
+            return false;
+        }
+        const result = evaluateLeaveSelection(data.startDate, data.endDate, data.period, calendar.publicDates);
+        if (!result.valid || data.startDate !== startDateValue || data.endDate !== endDateValue || data.period !== periodValue) {
             setStep("edit");
             return false;
         }
@@ -349,11 +403,15 @@ export function useLeaveRequestFormModel({
     };
 
     const goToReview = (data: LeaveRequestValues): void => {
-        if (!validateSelection(data)) return;
+        if (!validateSelection(data) || !calendar.data || !calendar.publicDates) return;
         if (!hasRequiredSpecialReason(data)) {
             return;
         }
         setErrorMsg(null);
+        setCalendarYear(null);
+        setReviewed({ revision: calendar.data.revision, publicDates: calendar.publicDates });
+        setReviewInvalidated(false);
+        setOutcomeUnknown(false);
         setStep("review");
     };
 
@@ -370,18 +428,9 @@ export function useLeaveRequestFormModel({
             return;
         }
 
-        if (!validateSelection(data)) return;
-
-        if (!hasRequiredSpecialReason(data)) {
-            setStep("edit");
-            return;
-        }
-
-        submittingRef.current = true;
-        setIsSubmitting(true);
-        setErrorMsg(null);
+        const payload = { ...data, expectedRevision: reviewed?.revision };
         const payloadSignature = JSON.stringify({
-            payload: data,
+            payload,
             attachments: attachments.map((attachment) => ({
                 name: attachment.name,
                 type: attachment.type,
@@ -389,6 +438,24 @@ export function useLeaveRequestFormModel({
                 lastModified: attachment.lastModified,
             })),
         });
+        // The server replays a committed original before it looks at the calendar and rejects an
+        // uncommitted one if its revision is outdated, so an identical retry needs no local check.
+        const isIdenticalRetry = submittedCalendar !== null && idempotencyRef.current?.payloadSignature === payloadSignature;
+        if (!isIdenticalRetry) {
+            if (!validateSelection(data)) return;
+            if (!hasRequiredSpecialReason(data)) {
+                setStep("edit");
+                return;
+            }
+            if (!reviewed || reviewed.revision !== calendar.data?.revision) {
+                setStep("edit");
+                setErrorMsg(CALENDAR_MESSAGES.changed);
+                return;
+            }
+        }
+        submittingRef.current = true;
+        setIsSubmitting(true);
+        setErrorMsg(null);
         const idempotencyRequest =
             idempotencyRef.current?.payloadSignature === payloadSignature
                 ? idempotencyRef.current
@@ -399,13 +466,22 @@ export function useLeaveRequestFormModel({
         idempotencyRef.current = idempotencyRequest;
         try {
             try {
-                await submitRequest(data, attachments, idempotencyRequest.key);
+                await submitRequest(payload, attachments, idempotencyRequest.key);
             } catch (error) {
                 const rawMessage =
                     error instanceof Error && error.message
                         ? error.message
                         : "";
                 const message = normalizeLeaveRequestErrorMessage(rawMessage);
+                if (error instanceof HolidaySubmissionError) {
+                    setReviewed(null);
+                    setReviewInvalidated(true);
+                    setOutcomeUnknown(false);
+                    setStep("edit");
+                    void calendar.mutate();
+                } else {
+                    setOutcomeUnknown(true);
+                }
                 setErrorMsg(message);
                 try {
                     await onSubmitError?.(error);
@@ -447,6 +523,9 @@ export function useLeaveRequestFormModel({
         draftDates,
         hasPendingDates,
         draftDateWarning,
+        visibleCalendar: visible,
+        reviewInvalidated,
+        setCalendarYear,
         selectDraftDate,
         confirmDraftDates,
         discardDraftDates,
@@ -459,6 +538,7 @@ export function useLeaveRequestFormModel({
         remainingQuota,
         projectedRemainingQuota,
         selectedLeaveType: leaveType,
+        calendarReady: submittedCalendar !== null || calendarConfirmed,
         isDateRangeValid,
         dateWarning,
         breakdown,
@@ -491,13 +571,4 @@ function findQuotaForDate(
     return quotas.find((item) =>
         item.leaveType === leaveType && item.year === leaveYear,
     );
-}
-
-function getRequestedDays(
-    startDate: string,
-    endDate: string,
-    period: LeavePeriodValue,
-): number {
-    const selection = evaluateLeaveSelection(startDate, endDate, period);
-    return selection.valid ? selection.breakdown.requestedDays : 0;
 }

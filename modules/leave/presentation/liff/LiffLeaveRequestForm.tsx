@@ -5,6 +5,7 @@ import type { ReactElement } from "react";
 
 import { LeaveDialogFields } from "../dashboard/components/LeaveRequestFormFields";
 import { LeaveRequestReview } from "../dashboard/components/LeaveRequestReview";
+import { LeaveFormError } from "../LeaveFormError";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Form } from "@/components/ui/form";
@@ -42,6 +43,7 @@ export function LiffLeaveRequestForm({
     onAmbiguousSubmit,
 }: LiffLeaveRequestFormProps): ReactElement {
     const model = useLeaveRequestFormModel({
+        open,
         quotas,
         quotaChannel: "liff",
         submitRequest: submitLiffLeaveRequest,
@@ -105,14 +107,7 @@ export function LiffLeaveRequestForm({
                     >
                         <SheetScrollArea className="scroll-pb-6 px-4 py-5">
                             <div className="space-y-4">
-                                {model.errorMsg ? (
-                                    <Alert variant="destructive" role="alert">
-                                        <AlertCircle className="size-4" aria-hidden="true" />
-                                        <AlertDescription className="break-words leading-6">
-                                            {model.errorMsg}
-                                        </AlertDescription>
-                                    </Alert>
-                                ) : null}
+                                <LeaveFormError message={model.errorMsg} takeFocus={model.reviewInvalidated} />
                                 {isReview ? <LeaveRequestReview model={model} /> : null}
                                 <div className="space-y-4" hidden={isReview}>
                                     {model.needsEmergencyReason ? (
@@ -124,7 +119,7 @@ export function LiffLeaveRequestForm({
                                             </AlertDescription>
                                         </Alert>
                                     ) : null}
-                                    <LeaveDialogFields model={model} holidayChannel="liff" />
+                                    <LeaveDialogFields model={model} />
                                 </div>
                             </div>
                         </SheetScrollArea>
@@ -142,7 +137,7 @@ export function LiffLeaveRequestForm({
                             <Button
                                 type="submit"
                                 className="min-h-12 bg-module-leave-solid text-content-on-brand hover:bg-module-leave-solid-hover"
-                                disabled={model.isSubmitting || !canCreateRequests}
+                                disabled={model.isSubmitting || !canCreateRequests || !model.calendarReady}
                                 aria-busy={model.isSubmitting}
                             >
                                 {model.isSubmitting ? (
