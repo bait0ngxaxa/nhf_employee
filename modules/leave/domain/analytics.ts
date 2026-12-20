@@ -98,6 +98,25 @@ export function isAllocationInRange(
         && allocation.month <= range.toMonth;
 }
 
+export interface LeaveRangeAllocation extends LeaveMonthAllocationResult {
+    /** Sum of the allocations inside the range; zero when the split is unverifiable. */
+    readonly halfDays: number;
+}
+
+/** The single range rule shared by the dashboard and every Excel sheet. */
+export function allocateLeaveHalfDaysInRange(
+    request: LeaveAllocationInput,
+    range: LeaveReportMonthRange,
+): LeaveRangeAllocation {
+    const { allocations, mismatched } = allocateLeaveHalfDaysByMonth(request);
+    const inRange = allocations.filter((entry) => isAllocationInRange(entry, range));
+    return {
+        allocations: inRange,
+        halfDays: inRange.reduce((sum, entry) => sum + entry.halfDays, 0),
+        mismatched,
+    };
+}
+
 /** Date-range overlap with the month range (inclusive leave dates). */
 export function doesLeaveOverlapRange(
     request: Pick<LeaveAllocationInput, "startDate" | "endDate">,
@@ -183,17 +202,14 @@ export function aggregateLeaveAnalytics(
     for (const request of requests) {
         const statusClass = classifyLeaveStatusForReport(request.status);
         const overlaps = doesLeaveOverlapRange(request, range);
-        const allocation = allocateLeaveHalfDaysByMonth(request);
+        const allocation = allocateLeaveHalfDaysInRange(request, range);
         if (allocation.mismatched && overlaps) {
             mismatchedRequests++;
         }
-        const inRangeHalfDays = allocation.allocations
-            .filter((entry) => isAllocationInRange(entry, range))
-            .reduce((sum, entry) => sum + entry.halfDays, 0);
+        const inRangeHalfDays = allocation.halfDays;
 
         if (statusClass === "used") {
             for (const entry of allocation.allocations) {
-                if (!isAllocationInRange(entry, range)) continue;
                 const month = monthly.get(entry.month);
                 if (month) month[request.leaveType] += entry.halfDays;
             }
