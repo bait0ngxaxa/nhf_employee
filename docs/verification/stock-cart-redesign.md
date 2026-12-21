@@ -1,7 +1,7 @@
 # NHF Employee — ปรับปุ่มตะกร้าและ drawer ตะกร้ารายการเบิก (แบบ A)
 
 Base: `main` @ `7a086fc3`
-Branch: `feat/stock-cart-redesign` · PR: ดูใน PR ของ branch นี้
+Branch: `feat/stock-cart-redesign` · PR: [#54](https://github.com/bait0ngxaxa/nhf_employee/pull/54)
 วันที่ตรวจ: 21 ธันวาคม 2026
 ขอบเขต: UI ของ `StockBrowseCartBar.tsx` และ `StockBrowseCartPanel.tsx` เท่านั้น ไม่เปลี่ยน hook, store, API หรือตะกร้าใน LIFF; ไม่มีการ merge หรือ deploy รายละเอียดการออกแบบอยู่ใน [docs/engineering/stock-cart-redesign.md](../engineering/stock-cart-redesign.md)
 
@@ -13,7 +13,8 @@ Branch: `feat/stock-cart-redesign` · PR: ดูใน PR ของ branch น�
 | --- | --- |
 | 1. `9af0e24c` `feat(stock): clearer cart button` | `StockBrowseCartBar.tsx`, `StockBrowseCartBar.test.tsx` (ใหม่) |
 | 2. `9596eb3b` `feat(stock): redesign cart drawer` | `StockBrowseCartBar.tsx`, `StockBrowseCartPanel.tsx`, `StockBrowseCartBar.test.tsx`, `StockBrowseCartPanel.test.tsx` (ใหม่) |
-| 3. `docs: record stock cart redesign` | เอกสารสองฉบับและภาพใน `docs/verification/stock-cart-redesign/` |
+| 3. `533312e3` `docs: record stock cart redesign` | เอกสารสองฉบับและภาพใน `docs/verification/stock-cart-redesign/` |
+| 4. `docs: record CI for stock cart redesign` | บันทึกฉบับนี้ |
 
 ## Tests
 
@@ -38,7 +39,16 @@ Branch: `feat/stock-cart-redesign` · PR: ดูใน PR ของ branch น�
 
 ## GitHub CI
 
-ยังไม่ได้ push ส่วนนี้จะอัปเดตหลัง CI ของ HEAD สุดท้ายเสร็จ
+Run: [50725233434](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/50725233434) · SHA ที่ทดสอบ: `533312e3182d8a14111032b0f3747c9673d9c1c2` (commit 3; มีโค้ดครบทั้งหมด)
+
+| Job | ผลลัพธ์ |
+| --- | --- |
+| Code Quality (รวม architecture checker) | success |
+| Unit Tests | success — 509 files, 6053 tests ผ่าน |
+| Full MySQL Integration | success — 30 files, 272 tests ผ่าน; cleanup ยืนยันแล้ว |
+| Production Build | success |
+
+commit 4 เปลี่ยนเฉพาะบันทึกนี้ ผล CI ของ HEAD สุดท้ายตรวจบน PR #54
 
 ## การตรวจด้วยมือ (manual verification)
 
