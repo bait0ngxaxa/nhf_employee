@@ -1,11 +1,11 @@
 {
     "schemaVersion": 1,
-    "sourceFingerprint": "c70743b2d74798135b5bf3fdb12a6bd8d6f19fea8ee182410eff32b7b614f0f1",
+    "sourceFingerprint": "bd1bc37899806673b366720d5dad22b8da5fd79e9d2bfc6ecb636ba0fd537872",
     "image": {
-        "sha256": "cba24c4810fba10139112c5dc0dd1a3963e47c06fff1499c23b13694fbc688cc",
+        "sha256": "9e2368bf2787d4cd9420d526c546ef3852576397b1b3b530a71af6771314ec5e",
         "width": 2500,
         "height": 843,
-        "bytes": 106175,
+        "bytes": 303743,
         "format": "png"
     }
 }

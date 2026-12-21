@@ -25,10 +25,10 @@ const GENERATOR_SOURCE = "scripts/generate-nhf-rich-menu.ts";
 const MANIFEST = "assets/line/nhf-rich-menu.manifest.json";
 type TestManifest = { sourceFingerprint: string; image: { sha256: string; bytes: number } };
 const ARTWORK_BY_DESTINATION = {
-    "/stock": { file: "stock.svg", color: "#aa3600" },
-    "/leave": { file: "leave.svg", color: "#291baa" },
-    "/routine": { file: "routine.svg", color: "#007949" },
-    "/it": { file: "it-ticket.svg", color: "#075a99" },
+    "/stock": { file: "stock.svg", label: "เบิกวัสดุ", color: "#aa3600" },
+    "/leave": { file: "leave.svg", label: "ลางาน", color: "#291baa" },
+    "/routine": { file: "routine.svg", label: "งานของฉัน", color: "#007949" },
+    "/it": { file: "it-ticket.svg", label: "แจ้งปัญหา", color: "#075a99" },
 } as const;
 
 describe("NHFapp Rich Menu artwork generation", () => {
@@ -146,6 +146,17 @@ describe("NHFapp Rich Menu artwork generation", () => {
                 expect(box.top).toBeGreaterThan(0);
                 expect(box.bottom).toBeLessThan(info.height - 1);
             }
+            const expectedText = await sharp({
+                text: {
+                    text: `<span font_weight="700">${source.label}</span>`,
+                    font: "Noto Sans Thai 108",
+                    fontfile: path.join(directory, FONT_PATH),
+                    rgba: true,
+                },
+            }).metadata();
+            expect(Math.abs(label.right - label.left + 1 - expectedText.width)).toBeLessThan(6);
+            expect(artwork.top).toBeGreaterThan(180);
+            expect(label.bottom).toBeLessThan(800);
             expect(artwork.bottom).toBeLessThan(label.top);
         }
         expect(fetchMock).not.toHaveBeenCalled();
