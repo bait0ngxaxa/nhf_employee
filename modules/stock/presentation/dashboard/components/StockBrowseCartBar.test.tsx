@@ -98,6 +98,35 @@ describe("StockBrowseCartBar", () => {
         ).toBeInTheDocument();
     });
 
+    it("lets Escape in a quantity input revert the value without closing the Sheet", () => {
+        render(<StockBrowseCartBar {...createProps()} />);
+        fireEvent.click(getTrigger());
+
+        const input = screen.getByRole("textbox", {
+            name: "จำนวนที่เบิก กระดาษ A4 1 (รีม)",
+        });
+        input.focus();
+        fireEvent.change(input, { target: { value: "9" } });
+        fireEvent.keyDown(input, { key: "Escape" });
+
+        expect(
+            screen.getByRole("dialog", { name: "ตะกร้ารายการเบิก" }),
+        ).toBeInTheDocument();
+        expect(input).toHaveValue("4");
+    });
+
+    it("still closes the Sheet on Escape elsewhere", () => {
+        render(<StockBrowseCartBar {...createProps()} />);
+        fireEvent.click(getTrigger());
+
+        fireEvent.keyDown(
+            screen.getByRole("dialog", { name: "ตะกร้ารายการเบิก" }),
+            { key: "Escape" },
+        );
+
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+
     it("bumps the button only when the piece count increases", () => {
         vi.useFakeTimers();
         mockReducedMotion(false);

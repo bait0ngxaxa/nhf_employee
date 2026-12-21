@@ -4,15 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { ChevronRight, ShoppingCart } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-    Sheet,
-    SheetContent,
-    SheetDescription,
-    SheetHeader,
-    SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent } from "@/components/ui/sheet";
 import type { BrowseCartItem } from "./stockVariant.shared";
-import { StockBrowseCartPanel } from "./StockBrowseCartPanel";
+import {
+    StockBrowseCartPanel,
+    isStockCartQuantityInput,
+} from "./StockBrowseCartPanel";
 
 type StockBrowseCartBarProps = {
     items: BrowseCartItem[];
@@ -122,14 +119,14 @@ export function StockBrowseCartBar(props: StockBrowseCartBarProps) {
                 <SheetContent
                     side="right"
                     scrollMode="area"
-                    className="w-full border-l-0 bg-surface-raised p-0 sm:max-w-xl"
+                    closeButtonLabel="ปิดตะกร้า"
+                    onEscapeKeyDown={(event) => {
+                        if (isStockCartQuantityInput(event.target)) {
+                            event.preventDefault();
+                        }
+                    }}
+                    className="gap-0 w-full border-l-0 bg-surface-raised p-0 sm:max-w-[30rem]"
                 >
-                    <SheetHeader className="sr-only">
-                        <SheetTitle>ตะกร้ารายการเบิก</SheetTitle>
-                        <SheetDescription>
-                            ตรวจสอบและยืนยันรายการเบิกวัสดุ
-                        </SheetDescription>
-                    </SheetHeader>
                     <StockBrowseCartPanel
                         {...props}
                         onClear={() => {
