@@ -18,21 +18,18 @@ const THAI_FONT_FAMILY = "Noto Sans Thai";
 const FONT_UNAVAILABLE_MESSAGE =
     "Unable to generate NHFapp Rich Menu: required Thai-capable font is unavailable.";
 
-const ARTWORK_SIZE = 360;
-const ARTWORK_TOP = 152;
-const LABEL_SIZE = 112;
-const LABEL_CENTER_Y = 611;
+const ARTWORK_SIZE = 442;
+const ARTWORK_TOP = 171;
+const LABEL_SIZE = 108;
+const LABEL_CENTER_Y = 681;
 const LABEL_SIDE_PADDING = 44;
 const LABEL_COLOR = "#0f172a"; // --content-primary
-const DIVIDER_COLOR = "#e2e8f0"; // --border-subtle
-const DIVIDER_WIDTH = 5;
-
-// Surfaces mirror the light module badge tokens in app/globals.css.
+// Pango crops to ink bounds. Compensate for marks above and below the common baseline.
 const TILES = [
-    { source: "stock.svg", label: "เบิกวัสดุ", surface: "#fff7ed" },
-    { source: "leave.svg", label: "ลางาน", surface: "#eef2ff" },
-    { source: "routine.svg", label: "งานของฉัน", surface: "#f0fdfa" },
-    { source: "it-ticket.svg", label: "แจ้งปัญหา", surface: "#eff6ff" },
+    { source: "stock.svg", label: "เบิกวัสดุ", opticalOffset: 7 },
+    { source: "leave.svg", label: "ลางาน", opticalOffset: 14 },
+    { source: "routine.svg", label: "งานของฉัน", opticalOffset: 0 },
+    { source: "it-ticket.svg", label: "แจ้งปัญหา", opticalOffset: 6 },
 ] as const;
 
 const TILE_WIDTH = NHF_RICH_MENU_WIDTH / TILES.length;
@@ -56,10 +53,10 @@ const manifestSchema = z.strictObject({
 });
 type RichMenuManifest = z.infer<typeof manifestSchema>;
 
-function renderThaiText(text: string, fontPath: string, fontSize: number): Sharp {
+function renderText(text: string, fontPath: string, fontSize: number, color = LABEL_COLOR): Sharp {
     return sharp({
         text: {
-            text: `<span foreground="${LABEL_COLOR}" font_weight="700">${text}</span>`,
+            text: `<span foreground="${color}" font_weight="700">${text}</span>`,
             font: `${THAI_FONT_FAMILY} ${fontSize}`,
             fontfile: fontPath,
             rgba: true,
@@ -70,7 +67,7 @@ function renderThaiText(text: string, fontPath: string, fontSize: number): Sharp
 async function assertThaiFontAvailable(fontPath: string): Promise<void> {
     try {
         await readFile(fontPath);
-        await renderThaiText("เลือกบริการ", fontPath, 16).png().toBuffer();
+        await renderText("เลือกบริการ", fontPath, 16).png().toBuffer();
     } catch (cause) {
         throw new Error(FONT_UNAVAILABLE_MESSAGE, { cause });
     }
@@ -107,22 +104,55 @@ function fingerprint(inputs: ReadonlyMap<string, Buffer>): string {
     }));
 }
 
+function renderBackground(): Buffer {
+    const decorations = [1, -1].map((direction) => `
+        <g transform="translate(1250 90) scale(${direction} 1)" fill="white">
+            <path d="M305 -4 L680 0 L305 4 Z" opacity=".85"/>
+            <circle cx="1090" r="11" opacity=".4"/>
+            <circle cx="1136" r="11" opacity=".65"/>
+            <circle cx="1182" r="11" opacity=".4"/>
+        </g>`).join("");
+    const buttons = TILES.map((_, index) => `
+        <g transform="translate(${index * TILE_WIDTH + 15} 182)">
+            <rect y="14" width="${TILE_WIDTH - 30}" height="625" rx="70" fill="#142678" opacity=".32" filter="url(#shadow)"/>
+            <rect width="${TILE_WIDTH - 30}" height="625" rx="70" fill="url(#surface)" stroke="white" stroke-width="4"/>
+            <ellipse cx="300" cy="383" rx="212" ry="37" fill="url(#contact)"/>
+        </g>`).join("");
+    // Brand endpoints and content color mirror app/globals.css.
+    return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${NHF_RICH_MENU_WIDTH}" height="${NHF_RICH_MENU_HEIGHT}">
+        <defs>
+            <linearGradient id="brand">
+                <stop stop-color="#0ea5e9"/><stop offset=".52" stop-color="#126bea"/><stop offset="1" stop-color="#4f46e5"/>
+            </linearGradient>
+            <linearGradient id="surface" x2=".25" y2="1">
+                <stop stop-color="white"/><stop offset="1" stop-color="#edf2ff"/>
+            </linearGradient>
+            <radialGradient id="contact">
+                <stop stop-color="#183776" stop-opacity=".25"/><stop offset="1" stop-color="#183776" stop-opacity="0"/>
+            </radialGradient>
+            <filter id="shadow"><feGaussianBlur stdDeviation="11"/></filter>
+        </defs>
+        <rect width="100%" height="100%" fill="url(#brand)"/>
+        ${decorations}${buttons}
+    </svg>`);
+}
+
 async function renderTile(
     tile: (typeof TILES)[number],
     inputs: ReadonlyMap<string, Buffer>,
     fontPath: string,
-    hasDivider: boolean,
-): Promise<Buffer> {
+    column: number,
+): Promise<OverlayOptions[]> {
     const vector = inputs.get(artworkSource(tile.source));
     if (!vector) throw new Error(`Missing Rich Menu artwork input: ${tile.source}`);
     const artwork = await sharp(vector, { density: 288 })
         .resize(ARTWORK_SIZE, ARTWORK_SIZE, { fit: "contain", background: "#00000000" })
         .png()
         .toBuffer();
-    const label = await renderThaiText(tile.label, fontPath, LABEL_SIZE)
+    const label = await renderText(tile.label, fontPath, LABEL_SIZE)
         .png()
         .toBuffer({ resolveWithObject: true });
-    const labelTop = Math.round(LABEL_CENTER_Y - label.info.height / 2);
+    const labelTop = Math.round(LABEL_CENTER_Y + tile.opticalOffset - label.info.height / 2);
 
     if (
         ARTWORK_SIZE > TILE_WIDTH
@@ -141,33 +171,23 @@ async function renderTile(
         throw new Error(`Rich Menu artwork or label is empty: ${tile.source}`);
     }
 
-    const layers: OverlayOptions[] = [
-        { input: artwork, left: Math.floor((TILE_WIDTH - ARTWORK_SIZE) / 2), top: ARTWORK_TOP },
-        { input: label.data, left: Math.round((TILE_WIDTH - label.info.width) / 2), top: labelTop },
+    const left = column + Math.floor((TILE_WIDTH - ARTWORK_SIZE) / 2);
+    const shadow = await sharp(artwork)
+        .linear([0, 0, 0, 0.22], [19, 43, 100, 0])
+        .blur(13).png().toBuffer();
+    // Clip the soft upper-left reflection to the original SVG silhouette.
+    const light = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${ARTWORK_SIZE}" height="${ARTWORK_SIZE}">
+        <radialGradient id="light" cx=".25" cy=".05" r=".48">
+            <stop stop-color="white" stop-opacity=".38"/><stop offset="1" stop-color="white" stop-opacity="0"/>
+        </radialGradient>
+        <rect width="100%" height="100%" fill="url(#light)"/>
+    </svg>`)).composite([{ input: artwork, blend: "dest-in" }]).png().toBuffer();
+    return [
+        { input: shadow, left: left + 6, top: ARTWORK_TOP + 17 },
+        { input: artwork, left, top: ARTWORK_TOP },
+        { input: light, left, top: ARTWORK_TOP },
+        { input: label.data, left: column + Math.round((TILE_WIDTH - label.info.width) / 2), top: labelTop },
     ];
-    if (hasDivider) {
-        layers.push({
-            input: {
-                create: {
-                    width: DIVIDER_WIDTH,
-                    height: NHF_RICH_MENU_HEIGHT,
-                    channels: 3,
-                    background: DIVIDER_COLOR,
-                },
-            },
-            left: 0,
-            top: 0,
-        });
-    }
-
-    return sharp({
-        create: {
-            width: TILE_WIDTH,
-            height: NHF_RICH_MENU_HEIGHT,
-            channels: 3,
-            background: tile.surface,
-        },
-    }).composite(layers).png().toBuffer();
 }
 
 async function inspectImage(image: Buffer): Promise<RichMenuManifest["image"]> {
@@ -221,21 +241,18 @@ export async function generateNhfRichMenuAsset(workingDirectory = process.cwd())
     const inputs = await readInputs(workingDirectory);
     const sourceFingerprint = fingerprint(inputs);
 
+    const title = await renderText("NHFapp", fontPath, 132, "#ffffff").png().toBuffer({ resolveWithObject: true });
     const tiles = await Promise.all(TILES.map((tile, index) =>
-        renderTile(tile, inputs, fontPath, index > 0),
+        renderTile(tile, inputs, fontPath, index * TILE_WIDTH),
     ));
-    const image = await sharp({
-        create: {
-            width: NHF_RICH_MENU_WIDTH,
-            height: NHF_RICH_MENU_HEIGHT,
-            channels: 3,
-            background: LABEL_COLOR,
+    const image = await sharp(renderBackground()).composite([
+        {
+            input: title.data,
+            left: Math.round((NHF_RICH_MENU_WIDTH - title.info.width) / 2),
+            top: Math.round(90 - title.info.height / 2),
         },
-    }).composite(tiles.map((input, index) => ({
-        input,
-        left: TILE_WIDTH * index,
-        top: 0,
-    }))).png({ compressionLevel: 9 }).toBuffer();
+        ...tiles.flat(),
+    ]).png({ compressionLevel: 9 }).toBuffer();
 
     if (sourceFingerprint !== fingerprint(await readInputs(workingDirectory))) {
         throw new Error("Rich Menu generation inputs changed during rendering. Run generation again.");
