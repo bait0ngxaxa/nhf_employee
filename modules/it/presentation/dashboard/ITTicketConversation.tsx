@@ -23,13 +23,16 @@ import {
     type ITTicketConversationPage,
 } from "../../contracts";
 import type { ITTicketStatus } from "@prisma/client";
+import { isAllowedITTicketTransition } from "../../domain/ticket-workflow";
 import {
     createITTicketCommentAttemptSignature,
     validateITTicketAttachmentSelection,
     type SelectedITTicketAttachment,
 } from "./ticket-attachment-client";
+import { isKeyboardFocusLost } from "./focus-recovery";
 import {
     formatITTicketDate,
+    isITTicketResponseRecord,
     mergeITTicketConversationItems,
     parseITTicketCommentSubmission,
     parseITTicketConversationPage,
@@ -39,6 +42,11 @@ import {
 type ConversationState =
     | { readonly key: string; readonly kind: "loaded"; readonly page: ITTicketConversationPage }
     | { readonly key: string; readonly kind: "error"; readonly message: string };
+
+/** Lets the "ask the requester" action move focus to the reply box. */
+export function getITTicketReplyFieldId(ticketId: number): string {
+    return `it-ticket-comment-${ticketId}`;
+}
 
 function conversationRoute(ticketId: number, operator: boolean): string {
     const base = operator
@@ -68,6 +76,8 @@ interface ITTicketCommentAttempt {
     readonly key: string;
     readonly body: string;
     readonly files: readonly File[];
+    /** Part of the attempt, so a retry repeats the same command. */
+    readonly waitForRequester: boolean;
 }
 
 function ConversationEntry({ item }: { readonly item: ITTicketConversationItem }): ReactElement {
@@ -137,11 +147,20 @@ export function ITTicketConversation({
     status,
     canComment,
     operator,
+    canManage = false,
+    reloadKey = 0,
+    onTicketOutdated,
 }: {
     readonly ticketId: number;
     readonly status: ITTicketStatus;
     readonly canComment: boolean;
     readonly operator: boolean;
+    /** An operator who manages the Ticket may ask and wait in one step. */
+    readonly canManage?: boolean;
+    /** Changes when another command posted a message; the reply draft is kept. */
+    readonly reloadKey?: number;
+    /** The Ticket on screen no longer matches the server: its status changed, or refused the message. */
+    readonly onTicketOutdated?: () => void;
 }): ReactElement {
     const [conversationState, setConversationState] = useState<ConversationState | null>(null);
     const [conversationRetry, setConversationRetry] = useState(0);
@@ -156,13 +175,17 @@ export function ITTicketConversation({
     const [postError, setPostError] = useState<string | null>(null);
     const [postMessage, setPostMessage] = useState<string | null>(null);
     const [postingDenied, setPostingDenied] = useState(false);
-    const requestKey = `${ticketId}:${operator ? "operator" : "requester"}:${conversationRetry}`;
+    const requestKey = `${ticketId}:${operator ? "operator" : "requester"}:${reloadKey}:${conversationRetry}`;
     const currentConversation = conversationState?.key === requestKey ? conversationState : null;
     const loadedConversation = currentConversation?.kind === "loaded" ? currentConversation.page : null;
     const conversationError = currentConversation?.kind === "error" ? currentConversation.message : null;
     const loading = currentConversation === null;
     const commentable = isCommentable(status);
     const canPost = canComment && commentable && !postingDenied;
+    const canAskAndWait = operator && canManage && isAllowedITTicketTransition(status, "WAITING_REQUESTER");
+    const headingRef = useRef<HTMLHeadingElement>(null);
+    const submitRef = useRef<HTMLButtonElement>(null);
+    const wasPostingRef = useRef(false);
     const postInFlight = useRef(false);
     const olderInFlight = useRef(false);
     const selectedAttachmentsRef = useRef<SelectedITTicketAttachment[]>([]);
@@ -205,6 +228,15 @@ export function ITTicketConversation({
             });
         return () => controller.abort();
     }, [ticketId, operator, requestKey]);
+
+    // The pressed button is disabled while sending and may not exist for the next status.
+    useEffect(() => {
+        const settled = wasPostingRef.current && !posting;
+        wasPostingRef.current = posting;
+        if (!settled || !operator || !isKeyboardFocusLost()) return;
+        if (submitRef.current && !submitRef.current.disabled) submitRef.current.focus();
+        else headingRef.current?.focus();
+    }, [operator, posting]);
 
     const loadOlder = async (): Promise<void> => {
         if (!loadedConversation?.olderCursor || olderInFlight.current) return;
@@ -293,18 +325,19 @@ export function ITTicketConversation({
         setPostMessage(null);
     };
 
-    const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
-        event.preventDefault();
+    const submitMessage = async (askAndWait: boolean): Promise<void> => {
         if (!canPost || postInFlight.current) return;
         const existingAttempt = idempotencyAttempt.current;
         let retryAttempt: ITTicketCommentAttempt | null = null;
         let body = draft.trim();
+        let waitForRequester = askAndWait;
         let files: readonly File[] = selectedAttachmentsRef.current.map((attachment) => attachment.file);
         if (unresolvedPost) {
             if (!existingAttempt) return;
             retryAttempt = existingAttempt;
             body = retryAttempt.body;
             files = retryAttempt.files;
+            waitForRequester = retryAttempt.waitForRequester;
         }
         if (!body) return;
 
@@ -321,6 +354,7 @@ export function ITTicketConversation({
                     operator,
                     body,
                     files,
+                    waitForRequester,
                 );
                 attempt = existingAttempt?.signature === signature
                     ? existingAttempt
@@ -329,6 +363,7 @@ export function ITTicketConversation({
                         key: globalThis.crypto.randomUUID(),
                         body,
                         files: [...files],
+                        waitForRequester,
                     };
                 idempotencyAttempt.current = attempt;
             }
@@ -338,11 +373,15 @@ export function ITTicketConversation({
             if (attempt.files.length > 0) {
                 const formData = new FormData();
                 formData.append("body", attempt.body);
+                if (attempt.waitForRequester) formData.append("waitForRequester", "true");
                 for (const file of attempt.files) formData.append("attachments", file, file.name);
                 requestBody = formData;
             } else {
                 headers.set("Content-Type", "application/json");
-                requestBody = JSON.stringify({ body: attempt.body });
+                requestBody = JSON.stringify({
+                    body: attempt.body,
+                    ...(attempt.waitForRequester ? { waitForRequester: true } : {}),
+                });
             }
             setUnresolvedPost(true);
             const response = await fetch(commentsRoute(ticketId, operator), withAuthMutationHeaders({
@@ -352,7 +391,14 @@ export function ITTicketConversation({
             }));
             const payload: unknown = await response.json().catch(() => null);
             if (!response.ok) {
-                if (response.status < 500 && response.status !== 409) setUnresolvedPost(false);
+                const transitionRejected = response.status === 409
+                    && isITTicketResponseRecord(payload)
+                    && payload.code === "INVALID_TRANSITION";
+                if (response.status < 500 && (response.status !== 409 || transitionRejected)) {
+                    setUnresolvedPost(false);
+                }
+                // The whole command rolled back; the text stays for the status the Ticket has now.
+                if (transitionRejected) onTicketOutdated?.();
                 if (response.status === 401 || response.status === 403) setPostingDenied(true);
                 throw new Error(readITTicketReadError(payload, response.status, operator, "comment"));
             }
@@ -380,7 +426,12 @@ export function ITTicketConversation({
             updateSelectedAttachments([]);
             setAttachmentError(null);
             idempotencyAttempt.current = null;
-            setPostMessage(result.replayed ? "ข้อความนี้ถูกส่งเรียบร้อยแล้ว" : "ส่งข้อความเรียบร้อยแล้ว");
+            setPostMessage(result.replayed
+                ? "ข้อความนี้ถูกส่งเรียบร้อยแล้ว"
+                : attempt.waitForRequester
+                    ? "ส่งข้อความและเปลี่ยนเป็นรอข้อมูลจากผู้แจ้งแล้ว"
+                    : "ส่งข้อความเรียบร้อยแล้ว");
+            if (attempt.waitForRequester) onTicketOutdated?.();
         } catch (cause) {
             setPostError(cause instanceof Error
                 ? cause.message
@@ -396,7 +447,7 @@ export function ITTicketConversation({
             <header className="flex items-start gap-3">
                 <MessageSquareText aria-hidden="true" className="mt-1 size-5 shrink-0 text-brand-foreground" />
                 <div className="min-w-0 space-y-1">
-                    <h2 id="it-ticket-conversation-heading" className="text-lg font-semibold text-content-heading">
+                    <h2 ref={headingRef} id="it-ticket-conversation-heading" tabIndex={-1} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 text-lg font-semibold text-content-heading">
                         การสนทนา
                     </h2>
                     <p className="text-sm leading-6 text-content-secondary">
@@ -462,12 +513,15 @@ export function ITTicketConversation({
                 )
             ) : null}
             {canPost ? (
-                <form data-navigation-dirty={draft.length > 0 || selectedAttachments.length > 0} className="space-y-3 border-t border-border-neutral pt-5" onSubmit={(event) => void handleSubmit(event)}>
-                    <label htmlFor={`it-ticket-comment-${ticketId}`} className="block text-sm font-semibold text-content-heading">
+                <form data-navigation-dirty={draft.length > 0 || selectedAttachments.length > 0} className="space-y-3 border-t border-border-neutral pt-5" onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                    event.preventDefault();
+                    void submitMessage(canAskAndWait);
+                }}>
+                    <label htmlFor={getITTicketReplyFieldId(ticketId)} className="block text-sm font-semibold text-content-heading">
                         ตอบกลับ
                     </label>
                     <Textarea
-                        id={`it-ticket-comment-${ticketId}`}
+                        id={getITTicketReplyFieldId(ticketId)}
                         value={draft}
                         maxLength={IT_TICKET_COMMENT_MAX_LENGTH}
                         rows={4}
@@ -530,10 +584,26 @@ export function ITTicketConversation({
                         <p id={`it-ticket-comment-limit-${ticketId}`} className="text-xs leading-5 text-content-muted">
                             {draft.length.toLocaleString("th-TH")}/{IT_TICKET_COMMENT_MAX_LENGTH.toLocaleString("th-TH")} ตัวอักษร · ขีดจำกัดทางเทคนิคของระบบ
                         </p>
-                        <Button type="submit" disabled={posting || (!unresolvedPost && draft.trim().length === 0)} aria-busy={posting}>
-                            <Send aria-hidden="true" />
-                            {posting ? "กำลังส่ง…" : unresolvedPost ? "ส่งข้อความเดิมอีกครั้ง" : "ส่งข้อความ"}
-                        </Button>
+                        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+                            <Button ref={submitRef} type="submit" disabled={posting || (!unresolvedPost && draft.trim().length === 0)} aria-busy={posting}>
+                                <Send aria-hidden="true" />
+                                {posting
+                                    ? "กำลังส่ง…"
+                                    : unresolvedPost
+                                        ? "ส่งข้อความเดิมอีกครั้ง"
+                                        : canAskAndWait ? "ส่งและรอผู้แจ้งตอบ" : "ส่งข้อความ"}
+                            </Button>
+                            {canAskAndWait && !posting && !unresolvedPost ? (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={draft.trim().length === 0}
+                                    onClick={() => void submitMessage(false)}
+                                >
+                                    ส่งข้อความอย่างเดียว
+                                </Button>
+                            ) : null}
+                        </div>
                     </div>
                     {operator || status !== "WAITING_REQUESTER" ? null : (
                         <p className="text-xs leading-5 text-content-secondary">

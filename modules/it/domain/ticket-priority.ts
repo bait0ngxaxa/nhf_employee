@@ -57,12 +57,17 @@ export interface ITTicketPriorityEscalationRecipients {
     readonly recipientUserIds: readonly number[];
 }
 
-/** Selects unique, eligible, non-actor recipients for one escalation fact. */
+/**
+ * Selects unique, eligible, non-actor recipients for one escalation fact.
+ * `newAssigneeUserId` is the operator the same save assigns: the assignment
+ * notification already reaches them, so a P1 alert to that person is dropped.
+ */
 export function selectITTicketPriorityEscalationRecipients(input: {
     readonly priority: "P0" | "P1";
     readonly assignedToUserId: number | null;
     readonly actorUserId: number;
     readonly eligibleOperatorUserIds: readonly number[];
+    readonly newAssigneeUserId?: number | null;
 }): ITTicketPriorityEscalationRecipients {
     const eligible = new Set(input.eligibleOperatorUserIds);
     const audience = resolveITTicketPriorityEscalationAudience({
@@ -71,7 +76,7 @@ export function selectITTicketPriorityEscalationRecipients(input: {
         eligibleOperatorUserIds: eligible,
     });
     const candidates = audience === "ASSIGNEE" && input.assignedToUserId !== null
-        ? [input.assignedToUserId]
+        ? [input.assignedToUserId].filter((userId) => userId !== input.newAssigneeUserId)
         : [...eligible];
     return {
         audience,

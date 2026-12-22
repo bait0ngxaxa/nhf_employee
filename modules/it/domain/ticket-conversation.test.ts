@@ -39,6 +39,24 @@ describe("IT Ticket conversation policy", () => {
             .not.toBe(hash);
     });
 
+    it("hashes the wait flag only when it is true, with and without images", () => {
+        const base = { ticketId: 19, authorSide: "OPERATOR" as const, body: "ขอรุ่นเครื่องพิมพ์ค่ะ" };
+        const attachments = [{ originalName: "หลักฐาน.jpg", contentSha256: "a".repeat(64) }];
+        for (const input of [base, { ...base, attachments }]) {
+            const plain = createITTicketCommentRequestHash(input);
+            expect(createITTicketCommentRequestHash({ ...input, waitForRequester: false })).toBe(plain);
+            expect(createITTicketCommentRequestHash({ ...input, waitForRequester: true })).not.toBe(plain);
+        }
+        // Recorded before the flag existed; a deploy must keep replaying these requests.
+        expect(createITTicketCommentRequestHash({ ...base, attachments })).toBe(
+            createHash("sha256").update(JSON.stringify({
+                version: 2,
+                ...base,
+                attachments: [{ position: 0, ...attachments[0] }],
+            })).digest("hex"),
+        );
+    });
+
     it("uses versioned normalized facts only for attachment-bearing requests", () => {
         const base = {
             ticketId: 19,

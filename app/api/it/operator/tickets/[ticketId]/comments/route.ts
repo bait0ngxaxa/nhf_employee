@@ -86,12 +86,18 @@ export const POST = withTrustedMutation(async (
             return jsonError("กรุณาระบุ Idempotency-Key", 400, { success: false });
         }
 
-        const parsed = await parseITTicketCommentHttpInput(request, mediaType);
+        const parsed = await parseITTicketCommentHttpInput(request, mediaType, {
+            allowWaitForRequester: true,
+        });
         if (isITTicketCommentParseFailure(parsed)) return parsed;
 
         const result = await postITOperatorTicketComment(
             await buildCurrentITAuthorizationContext(auth.user),
-            { ticketId, body: parsed.body },
+            {
+                ticketId,
+                body: parsed.body,
+                ...(parsed.waitForRequester ? { waitForRequester: true } : {}),
+            },
             {
                 idempotencyKey,
                 attachments: parsed.attachments,

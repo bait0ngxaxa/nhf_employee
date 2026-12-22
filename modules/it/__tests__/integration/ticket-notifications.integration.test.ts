@@ -14,6 +14,8 @@ import {
     buildITAuthorizationContext,
     createITTicket,
     dispatchITTicketNotificationOutbox,
+    getITRequesterTicketConversation,
+    ITCapabilityDeniedError,
     postITOperatorTicketComment,
     postITRequesterTicketComment,
     setITTicketPriority,
@@ -24,6 +26,7 @@ import {
     parseITTicketNotificationPayload,
     type ITTicketNotificationPayloadV1,
 } from "../../domain/ticket-notification";
+import { moveITTicketStatus } from "./move-ticket-status";
 
 const TEST_PREFIX = "it6-ticket-notifications";
 const OUTBOX_FAILURE_TRIGGER = "it6_force_notification_outbox_failure";
@@ -727,7 +730,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
             expectedVersion: created.ticket.version,
             targetStatus: "IN_PROGRESS",
         });
-        const waiting = await transitionITTicketStatus(operator.context, {
+        const waiting = await moveITTicketStatus(operator.context, {
             ticketId: started.ticket.id,
             expectedVersion: started.ticket.version,
             targetStatus: "WAITING_REQUESTER",
@@ -790,7 +793,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         expect(inbox[0]?.message).not.toContain("รายละเอียดส่วนตัว");
     });
 
-    it("does not notify cancellation and supersedes a pending waiting delivery", async () => {
+    it("notifies cancellation once per channel and supersedes a pending waiting delivery", async () => {
         const fixture = await createTicketFixture("cancel-status");
         const operator = await createOperator(fixture, "cancel-status-operator");
         const created = await createTicket(fixture.requester, "cancel-status");
@@ -799,7 +802,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
             expectedVersion: created.ticket.version,
             targetStatus: "IN_PROGRESS",
         });
-        const waiting = await transitionITTicketStatus(operator.context, {
+        const waiting = await moveITTicketStatus(operator.context, {
             ticketId: started.ticket.id,
             expectedVersion: started.ticket.version,
             targetStatus: "WAITING_REQUESTER",
@@ -809,7 +812,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         const waitingLineRow = (await getLineOutboxRows(created.ticket.id))
             .find(({ payload }) => payload.event === "WAITING_REQUESTER");
 
-        const cancelled = await transitionITTicketStatus(operator.context, {
+        const cancelled = await moveITTicketStatus(operator.context, {
             ticketId: waiting.ticket.id,
             expectedVersion: waiting.ticket.version,
             targetStatus: "CANCELLED",
@@ -817,10 +820,10 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         expect(cancelled.ticket.status).toBe("CANCELLED");
         expect((await getOutboxRows(created.ticket.id))
             .filter(({ payload }) => payload.event !== "CREATED")
-            .map(({ payload }) => payload.event)).toEqual(["WAITING_REQUESTER"]);
+            .map(({ payload }) => payload.event)).toEqual(["WAITING_REQUESTER", "CANCELLED"]);
         expect((await getLineOutboxRows(created.ticket.id))
             .filter(({ payload }) => payload.event !== "CREATED")
-            .map(({ payload }) => payload.event)).toEqual(["WAITING_REQUESTER"]);
+            .map(({ payload }) => payload.event)).toEqual(["WAITING_REQUESTER", "CANCELLED"]);
 
         await expect(dispatchITTicketNotificationOutbox(
             waitingRow?.row ?? failMissingOutboxRow(),
@@ -829,6 +832,79 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
             waitingLineRow?.row ?? failMissingOutboxRow(),
         )).resolves.toBe("SUPERSEDED");
         expect(lineTransport.send).not.toHaveBeenCalled();
+    });
+
+    it("tells the requester why a Ticket was cancelled, once per channel", async () => {
+        const fixture = await createTicketFixture("cancel-message");
+        const operator = await createOperator(fixture, "cancel-message-operator");
+        const { ticket } = await createTicket(fixture.requester, "cancel-message");
+        const message = "แจ้งซ้ำกับคำขอก่อนหน้า";
+
+        const cancelled = await transitionITTicketStatus(operator.context, {
+            ticketId: ticket.id, expectedVersion: 1, targetStatus: "CANCELLED", message: `  ${message}  `,
+        });
+
+        expect(cancelled.ticket).toMatchObject({ status: "CANCELLED", version: 2, resolvedAt: null });
+        const conversation = await getITRequesterTicketConversation(fixture.requester.context, ticket.id, {});
+        expect(conversation.items).toMatchObject([{ authorSide: "OPERATOR", body: message }]);
+        expect((await latestTicket(ticket.id)).firstRespondedAt).not.toBeNull();
+        expect((await prisma.auditLog.findMany({
+            where: { entityType: "ITTicket", entityId: ticket.id, action: { not: "TICKET_CREATE" } },
+            orderBy: { id: "asc" },
+            select: { action: true, details: true },
+        })).map(({ action, details }) => [action, details?.includes(message)])).toEqual([
+            ["TICKET_STATUS_CHANGE", false],
+            ["TICKET_COMMENT", false],
+        ]);
+
+        const rows = await prisma.notificationOutbox.findMany({
+            where: {
+                eventKey: { startsWith: `it:ticket:${ticket.id}:`, contains: `:user:${fixture.requester.userId}:` },
+            },
+            orderBy: { type: "asc" },
+        });
+        expect(rows.map(({ type }) => type).sort())
+            .toEqual(["IT_TICKET_EMAIL", "IT_TICKET_IN_APP", "IT_TICKET_LINE"]);
+        expect(rows.every(({ payload }) => !payload.includes(message))).toBe(true);
+        const inApp = rows.find(({ type }) => type === "IT_TICKET_IN_APP") ?? failMissingOutboxRow();
+        await expect(dispatchITTicketNotificationOutbox(inApp)).resolves.toBe("SENT");
+        await expect(dispatchITTicketNotificationOutbox(inApp)).resolves.toBe("SENT");
+        const inbox = await getTicketInbox(ticket.id, fixture.requester.userId);
+        expect(inbox).toHaveLength(1);
+        expect(inbox[0]).toMatchObject({
+            title: "Ticket IT ถูกยกเลิก", actionUrl: `/dashboard/it/${ticket.id}`,
+        });
+    });
+
+    it("needs manage, read, and comment ALL to ask and wait or to cancel", async () => {
+        const fixture = await createTicketFixture("message-authority");
+        const operator = await createOperator(fixture, "message-authority-operator");
+        const { ticket } = await createTicket(fixture.requester, "message-authority");
+        const started = await transitionITTicketStatus(operator.context, {
+            ticketId: ticket.id, expectedVersion: 1, targetStatus: "IN_PROGRESS",
+        });
+
+        for (const missing of ["it.ticket.read", "it.ticket.comment", "it.ticket.manage"]) {
+            const limited = await createWorkforceUser(`without-${missing.split(".")[2]}`, fixture.departmentId);
+            for (const capability of ["it.ticket.read", "it.ticket.comment", "it.ticket.manage"]) {
+                if (capability !== missing) await grant(limited.userId, capability);
+            }
+            await expect(postITOperatorTicketComment(
+                limited.context,
+                { ticketId: ticket.id, body: "ขอข้อมูลเพิ่ม", waitForRequester: true },
+                { idempotencyKey: nextFixtureKey("limited-ask") },
+            )).rejects.toBeInstanceOf(ITCapabilityDeniedError);
+            await expect(transitionITTicketStatus(limited.context, {
+                ticketId: ticket.id,
+                expectedVersion: started.ticket.version,
+                targetStatus: "CANCELLED",
+                message: "เหตุผล",
+            })).rejects.toBeInstanceOf(ITCapabilityDeniedError);
+        }
+        expect(await latestTicket(ticket.id)).toMatchObject({
+            status: "IN_PROGRESS", version: started.ticket.version,
+        });
+        expect(await prisma.iTTicketComment.count({ where: { ticketId: ticket.id } })).toBe(0);
     });
 
     it("deduplicates Inbox retries, routes queue actions, and suppresses stale or ineligible operators", async () => {
@@ -968,7 +1044,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
             expectedVersion: created.ticket.version,
             targetStatus: "IN_PROGRESS",
         });
-        const firstWaiting = await transitionITTicketStatus(operator.context, {
+        const firstWaiting = await moveITTicketStatus(operator.context, {
             ticketId: started.ticket.id,
             expectedVersion: started.ticket.version,
             targetStatus: "WAITING_REQUESTER",
@@ -987,7 +1063,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
             expectedVersion: firstWaiting.ticket.version,
             targetStatus: "IN_PROGRESS",
         });
-        const secondWaiting = await transitionITTicketStatus(operator.context, {
+        const secondWaiting = await moveITTicketStatus(operator.context, {
             ticketId: resumed.ticket.id,
             expectedVersion: resumed.ticket.version,
             targetStatus: "WAITING_REQUESTER",
@@ -1084,7 +1160,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         });
         await createOutboxFailureTrigger();
         try {
-            await expect(transitionITTicketStatus(operator.context, {
+            await expect(moveITTicketStatus(operator.context, {
                 ticketId: created.ticket.id,
                 expectedVersion: started.ticket.version,
                 targetStatus: "WAITING_REQUESTER",
@@ -1330,7 +1406,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         const f1 = await changePriority(f.ticket.id, f.ticket.version, "P0");
         let fVersion = f1.version;
         for (const targetStatus of ["IN_PROGRESS", "RESOLVED", "CLOSED"] as const) {
-            fVersion = (await transitionITTicketStatus(actor.context, {
+            fVersion = (await moveITTicketStatus(actor.context, {
                 ticketId: f.ticket.id, expectedVersion: fVersion, targetStatus,
             })).ticket.version;
         }
@@ -1341,7 +1417,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         const g = await createTicket(fixture.requester, "resolved-escalation");
         let gVersion = g.ticket.version;
         for (const targetStatus of ["IN_PROGRESS", "RESOLVED"] as const) {
-            gVersion = (await transitionITTicketStatus(actor.context, {
+            gVersion = (await moveITTicketStatus(actor.context, {
                 ticketId: g.ticket.id, expectedVersion: gVersion, targetStatus,
             })).ticket.version;
         }

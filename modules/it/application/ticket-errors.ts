@@ -6,6 +6,8 @@ export type ITTicketErrorCode =
     | "MUTATION_CONFLICT"
     | "IDEMPOTENCY_CONFLICT"
     | "ASSIGNEE_NOT_ELIGIBLE"
+    | "TICKET_ALREADY_ASSIGNED"
+    | "ASSIGNMENT_TERMINAL"
     | "CATEGORY_NOT_FOUND"
     | "CATEGORY_INACTIVE"
     | "PRIORITY_TERMINAL"
@@ -73,6 +75,20 @@ export class ITTicketAssigneeNotEligibleError extends ITTicketError {
     constructor() {
         super("ASSIGNEE_NOT_ELIGIBLE", "ผู้รับผิดชอบไม่มีคุณสมบัติตามที่กำหนด");
         this.name = "ITTicketAssigneeNotEligibleError";
+    }
+}
+
+export class ITTicketAlreadyAssignedError extends ITTicketError {
+    constructor() {
+        super("TICKET_ALREADY_ASSIGNED", "Ticket นี้มีผู้รับผิดชอบแล้ว");
+        this.name = "ITTicketAlreadyAssignedError";
+    }
+}
+
+export class ITTicketAssignmentTerminalError extends ITTicketError {
+    constructor() {
+        super("ASSIGNMENT_TERMINAL", "ไม่สามารถเปลี่ยนผู้รับผิดชอบของ Ticket ที่สิ้นสุดแล้วได้");
+        this.name = "ITTicketAssignmentTerminalError";
     }
 }
 

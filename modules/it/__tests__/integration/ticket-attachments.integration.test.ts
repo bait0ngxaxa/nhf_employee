@@ -16,6 +16,7 @@ import {
     ITTicketCommentKind,
     ITTicketIdempotencyConflictError,
     ITTicketInputValidationError,
+    ITTicketInvalidTransitionError,
     ITTicketNotCommentableError,
     ITTicketNotFoundError,
     ITTicketStatus,
@@ -31,6 +32,8 @@ import {
 } from "../../infrastructure/attachments/storage";
 import * as attachmentStorage from "../../infrastructure/attachments/storage";
 import * as attachmentPersistence from "../../infrastructure/persistence/ticket-attachment-repository";
+import * as ticketAudit from "../../application/ticket-audit";
+import { moveITTicketStatus } from "./move-ticket-status";
 
 const TEST_PREFIX = "it5b-ticket-attachment";
 let fixtureSequence = 0;
@@ -418,6 +421,86 @@ describe.sequential("IT5B private Ticket attachments with real MySQL", () => {
             .resolves.toMatchObject({ ticketId: created.ticket.id, contentType: "image/webp" });
     });
 
+    it("asks with an image and waits once, however often the same request is sent", async () => {
+        const fixture = await createFixture("ask-and-wait");
+        await grant(fixture.operator.userId, "it.ticket.manage");
+        const { ticket } = await createTicket(fixture.requester, "ask-and-wait");
+        const image = await imageSource("ตัวอย่าง.png", { r: 40, g: 80, b: 120 });
+        const idempotencyKey = nextFixtureKey("ask-and-wait");
+        const ask = () => postITOperatorTicketComment(
+            fixture.operator.context,
+            { ticketId: ticket.id, body: "ขอรุ่นเครื่องพิมพ์ตามภาพค่ะ", waitForRequester: true },
+            { idempotencyKey, attachments: [image] },
+        );
+
+        // Only IN_PROGRESS may start waiting, and a rejected question leaves nothing behind.
+        await expect(ask()).rejects.toBeInstanceOf(ITTicketInvalidTransitionError);
+        await transitionITTicketStatus(fixture.operator.context, {
+            ticketId: ticket.id, targetStatus: ITTicketStatus.IN_PROGRESS, expectedVersion: 1,
+        });
+        const [first, second] = await Promise.all([ask(), ask()]);
+        const third = await ask();
+
+        expect(new Set([first, second, third].map(({ comment }) => comment.id)).size).toBe(1);
+        expect([first, second].filter(({ replayed }) => !replayed)).toHaveLength(1);
+        expect(third.replayed).toBe(true);
+        const saved = await prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.id } });
+        expect(saved).toMatchObject({ status: "WAITING_REQUESTER", version: 3 });
+        const comments = await prisma.iTTicketComment.findMany({ where: { ticketId: ticket.id } });
+        expect(comments).toHaveLength(1);
+        expect(saved.firstRespondedAt).toEqual(comments[0]?.createdAt);
+        expect(await prisma.iTTicketEvent.count({
+            where: { ticketId: ticket.id, kind: "STATUS_CHANGED", toStatus: "WAITING_REQUESTER" },
+        })).toBe(1);
+        expect((await prisma.auditLog.findMany({
+            where: { entityType: "ITTicket", entityId: ticket.id },
+            orderBy: { id: "asc" },
+            select: { action: true },
+        })).map(({ action }) => action)).toEqual([
+            "TICKET_CREATE", "TICKET_STATUS_CHANGE", "TICKET_STATUS_CHANGE", "TICKET_COMMENT",
+        ]);
+        expect(await prisma.iTTicketAttachment.count({ where: { ticketId: ticket.id } })).toBe(1);
+        expect(await filesForTicket(ticket.id)).toHaveLength(1);
+
+        // The same key without the flag is a different request.
+        await expect(postITOperatorTicketComment(
+            fixture.operator.context,
+            { ticketId: ticket.id, body: "ขอรุ่นเครื่องพิมพ์ตามภาพค่ะ" },
+            { idempotencyKey, attachments: [image] },
+        )).rejects.toBeInstanceOf(ITTicketIdempotencyConflictError);
+    });
+
+    it("rolls back the question, the status, and the files when asking fails late", async () => {
+        const fixture = await createFixture("ask-rollback");
+        await grant(fixture.operator.userId, "it.ticket.manage");
+        const { ticket } = await createTicket(fixture.requester, "ask-rollback");
+        await transitionITTicketStatus(fixture.operator.context, {
+            ticketId: ticket.id, targetStatus: ITTicketStatus.IN_PROGRESS, expectedVersion: 1,
+        });
+        const outboxBefore = await prisma.notificationOutbox.count();
+        const audit = vi.spyOn(ticketAudit, "createITTicketCommentAudit")
+            .mockRejectedValueOnce(new Error("simulated comment audit failure"));
+        try {
+            await expect(postITOperatorTicketComment(
+                fixture.operator.context,
+                { ticketId: ticket.id, body: "คำถามที่ต้องไม่ค้าง", waitForRequester: true },
+                {
+                    idempotencyKey: nextFixtureKey("ask-rollback"),
+                    attachments: [await imageSource("ค้าง.png", { r: 5, g: 6, b: 7 })],
+                },
+            )).rejects.toThrow("simulated comment audit failure");
+        } finally {
+            audit.mockRestore();
+        }
+
+        expect(await prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.id } }))
+            .toMatchObject({ status: "IN_PROGRESS", version: 2, firstRespondedAt: null });
+        expect(await prisma.iTTicketComment.count({ where: { ticketId: ticket.id } })).toBe(0);
+        expect(await prisma.iTTicketEvent.count({ where: { ticketId: ticket.id } })).toBe(2);
+        expect(await prisma.notificationOutbox.count()).toBe(outboxBefore);
+        expect(await filesForTicket(ticket.id)).toEqual([]);
+    });
+
     it("stores requester images under their own comment with deterministic metadata and private bytes", async () => {
         const fixture = await createFixture("requester-upload");
         await grant(fixture.operator.userId, "it.ticket.manage");
@@ -427,7 +510,7 @@ describe.sequential("IT5B private Ticket attachments with real MySQL", () => {
             targetStatus: ITTicketStatus.IN_PROGRESS,
             expectedVersion: 1,
         });
-        await transitionITTicketStatus(fixture.operator.context, {
+        await moveITTicketStatus(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             targetStatus: ITTicketStatus.WAITING_REQUESTER,
             expectedVersion: 2,
@@ -473,6 +556,8 @@ describe.sequential("IT5B private Ticket attachments with real MySQL", () => {
                 entityType: "ITTicket",
                 entityId: ticket.ticket.id,
                 action: "TICKET_COMMENT",
+                // Waiting above posted the operator's own audited question.
+                userId: fixture.requester.userId,
             },
             select: { details: true },
         });

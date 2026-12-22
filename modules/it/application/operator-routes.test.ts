@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
     getReference: vi.fn(),
     assign: vi.fn(),
     setCategory: vi.fn(),
+    claim: vi.fn(),
+    triage: vi.fn(),
     transition: vi.fn(),
     wakeOutbox: vi.fn(),
 }));
@@ -30,6 +32,8 @@ vi.mock("@/modules/it", async (importOriginal) => {
         getITOperatorReferenceData: mocks.getReference,
         assignITTicket: mocks.assign,
         setITTicketCategory: mocks.setCategory,
+        claimITTicket: mocks.claim,
+        triageITTicket: mocks.triage,
         transitionITTicketStatus: mocks.transition,
     };
 });
@@ -40,8 +44,12 @@ import { GET as getOperatorReference } from "@/app/api/it/operator/reference/rou
 import { PATCH as patchAssignee } from "@/app/api/it/operator/tickets/[ticketId]/assignee/route";
 import { PATCH as patchCategory } from "@/app/api/it/operator/tickets/[ticketId]/category/route";
 import { PATCH as patchStatus } from "@/app/api/it/operator/tickets/[ticketId]/status/route";
+import { PATCH as patchClaim } from "@/app/api/it/operator/tickets/[ticketId]/claim/route";
+import { PATCH as patchTriage } from "@/app/api/it/operator/tickets/[ticketId]/triage/route";
 import {
     ITCapabilityDeniedError,
+    ITTicketAlreadyAssignedError,
+    ITTicketAssignmentTerminalError,
     ITTicketAssigneeNotEligibleError,
     ITTicketCategoryInactiveError,
     ITTicketCategoryNotFoundError,
@@ -420,19 +428,20 @@ describe("IT operator API adapters", () => {
         }));
     });
 
-    it("does not wake requester notification delivery for cancel, reopen, or close actions", async () => {
+    it("wakes requester notification delivery for cancel, but not for reopen or close actions", async () => {
         for (const targetStatus of ["CANCELLED", "IN_PROGRESS", "CLOSED"] as const) {
             const response = await patchStatus(
                 patchRequest("http://localhost/api/it/operator/tickets/19/status", {
                     targetStatus,
+                    ...(targetStatus === "CANCELLED" ? { message: "แจ้งซ้ำ" } : {}),
                     expectedVersion: 5,
                 }),
                 ticketParams("19"),
             );
             expect(response.status).toBe(200);
+            expect(mocks.wakeOutbox).toHaveBeenCalledTimes(1);
         }
 
-        expect(mocks.wakeOutbox).not.toHaveBeenCalled();
     });
 
     it("maps missing, inactive, and ineligible reference outcomes consistently", async () => {
@@ -468,5 +477,63 @@ describe("IT operator API adapters", () => {
 
         expect([missingCategory.status, inactiveCategory.status, ineligible.status, missingTicket.status])
             .toEqual([404, 409, 409, 404]);
+    });
+
+    it("passes strict claim and triage bodies to their commands", async () => {
+        mocks.claim.mockResolvedValue({ ticket: ticketRecord, changed: true });
+        mocks.triage.mockResolvedValue({ ticket: ticketRecord, changed: true });
+        const claimUrl = "http://localhost/api/it/operator/tickets/19/claim";
+        const triageUrl = "http://localhost/api/it/operator/tickets/19/triage";
+
+        expect((await patchClaim(patchRequest(claimUrl, { expectedVersion: 5 }), ticketParams("19"))).status)
+            .toBe(200);
+        expect(mocks.claim).toHaveBeenCalledWith(
+            actorContext, { ticketId: 19, expectedVersion: 5 }, expect.any(Object),
+        );
+        const body = { priority: "P1", reason: "เหตุผล", categoryId: null, expectedVersion: 5 };
+        expect((await patchTriage(patchRequest(triageUrl, body), ticketParams("19"))).status).toBe(200);
+        expect(mocks.triage).toHaveBeenCalledWith(
+            actorContext, { ticketId: 19, ...body }, expect.any(Object),
+        );
+
+        mocks.claim.mockClear();
+        mocks.triage.mockClear();
+        for (const invalid of [{}, { expectedVersion: 5, assigneeUserId: 7 }]) {
+            expect((await patchClaim(patchRequest(claimUrl, invalid), ticketParams("19"))).status).toBe(400);
+        }
+        for (const invalid of [
+            { expectedVersion: 5 },
+            { expectedVersion: 5, reason: "เหตุผล", categoryId: 3 },
+        ]) {
+            expect((await patchTriage(patchRequest(triageUrl, invalid), ticketParams("19"))).status).toBe(400);
+        }
+        expect(mocks.claim).not.toHaveBeenCalled();
+        expect(mocks.triage).not.toHaveBeenCalled();
+    });
+
+    it("explains an assigned Ticket and a terminal assignment as 409", async () => {
+        mocks.claim.mockRejectedValueOnce(new ITTicketAlreadyAssignedError());
+        const claimed = await patchClaim(
+            patchRequest("http://localhost/api/it/operator/tickets/19/claim", { expectedVersion: 5 }),
+            ticketParams("19"),
+        );
+        expect(claimed.status).toBe(409);
+        expect(await claimed.json()).toEqual({
+            success: false, code: "TICKET_ALREADY_ASSIGNED", error: "Ticket นี้มีผู้รับผิดชอบแล้ว",
+        });
+
+        mocks.triage.mockRejectedValueOnce(new ITTicketAssignmentTerminalError());
+        const terminal = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
+                assigneeUserId: null, expectedVersion: 5,
+            }),
+            ticketParams("19"),
+        );
+        expect(terminal.status).toBe(409);
+        expect(await terminal.json()).toEqual({
+            success: false,
+            code: "ASSIGNMENT_TERMINAL",
+            error: "ไม่สามารถเปลี่ยนผู้รับผิดชอบของ Ticket ที่สิ้นสุดแล้วได้",
+        });
     });
 });

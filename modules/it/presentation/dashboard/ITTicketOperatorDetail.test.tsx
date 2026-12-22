@@ -56,10 +56,13 @@ const REFERENCE_DATA: ITOperatorReferenceData = {
     assignableOperators: [{ userId: 51, employeeId: 91, displayName: "อารี ใจเย็น" }],
 };
 
+const OPERATOR = { userId: 51, displayName: "อารี ใจเย็น" } as const;
+
 function buildTicket(
     status: ITTicketStatus,
     version = 4,
     id = 19,
+    assignee: ITOperatorTicketDetail["assignee"] = null,
 ): ITOperatorTicketDetail {
     return {
         id,
@@ -77,7 +80,7 @@ function buildTicket(
             departmentId: 3,
             departmentNameSnapshot: "ฝ่ายทดสอบ",
         },
-        assignee: null,
+        assignee,
         category: null,
         version,
         createdAt: "2026-10-01T03:00:00.000Z",
@@ -230,23 +233,23 @@ describe("ITTicketOperatorDetail terminal transition confirmation", () => {
             const pendingResponse = new Promise<Response>((resolve) => {
                 resolvePatch = resolve;
             });
-            const rendered = renderTicket(buildTicket("OPEN"));
+            const rendered = renderTicket(buildTicket("OPEN", 4, 19, OPERATOR));
             rendered.setPendingPatchResponse(pendingResponse);
             await screen.findByRole("heading", { name: "เครื่องพิมพ์ใช้งานไม่ได้" });
 
             if (mutation === "assignment") {
-                fireEvent.change(screen.getByRole("combobox", { name: "ผู้รับผิดชอบ Ticket" }), {
-                    target: { value: "51" },
+                fireEvent.change(screen.getByRole("combobox", { name: "ผู้รับผิดชอบ" }), {
+                    target: { value: "" },
                 });
-                fireEvent.click(screen.getByRole("button", { name: "บันทึกผู้รับผิดชอบ" }));
+                fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
             } else if (mutation === "priority") {
-                fireEvent.change(screen.getByRole("combobox", { name: "ระดับความสำคัญ" }), {
+                fireEvent.change(screen.getByRole("combobox", { name: "Priority" }), {
                     target: { value: "P1" },
                 });
-                fireEvent.change(screen.getByRole("textbox", { name: "เหตุผลการเปลี่ยน Priority" }), {
+                fireEvent.change(screen.getByRole("textbox", { name: "เหตุผลที่เปลี่ยน Priority" }), {
                     target: { value: "ผลกระทบต่อการทำงาน" },
                 });
-                fireEvent.click(screen.getByRole("button", { name: "บันทึก Priority" }));
+                fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
             } else {
                 fireEvent.click(screen.getByRole("button", { name: "เริ่มดำเนินการ" }));
             }
@@ -264,7 +267,7 @@ describe("ITTicketOperatorDetail terminal transition confirmation", () => {
     );
 
     it("blocks navigation through reconciliation after an ambiguous server result", async () => {
-        const rendered = renderTicket(buildTicket("OPEN"));
+        const rendered = renderTicket(buildTicket("OPEN", 4, 19, OPERATOR));
         await screen.findByRole("heading", { name: "เครื่องพิมพ์ใช้งานไม่ได้" });
         rendered.enqueuePatchResponse(jsonResponse({ success: false, error: "Unavailable" }, 503));
 
@@ -283,8 +286,8 @@ describe("ITTicketOperatorDetail terminal transition confirmation", () => {
     });
 
     it("keeps non-terminal transitions immediate", async () => {
-        renderTicket(buildTicket("OPEN"));
-        await screen.findByText(/Ticket #19/);
+        renderTicket(buildTicket("OPEN", 4, 19, OPERATOR));
+        await screen.findByText(/^#19 · /);
 
         fireEvent.click(screen.getByRole("button", { name: "เริ่มดำเนินการ" }));
 
@@ -304,9 +307,9 @@ describe("ITTicketOperatorDetail terminal transition confirmation", () => {
         "requires cancellation confirmation from %s",
         async (status) => {
             renderTicket(buildTicket(status));
-            await screen.findByText(/Ticket #19/);
+            await screen.findByText(/^#19 · /);
 
-            const trigger = screen.getByRole("button", { name: "ยกเลิก" });
+            const trigger = screen.getByRole("button", { name: "ยกเลิก Ticket" });
             fireEvent.click(trigger);
             const dialog = await screen.findByRole("dialog");
 
@@ -331,7 +334,7 @@ describe("ITTicketOperatorDetail terminal transition confirmation", () => {
 
     it("requires close confirmation, cancels on Escape, and refreshes after success", async () => {
         renderTicket(buildTicket("RESOLVED"));
-        await screen.findByText(/Ticket #19/);
+        await screen.findByText(/^#19 · /);
 
         fireEvent.click(screen.getByRole("button", { name: "ปิดงาน" }));
         let dialog = await screen.findByRole("dialog");
@@ -370,7 +373,7 @@ describe("ITTicketOperatorDetail terminal transition confirmation", () => {
         const ticket = buildTicket("RESOLVED");
         const rendered = renderTicket(ticket);
         rendered.setPendingPatchResponse(pendingResponse);
-        await screen.findByText(/Ticket #19/);
+        await screen.findByText(/^#19 · /);
 
         fireEvent.click(screen.getByRole("button", { name: "ปิดงาน" }));
         const dialog = await screen.findByRole("dialog");
@@ -394,7 +397,7 @@ describe("ITTicketOperatorDetail terminal transition confirmation", () => {
 
     it("requires review of fresh data after a version conflict before another attempt", async () => {
         const rendered = renderTicket(buildTicket("OPEN"));
-        await screen.findByText(/Ticket #19/);
+        await screen.findByText(/^#19 · /);
 
         rendered.setCurrentTicket(buildTicket("IN_PROGRESS", 5));
         rendered.enqueuePatchResponse(jsonResponse({
@@ -405,8 +408,11 @@ describe("ITTicketOperatorDetail terminal transition confirmation", () => {
             message: "Ticket changed",
         }, 409));
 
-        fireEvent.click(screen.getByRole("button", { name: "ยกเลิก" }));
+        fireEvent.click(screen.getByRole("button", { name: "ยกเลิก Ticket" }));
         const dialog = await screen.findByRole("dialog");
+        fireEvent.change(within(dialog).getByRole("textbox", { name: "เหตุผลที่แจ้งผู้แจ้ง" }), {
+            target: { value: "แจ้งซ้ำกับรายการเดิม" },
+        });
         fireEvent.click(within(dialog).getByRole("button", { name: "ยืนยันยกเลิก Ticket" }));
 
         expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -415,11 +421,11 @@ describe("ITTicketOperatorDetail terminal transition confirmation", () => {
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
         expect(allowDashboardNavigation()).toBe(false);
         expect(getPatchCalls()).toHaveLength(1);
-        expect(screen.getByRole("button", { name: "ยกเลิก" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "ยกเลิก Ticket" })).toBeDisabled();
         expect(screen.getByText("กำลังดำเนินการ", { selector: "span" })).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบข้อมูลล่าสุดแล้ว" }));
-        expect(screen.getByRole("button", { name: "ยกเลิก" })).toBeEnabled();
+        expect(screen.getByRole("button", { name: "ยกเลิก Ticket" })).toBeEnabled();
         expect(allowDashboardNavigation()).toBe(true);
         expect(getPatchCalls()).toHaveLength(1);
         expect(toast.error).toHaveBeenCalledWith(
@@ -429,7 +435,7 @@ describe("ITTicketOperatorDetail terminal transition confirmation", () => {
 
     it("keeps the dialog available for retry after a rejected terminal mutation", async () => {
         renderTicket(buildTicket("RESOLVED"));
-        await screen.findByText(/Ticket #19/);
+        await screen.findByText(/^#19 · /);
 
         fetchMock.mockImplementationOnce(async () => jsonResponse({
             success: false,

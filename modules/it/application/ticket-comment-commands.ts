@@ -1,4 +1,4 @@
-import { ITTicketCommentKind, type Prisma } from "@prisma/client";
+import { ITTicketCommentKind, type ITTicketStatus, type Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db/prisma";
 import { runSerializableTransaction, hasPrismaErrorCode } from "@/lib/db/transaction";
@@ -10,6 +10,7 @@ import {
     resolveITCapabilityInTransaction,
     type ITAuthorizationContext,
 } from "./authorization";
+import { assertITCapabilityScope, assertITOperatorCommentAuthority } from "./operator-authority";
 import { assertITActorCurrentWorkforce } from "./workforce";
 import { findITOperatorAudience } from "./operator-audience";
 import type { ITTicketNotificationPayloadV1 } from "../domain/ticket-notification";
@@ -17,12 +18,18 @@ import { enqueueITTicketNotificationIntents } from "../infrastructure/notificati
 import {
     ITTicketIdempotencyConflictError,
     ITTicketInputValidationError,
+    ITTicketInvalidTransitionError,
     ITTicketMutationConflictError,
     ITTicketNotCommentableError,
     ITTicketNotFoundError,
 } from "./ticket-errors";
-import { createITTicketCommentInputSchema } from "./ticket-schemas";
+import {
+    createITOperatorTicketCommentInputSchema,
+    createITTicketCommentInputSchema,
+} from "./ticket-schemas";
+import { applyITTicketMutationFacts, prepareITTicketStatus } from "./ticket-mutation-facts";
 import { createITTicketCommentRequestHash, isITTicketCommentableStatus } from "../domain/ticket-conversation";
+import { isAllowedITTicketTransition } from "../domain/ticket-workflow";
 import {
     ITTicketAttachmentValidationError,
     prepareITTicketAttachments,
@@ -45,6 +52,7 @@ import {
     type ITTicketConversationPersistenceContext,
 } from "../infrastructure/persistence/ticket-conversation-repository";
 import { createITTicketAttachmentRows } from "../infrastructure/persistence/ticket-attachment-repository";
+import { findITTicketForMutation } from "../infrastructure/persistence/ticket-repository";
 import type { ITTicketCommentSubmission } from "../contracts";
 import type { ITCommandRequestMetadata } from "./types";
 import { createITTicketCommentAudit } from "./ticket-audit";
@@ -93,19 +101,14 @@ async function assertCommentAuthority(
     tx: Prisma.TransactionClient,
     context: ITAuthorizationContext,
     side: ITTicketCommentSide,
+    waitForRequester: boolean,
 ): Promise<void> {
     if (side === ITTicketCommentKind.OPERATOR) {
-        const read = await resolveITCapabilityInTransaction(
-            context,
-            "it.ticket.read",
-            tx,
-        );
-        if (!read.scopes.includes("ALL")) {
-            throw new ITCapabilityDeniedError(
-                "it.ticket.read",
-                read.decision.reason ?? "NO_APPLICABLE_GRANT",
-            );
+        await assertITOperatorCommentAuthority(tx, context);
+        if (waitForRequester) {
+            await assertITCapabilityScope(tx, context, "it.ticket.manage", "ALL");
         }
+        return;
     }
 
     const comment = await resolveITCapabilityInTransaction(
@@ -113,15 +116,40 @@ async function assertCommentAuthority(
         "it.ticket.comment",
         tx,
     );
-    const allowed = side === ITTicketCommentKind.OPERATOR
-        ? comment.scopes.includes("ALL")
-        : comment.scopes.includes("OWN") || comment.scopes.includes("ALL");
-    if (!allowed) {
+    if (!comment.scopes.includes("OWN") && !comment.scopes.includes("ALL")) {
         throw new ITCapabilityDeniedError(
             "it.ticket.comment",
             comment.decision.reason ?? "NO_APPLICABLE_GRANT",
         );
     }
+}
+
+function assertITTicketAcceptsComment(
+    status: ITTicketStatus,
+    waitForRequester: boolean,
+): void {
+    if (waitForRequester && !isAllowedITTicketTransition(status, "WAITING_REQUESTER")) {
+        throw new ITTicketInvalidTransitionError();
+    }
+    if (!isITTicketCommentableStatus(status)) throw new ITTicketNotCommentableError();
+}
+
+/**
+ * Moves the Ticket to WAITING_REQUESTER with the question just posted. There is
+ * no client version: the status read in this Serializable transaction is the
+ * precondition, so an unrelated concurrent edit does not reject the question.
+ */
+async function waitForITTicketRequester(
+    tx: Prisma.TransactionClient,
+    context: ITAuthorizationContext,
+    requestMetadata: ITCommandRequestMetadata | undefined,
+    ticketId: number,
+    occurredAt: Date,
+): Promise<void> {
+    const ticket = await findITTicketForMutation(tx, ticketId);
+    if (ticket === null) throw new ITTicketNotFoundError();
+    const scope = { tx, context, requestMetadata, ticket, occurredAt };
+    await applyITTicketMutationFacts(scope, [prepareITTicketStatus(scope, "WAITING_REQUESTER")]);
 }
 
 async function findConversationTicket(
@@ -144,9 +172,10 @@ async function readReplay(
     side: ITTicketCommentSide,
     idempotencyKey: string,
     requestHash: string,
+    waitForRequester: boolean,
 ): Promise<ITTicketCommentSubmission | null> {
     await assertITActorCurrentWorkforce(tx, context);
-    await assertCommentAuthority(tx, context, side);
+    await assertCommentAuthority(tx, context, side, waitForRequester);
     await findConversationTicket(
         tx,
         ticketId,
@@ -213,12 +242,16 @@ async function postITTicketComment(
     options: PostCommentOptions,
     side: ITTicketCommentSide,
 ): Promise<ITTicketCommentSubmission> {
-    const parsedInput = createITTicketCommentInputSchema.safeParse(input);
+    const parsedInput = (side === ITTicketCommentKind.OPERATOR
+        ? createITOperatorTicketCommentInputSchema
+        : createITTicketCommentInputSchema).safeParse(input);
     if (!parsedInput.success) throw new ITTicketInputValidationError();
     const parsedKey = idempotencyKeySchema.safeParse(options.idempotencyKey);
     if (!parsedKey.success) throw new ITTicketInputValidationError();
 
     const { ticketId, body } = parsedInput.data;
+    const waitForRequester = "waitForRequester" in parsedInput.data
+        && parsedInput.data.waitForRequester === true;
     const idempotencyKey = parsedKey.data;
     const authorUserId = context.authorizationActor.userId;
     const preparedAttachments = await prepareITTicketAttachments(options.attachments ?? []);
@@ -230,12 +263,13 @@ async function postITTicketComment(
             originalName: attachment.originalName,
             contentSha256: attachment.contentSha256,
         })),
+        waitForRequester,
     });
 
     if (preparedAttachments.length > 0) {
         const replay = await prisma.$transaction(async (tx) => {
             await assertITActorCurrentWorkforce(tx, context);
-            await assertCommentAuthority(tx, context, side);
+            await assertCommentAuthority(tx, context, side, waitForRequester);
             const ticket = await findConversationTicket(
                 tx,
                 ticketId,
@@ -253,9 +287,7 @@ async function postITTicketComment(
                 }
                 return toSubmission(existing.comment, true);
             }
-            if (!isITTicketCommentableStatus(ticket.status)) {
-                throw new ITTicketNotCommentableError();
-            }
+            assertITTicketAcceptsComment(ticket.status, waitForRequester);
             return null;
         });
         if (replay !== null) return replay;
@@ -268,7 +300,7 @@ async function postITTicketComment(
     try {
         const result = await runSerializableTransaction(async (tx) => {
             await assertITActorCurrentWorkforce(tx, context);
-            await assertCommentAuthority(tx, context, side);
+            await assertCommentAuthority(tx, context, side, waitForRequester);
             const ticket = await findConversationTicket(
                 tx,
                 ticketId,
@@ -288,9 +320,7 @@ async function postITTicketComment(
                 return toSubmission(existing.comment, true);
             }
 
-            if (!isITTicketCommentableStatus(ticket.status)) {
-                throw new ITTicketNotCommentableError();
-            }
+            assertITTicketAcceptsComment(ticket.status, waitForRequester);
 
             const comment = await createITTicketComment(tx, {
                 ticketId,
@@ -337,13 +367,24 @@ async function postITTicketComment(
                 throw error;
             }
 
-            await enqueueCommentNotificationIntents(
-                tx,
-                ticket,
-                comment.id,
-                authorUserId,
-                side,
-            );
+            // Waiting sends its own notification, so the question is not announced twice.
+            if (waitForRequester) {
+                await waitForITTicketRequester(
+                    tx,
+                    context,
+                    options.requestMetadata,
+                    ticketId,
+                    comment.createdAt,
+                );
+            } else {
+                await enqueueCommentNotificationIntents(
+                    tx,
+                    ticket,
+                    comment.id,
+                    authorUserId,
+                    side,
+                );
+            }
             await createITTicketCommentAudit(
                 tx,
                 context,
@@ -379,6 +420,7 @@ async function postITTicketComment(
             side,
             idempotencyKey,
             requestHash,
+            waitForRequester,
         ));
         if (replay !== null) return replay;
         if (idempotencyRace) throw new ITTicketIdempotencyConflictError();
@@ -395,7 +437,10 @@ export function postITRequesterTicketComment(
     return postITTicketComment(context, input, options, ITTicketCommentKind.REQUESTER);
 }
 
-/** Operator entry point independently requires read ALL and comment ALL. */
+/**
+ * Operator entry point independently requires read ALL and comment ALL, plus
+ * manage ALL when `waitForRequester` also moves the Ticket to WAITING_REQUESTER.
+ */
 export function postITOperatorTicketComment(
     context: ITAuthorizationContext,
     input: unknown,

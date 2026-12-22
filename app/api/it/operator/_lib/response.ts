@@ -4,7 +4,9 @@ import { forbidden, jsonError, notFound } from "@/lib/ssot/http";
 import { IT_TICKET_DATABASE_INT_MAX } from "@/modules/it";
 import {
     ITCapabilityDeniedError,
+    ITTicketAlreadyAssignedError,
     ITTicketAssigneeNotEligibleError,
+    ITTicketAssignmentTerminalError,
     ITTicketCategoryInactiveError,
     ITTicketCategoryNotFoundError,
     ITTicketIdempotencyConflictError,
@@ -52,6 +54,8 @@ export function mapITOperatorRouteError(error: unknown): NextResponse | null {
     }
     if (
         error instanceof ITTicketAssigneeNotEligibleError
+        || error instanceof ITTicketAlreadyAssignedError
+        || error instanceof ITTicketAssignmentTerminalError
         || error instanceof ITTicketCategoryInactiveError
         || error instanceof ITTicketInvalidTransitionError
         || error instanceof ITTicketPriorityTerminalError

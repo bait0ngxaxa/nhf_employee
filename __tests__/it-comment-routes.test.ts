@@ -35,6 +35,7 @@ import { POST as postRequesterComment } from "@/app/api/it/tickets/[ticketId]/co
 import { POST as postOperatorComment } from "@/app/api/it/operator/tickets/[ticketId]/comments/route";
 import {
     ITTicketAttachmentValidationError,
+    ITTicketInvalidTransitionError,
     ITTicketNotCommentableError,
 } from "@/modules/it";
 import { trustedNextRequest } from "@/__tests__/helpers/trusted-mutation";
@@ -314,5 +315,65 @@ describe.each([
         } finally {
             log.mockRestore();
         }
+    });
+});
+
+describe("asking the requester and waiting", () => {
+    const params = { params: Promise.resolve({ ticketId: "19" }) };
+    const body = "ขอรุ่นเครื่องพิมพ์";
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.requireApiSession.mockResolvedValue({ ok: true, user, session: { user } });
+        mocks.buildContext.mockResolvedValue(actorContext);
+        mocks.preAuthLimit.mockReturnValue(null);
+        mocks.authenticatedLimit.mockReturnValue(null);
+        mocks.operatorPost.mockResolvedValue({ comment, replayed: false });
+    });
+
+    it("passes the operator flag from JSON and multipart", async () => {
+        const requests = [
+            jsonRequest(true, { body, waitForRequester: true }),
+            multipartRequest(true, [["body", body], ["waitForRequester", "true"], ["attachments", image()]]),
+        ];
+        for (const request of requests) {
+            expect((await postOperatorComment(request, params)).status).toBe(201);
+            expect(mocks.operatorPost.mock.lastCall?.[1])
+                .toEqual({ ticketId: 19, body, waitForRequester: true });
+        }
+        expect(mocks.operatorPost.mock.lastCall?.[2].attachments).toHaveLength(1);
+        expect(mocks.wakeOutbox).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not wake the outbox for a replay and explains an invalid transition", async () => {
+        mocks.operatorPost.mockResolvedValueOnce({ comment, replayed: true });
+        const replay = await postOperatorComment(jsonRequest(true, { body, waitForRequester: true }), params);
+        expect(replay.status).toBe(200);
+
+        mocks.operatorPost.mockRejectedValueOnce(new ITTicketInvalidTransitionError());
+        const rejected = await postOperatorComment(jsonRequest(true, { body, waitForRequester: true }), params);
+        expect(rejected.status).toBe(409);
+        expect(await rejected.json()).toMatchObject({ code: "INVALID_TRANSITION" });
+        expect(mocks.wakeOutbox).not.toHaveBeenCalled();
+    });
+
+    it("rejects every other flag value, and the flag itself from a requester", async () => {
+        const operatorRequests = [
+            ...[false, "true", 1, null].map((waitForRequester) => jsonRequest(true, { body, waitForRequester })),
+            ...["false", "TRUE", "1", ""].map((value) =>
+                multipartRequest(true, [["body", body], ["waitForRequester", value]])),
+            multipartRequest(true, [["body", body], ["waitForRequester", "true"], ["waitForRequester", "true"]]),
+        ];
+        for (const request of operatorRequests) {
+            expect((await postOperatorComment(request, params)).status).toBe(400);
+        }
+        for (const request of [
+            jsonRequest(false, { body, waitForRequester: true }),
+            multipartRequest(false, [["body", body], ["waitForRequester", "true"]]),
+        ]) {
+            expect((await postRequesterComment(request, params)).status).toBe(400);
+        }
+        expect(mocks.operatorPost).not.toHaveBeenCalled();
+        expect(mocks.requesterPost).not.toHaveBeenCalled();
     });
 });

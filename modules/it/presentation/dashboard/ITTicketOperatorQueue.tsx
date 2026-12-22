@@ -20,6 +20,7 @@ import {
     selectITOperatorQueueView,
     withoutITOperatorQueueAssignment,
 } from "./operator-queue-views";
+import { useITTicketClaim } from "./useITTicketClaim";
 import { useITOperatorQueue, type ITLoadedOperatorQueue } from "./useITOperatorQueue";
 
 const UNMATCHED_VIEW_LABEL = "ผลการค้นหา";
@@ -106,10 +107,13 @@ function QueueEmpty({ filters, onClear, onSearchAll }: {
 
 export function ITTicketOperatorQueue({
     embedded = false,
+    canManageTickets = false,
     filters,
     onFiltersChange,
 }: {
     readonly embedded?: boolean;
+    /** Shows the claim buttons; the claim API still authorizes every request. */
+    readonly canManageTickets?: boolean;
     /** Validated URL filters; the queue API still validates and authorizes them. */
     readonly filters: ITOperatorQueueFilters;
     readonly onFiltersChange: (next: ITOperatorQueueFilters, history: "push" | "replace") => void;
@@ -120,6 +124,11 @@ export function ITTicketOperatorQueue({
     } = useITOperatorQueue(filters);
     const [searchKey, setSearchKey] = useState(0);
     const headingRef = useRef<HTMLHeadingElement>(null);
+    const { claimingTicketId, denied: claimDenied, claim } = useITTicketClaim((result) => {
+        // The pressed button was disabled while pending and its row may be gone.
+        headingRef.current?.focus();
+        if (result.reload) reload();
+    });
     // The URL follows a change asynchronously; the next change builds on the latest request.
     const latestFiltersRef = useRef(filters);
     useEffect(() => {
@@ -146,7 +155,7 @@ export function ITTicketOperatorQueue({
     const heading = queue ? getQueueHeading(queue) : null;
 
     return (
-        <section className={embedded ? "" : "min-h-[calc(100dvh-6rem)]"}>
+        <section data-navigation-submitting={claimingTicketId !== null} className={embedded ? "" : "min-h-[calc(100dvh-6rem)]"}>
             <div className="mx-auto max-w-7xl space-y-4">
                 {!embedded ? (
                     <h1 data-page-heading tabIndex={-1} className="text-2xl font-bold tracking-tight text-content-heading [overflow-wrap:anywhere] md:text-3xl">
@@ -235,6 +244,11 @@ export function ITTicketOperatorQueue({
                                     tickets={queue.tickets}
                                     filters={queue.filters}
                                     nowMs={queue.loadedAtMs}
+                                    claim={canManageTickets && !claimDenied ? {
+                                        claimingTicketId,
+                                        disabled: claimingTicketId !== null || refreshing,
+                                        onClaim: claim,
+                                    } : undefined}
                                 />
                             )}
                         </div>

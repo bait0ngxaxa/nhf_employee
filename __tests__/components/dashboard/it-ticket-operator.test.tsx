@@ -46,6 +46,11 @@ const operatorCapabilities: ITPresentationCapabilities = {
     canManageTickets: true,
 };
 
+const fullCapabilities: ITPresentationCapabilities = {
+    ...operatorCapabilities,
+    canCommentAllTickets: true,
+};
+
 const ticket: ITOperatorTicket = {
     id: 19,
     type: "INCIDENT",
@@ -69,6 +74,12 @@ const ticket: ITOperatorTicket = {
     updatedAt: "2026-09-02T02:00:00.000Z",
     resolvedAt: null,
 };
+
+const triaged = {
+    triagedAt: "2026-09-02T02:00:00.000Z",
+    isTriaged: true,
+    triagedBy: { userId: 51, displayName: "สมชาย ใจดี" },
+} as const;
 
 const reference: ITOperatorReferenceData = {
     categories: IT_TICKET_CATEGORY_SEEDS.map(({ key, name }, index) => ({
@@ -467,9 +478,9 @@ describe("IT operator queue views", () => {
 
 describe("IT operator Ticket detail presentation", () => {
     it.each([
-        ["OPEN", ["เริ่มดำเนินการ", "ยกเลิก"]],
-        ["IN_PROGRESS", ["รอข้อมูลจากผู้แจ้ง", "ทำเครื่องหมายว่าแก้ไขแล้ว", "ยกเลิก"]],
-        ["WAITING_REQUESTER", ["กลับมาดำเนินการ", "ยกเลิก"]],
+        ["OPEN", ["รับงานและเริ่มดำเนินการ", "ยกเลิก Ticket"]],
+        ["IN_PROGRESS", ["รับงาน", "ถามผู้แจ้ง", "ทำเครื่องหมายว่าแก้ไขแล้ว", "ยกเลิก Ticket"]],
+        ["WAITING_REQUESTER", ["รับงาน", "กลับมาดำเนินการ", "ยกเลิก Ticket"]],
         ["RESOLVED", ["เปิดงานอีกครั้ง", "ปิดงาน"]],
         ["CLOSED", []],
         ["CANCELLED", []],
@@ -482,14 +493,16 @@ describe("IT operator Ticket detail presentation", () => {
                 return detailResponse({ ...ticket, status });
             });
 
-            render(<ITTicketOperatorDetail ticketId={19} capabilities={operatorCapabilities} />);
+            render(<ITTicketOperatorDetail ticketId={19} capabilities={fullCapabilities} />);
 
             expect(await screen.findByRole("heading", { name: ticket.title })).toBeInTheDocument();
             const actionLabels = [
+                "รับงานและเริ่มดำเนินการ",
+                "รับงาน",
                 "เริ่มดำเนินการ",
-                "รอข้อมูลจากผู้แจ้ง",
+                "ถามผู้แจ้ง",
                 "ทำเครื่องหมายว่าแก้ไขแล้ว",
-                "ยกเลิก",
+                "ยกเลิก Ticket",
                 "กลับมาดำเนินการ",
                 "เปิดงานอีกครั้ง",
                 "ปิดงาน",
@@ -503,10 +516,10 @@ describe("IT operator Ticket detail presentation", () => {
                 }
             }
             if (status === "CLOSED" || status === "CANCELLED") {
-                expect(screen.getByLabelText("ระดับความสำคัญ")).toBeDisabled();
-                expect(screen.getByRole("button", { name: "ยืนยัน Priority" })).toBeDisabled();
+                expect(screen.getByLabelText("Priority")).toBeDisabled();
+                expect(screen.getByRole("button", { name: "บันทึก" })).toBeDisabled();
             } else {
-                expect(screen.getByLabelText("ระดับความสำคัญ")).toBeEnabled();
+                expect(screen.getByLabelText("Priority")).toBeEnabled();
             }
             expect(screen.queryByRole("combobox", { name: "สถานะ" })).not.toBeInTheDocument();
         },
@@ -567,10 +580,10 @@ describe("IT operator Ticket detail presentation", () => {
         render(<ITTicketOperatorDetail ticketId={19} capabilities={operatorCapabilities} />);
         expect(await screen.findByRole("heading", { name: ticket.title })).toBeInTheDocument();
         expect(screen.getAllByText("P2 — ปกติ", { selector: "span" })).toHaveLength(1);
-        expect(screen.getByText("ยังไม่ประเมิน")).toBeInTheDocument();
-        expect(screen.queryByLabelText("เหตุผลการเปลี่ยน Priority")).not.toBeInTheDocument();
+        expect(screen.getByText("ยังไม่ประเมิน — เมื่อบันทึก จะถือว่ายืนยัน Priority นี้")).toBeInTheDocument();
+        expect(screen.queryByLabelText("เหตุผลที่เปลี่ยน Priority")).not.toBeInTheDocument();
 
-        const confirmButton = screen.getByRole("button", { name: "ยืนยัน Priority" });
+        const confirmButton = screen.getByRole("button", { name: "บันทึก" });
         fireEvent.click(confirmButton);
         await waitFor(() => expect(patchBodies).toHaveLength(1));
         expect(confirmButton).toBeDisabled();
@@ -595,17 +608,19 @@ describe("IT operator Ticket detail presentation", () => {
                 },
             }));
         });
-        await waitFor(() => expect(toast.success).toHaveBeenCalledWith("ยืนยัน Priority แล้ว"));
-        expect(await screen.findByText(/ประเมินแล้ว · สมชาย ใจดี/)).toBeInTheDocument();
+        await waitFor(() => expect(toast.success).toHaveBeenCalledWith("บันทึกการประเมินและมอบหมายแล้ว"));
+        expect(await screen.findByText(/^ประเมินแล้วโดย สมชาย ใจดี · /)).toBeInTheDocument();
 
-        fireEvent.change(screen.getByLabelText("ระดับความสำคัญ"), {
+        fireEvent.change(screen.getByLabelText("Priority"), {
             target: { value: "P1" },
         });
-        const reasonInput = screen.getByLabelText("เหตุผลการเปลี่ยน Priority");
-        expect(screen.getByText("กรุณาระบุเหตุผลก่อนบันทึก (ไม่เกิน 500 ตัวอักษร)"))
-            .toBeInTheDocument();
-        const saveButton = screen.getByRole("button", { name: "บันทึก Priority" });
-        expect(saveButton).toBeDisabled();
+        const reasonInput = screen.getByLabelText("เหตุผลที่เปลี่ยน Priority");
+        const saveButton = screen.getByRole("button", { name: "บันทึก" });
+        expect(saveButton).toBeEnabled();
+        fireEvent.click(saveButton);
+        expect(reasonInput).toHaveFocus();
+        expect(reasonInput).toHaveAccessibleDescription(/กรุณาระบุเหตุผลที่เปลี่ยน Priority ก่อนบันทึก/);
+        expect(patchBodies).toHaveLength(1);
         fireEvent.change(reasonInput, { target: { value: "กระทบผู้ใช้หลายคน" } });
         expect(saveButton).toBeEnabled();
         fireEvent.click(saveButton);
@@ -615,9 +630,10 @@ describe("IT operator Ticket detail presentation", () => {
             reason: "กระทบผู้ใช้หลายคน",
             expectedVersion: 5,
         });
-        await waitFor(() => expect(toast.success).toHaveBeenCalledWith("บันทึก Priority แล้ว"));
+        await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
         expect(await screen.findByText("P1 — สูง", { selector: "span" })).toBeInTheDocument();
         expect(toast.success).toHaveBeenCalledTimes(2);
+        expect(toast.success).toHaveBeenLastCalledWith("บันทึกการประเมินและมอบหมายแล้ว");
     });
 
     it.each([
@@ -642,8 +658,9 @@ describe("IT operator Ticket detail presentation", () => {
         render(<ITTicketOperatorDetail ticketId={19} capabilities={capabilities} />);
 
         expect(await screen.findByRole("heading", { name: ticket.title })).toBeInTheDocument();
-        expect(screen.getByText("P2 — ปกติ")).toBeInTheDocument();
-        expect(screen.queryByLabelText("ระดับความสำคัญ")).not.toBeInTheDocument();
+        expect(screen.getByText("P2 — ปกติ", { selector: "span" })).toBeInTheDocument();
+        expect(screen.getByText("P2 — ปกติ", { selector: "dd" })).toBeInTheDocument();
+        expect(screen.queryByLabelText("Priority")).not.toBeInTheDocument();
         if (commentable) {
             expect(await screen.findByLabelText("ตอบกลับ")).toBeInTheDocument();
         } else {
@@ -708,6 +725,7 @@ describe("IT operator Ticket detail presentation", () => {
 
         const categorizedTicket: ITOperatorTicket = {
             ...ticket,
+            ...triaged,
             category: { ...selectedCategory, isActive: true },
             version: 5,
         };
@@ -737,9 +755,9 @@ describe("IT operator Ticket detail presentation", () => {
                         version: patchCount === 1 ? 5 : 6,
                         status: "OPEN",
                         priority: "P2",
-                        triagedAt: null,
-                        triagedByUserId: null,
-                        isTriaged: false,
+                        triagedAt: triaged.triagedAt,
+                        triagedByUserId: 51,
+                        isTriaged: true,
                         assignedToUserId: null,
                         categoryId: patchCount === 1 ? selectedCategory.id : null,
                         updatedAt: "2026-09-03T02:00:00.000Z",
@@ -756,7 +774,7 @@ describe("IT operator Ticket detail presentation", () => {
 
         render(<ITTicketOperatorDetail ticketId={19} capabilities={operatorCapabilities} />);
 
-        const categorySelector = await screen.findByRole("combobox", { name: "หมวดหมู่ Ticket" });
+        const categorySelector = await screen.findByRole("combobox", { name: "หมวดหมู่" });
         expect(within(categorySelector).getAllByRole("option").map((option) => option.textContent))
             .toEqual([
                 "ไม่จัดหมวดหมู่",
@@ -766,61 +784,58 @@ describe("IT operator Ticket detail presentation", () => {
 
         fireEvent.change(categorySelector, { target: { value: String(selectedCategory.id) } });
         expect(categorySelector).toHaveValue(String(selectedCategory.id));
-        fireEvent.click(screen.getByRole("button", { name: "บันทึกหมวดหมู่" }));
+        fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
 
         await waitFor(() => expect(patchBodies).toHaveLength(1));
-        await waitFor(() => expect(toast.success).toHaveBeenCalledWith("บันทึกหมวดหมู่แล้ว"));
-        expect(screen.queryByText("บันทึกหมวดหมู่แล้ว")).not.toBeInTheDocument();
-        expect(patchRoutes).toEqual([expect.stringContaining("/category")]);
-        expect(patchBodies[0]).toEqual({ categoryId: selectedCategory.id, expectedVersion: 4 });
+        await waitFor(() => expect(toast.success).toHaveBeenCalledWith("บันทึกการประเมินและมอบหมายแล้ว"));
+        expect(screen.queryByText("บันทึกการประเมินและมอบหมายแล้ว")).not.toBeInTheDocument();
+        expect(patchRoutes).toEqual([expect.stringContaining("/triage")]);
+        expect(patchBodies[0]).toEqual({ priority: "P2", categoryId: selectedCategory.id, expectedVersion: 4 });
         await waitFor(() => expect(detailReadCount).toBe(2));
         expect(categorySelector).toHaveValue(String(selectedCategory.id));
 
         fireEvent.change(categorySelector, { target: { value: "" } });
         expect(categorySelector).toHaveValue("");
-        fireEvent.click(screen.getByRole("button", { name: "บันทึกหมวดหมู่" }));
+        fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
 
         await waitFor(() => expect(patchBodies).toHaveLength(2));
         expect(patchBodies[1]).toEqual({ categoryId: null, expectedVersion: 5 });
         await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
-        expect(toast.success).toHaveBeenNthCalledWith(2, "บันทึกหมวดหมู่แล้ว");
+        expect(toast.success).toHaveBeenNthCalledWith(2, "บันทึกการประเมินและมอบหมายแล้ว");
         await waitFor(() => expect(detailReadCount).toBe(3));
         expect(categorySelector).toHaveValue("");
-        expect(screen.queryByText("บันทึกหมวดหมู่แล้ว")).not.toBeInTheDocument();
+        expect(screen.queryByText("บันทึกการประเมินและมอบหมายแล้ว")).not.toBeInTheDocument();
         expect(screen.queryByText(/รุ่น|version|revision/i)).not.toBeInTheDocument();
     });
 
-    it("keeps assignment and category saves disabled until the selection differs from the Ticket", async () => {
+    it("keeps the save of a triaged Ticket disabled until a selection differs from the Ticket", async () => {
         let patchCount = 0;
         mockApiImplementation(async (input, init) => {
             if (String(input).includes("/reference")) return referenceResponse();
             if (String(input).includes("/activity")) return activityResponse();
             if (init?.method === "PATCH") patchCount += 1;
-            return detailResponse(ticket);
+            return detailResponse({ ...ticket, ...triaged });
         });
 
         render(<ITTicketOperatorDetail ticketId={19} capabilities={operatorCapabilities} />);
 
         await screen.findByRole("option", { name: "สมชาย ใจดี" });
-        const assigneeSelector = screen.getByRole("combobox", { name: "ผู้รับผิดชอบ Ticket" });
-        const categorySelector = screen.getByRole("combobox", { name: "หมวดหมู่ Ticket" });
-        const assignmentSave = screen.getByRole("button", { name: "บันทึกผู้รับผิดชอบ" });
-        const categorySave = screen.getByRole("button", { name: "บันทึกหมวดหมู่" });
+        const assigneeSelector = screen.getByRole("combobox", { name: "ผู้รับผิดชอบ" });
+        const categorySelector = screen.getByRole("combobox", { name: "หมวดหมู่" });
+        const save = screen.getByRole("button", { name: "บันทึก" });
 
-        expect(assignmentSave).toBeDisabled();
-        expect(categorySave).toBeDisabled();
-        fireEvent.click(assignmentSave);
-        fireEvent.click(categorySave);
+        expect(save).toBeDisabled();
+        fireEvent.click(save);
 
         fireEvent.change(assigneeSelector, { target: { value: "51" } });
-        fireEvent.change(categorySelector, { target: { value: String(reference.categories[0].id) } });
-        expect(assignmentSave).toBeEnabled();
-        expect(categorySave).toBeEnabled();
-
+        expect(save).toBeEnabled();
         fireEvent.change(assigneeSelector, { target: { value: "" } });
+        expect(save).toBeDisabled();
+        fireEvent.change(categorySelector, { target: { value: String(reference.categories[0].id) } });
+        expect(save).toBeEnabled();
         fireEvent.change(categorySelector, { target: { value: "" } });
-        expect(assignmentSave).toBeDisabled();
-        expect(categorySave).toBeDisabled();
+        expect(save).toBeDisabled();
+        fireEvent.click(save);
         expect(patchCount).toBe(0);
     });
 
@@ -837,10 +852,10 @@ describe("IT operator Ticket detail presentation", () => {
         render(<ITTicketOperatorDetail ticketId={19} capabilities={operatorCapabilities} />);
 
         await screen.findByRole("option", { name: "สมชาย ใจดี" });
-        fireEvent.change(screen.getByRole("combobox", { name: "ผู้รับผิดชอบ Ticket" }), {
+        fireEvent.change(screen.getByRole("combobox", { name: "ผู้รับผิดชอบ" }), {
             target: { value: "51" },
         });
-        fireEvent.click(screen.getByRole("button", { name: "บันทึกผู้รับผิดชอบ" }));
+        fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
 
         await waitFor(() => expect(toast.error).toHaveBeenCalledWith("ไม่สามารถบันทึกข้อมูลได้ในขณะนี้"));
         expect(toast.error).toHaveBeenCalledTimes(1);
@@ -868,9 +883,9 @@ describe("IT operator Ticket detail presentation", () => {
 
         render(<ITTicketOperatorDetail ticketId={19} capabilities={operatorCapabilities} />);
 
-        const categorySelector = await screen.findByRole("combobox", { name: "หมวดหมู่ Ticket" });
+        const categorySelector = await screen.findByRole("combobox", { name: "หมวดหมู่" });
         fireEvent.change(categorySelector, { target: { value: "1" } });
-        fireEvent.click(screen.getByRole("button", { name: "บันทึกหมวดหมู่" }));
+        fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
 
         await waitFor(() => expect(toast.error).toHaveBeenCalledWith("หมวดหมู่ที่เลือกไม่สามารถใช้งานได้"));
         await waitFor(() => expect(referenceReadCount).toBe(2));
@@ -898,9 +913,9 @@ describe("IT operator Ticket detail presentation", () => {
 
         render(<ITTicketOperatorDetail ticketId={19} capabilities={operatorCapabilities} />);
 
-        const assigneeSelector = await screen.findByRole("combobox", { name: "ผู้รับผิดชอบ Ticket" });
+        const assigneeSelector = await screen.findByRole("combobox", { name: "ผู้รับผิดชอบ" });
         fireEvent.change(assigneeSelector, { target: { value: "51" } });
-        fireEvent.click(screen.getByRole("button", { name: "บันทึกผู้รับผิดชอบ" }));
+        fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
 
         await waitFor(() => expect(toast.error).toHaveBeenCalledWith("ผู้รับผิดชอบที่เลือกไม่พร้อมใช้งาน"));
         await waitFor(() => expect(referenceReadCount).toBe(2));
@@ -921,10 +936,10 @@ describe("IT operator Ticket detail presentation", () => {
         render(<ITTicketOperatorDetail ticketId={19} capabilities={operatorCapabilities} />);
 
         await screen.findByRole("option", { name: "สมชาย ใจดี" });
-        fireEvent.change(screen.getByRole("combobox", { name: "ผู้รับผิดชอบ Ticket" }), {
+        fireEvent.change(screen.getByRole("combobox", { name: "ผู้รับผิดชอบ" }), {
             target: { value: "51" },
         });
-        fireEvent.click(screen.getByRole("button", { name: "บันทึกผู้รับผิดชอบ" }));
+        fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
 
         const accessWarning = await screen.findByText(
             "สิทธิ์หรือสถานะพนักงานเปลี่ยนแปลง จึงปิดการดำเนินการไว้ กรุณาโหลดหน้าใหม่เพื่อตรวจสอบสิทธิ์ปัจจุบัน",
@@ -934,7 +949,7 @@ describe("IT operator Ticket detail presentation", () => {
         );
         expect(toast.error).toHaveBeenCalledWith("บัญชีนี้บันทึกการเปลี่ยนแปลง IT Ticket ไม่ได้");
         expect(toast.error).toHaveBeenCalledTimes(1);
-        expect(screen.queryByRole("heading", { name: "ดำเนินการกับ Ticket" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("heading", { name: "ขั้นต่อไป" })).not.toBeInTheDocument();
         expect(screen.queryByText("internal authorization detail")).not.toBeInTheDocument();
     });
 
@@ -975,7 +990,7 @@ describe("IT operator Ticket detail presentation", () => {
         expect(screen.getByRole("button", { name: "โหลดตัวเลือกอีกครั้ง" })).toBeInTheDocument();
         expect(toast.error).not.toHaveBeenCalled();
         fireEvent.click(screen.getByRole("button", { name: "โหลดตัวเลือกอีกครั้ง" }));
-        expect(await screen.findByRole("combobox", { name: "หมวดหมู่ Ticket" })).toBeInTheDocument();
+        expect(await screen.findByRole("combobox", { name: "หมวดหมู่" })).toBeInTheDocument();
     });
 
     it("keeps a read-only ALL operator from receiving mutation controls", async () => {
@@ -990,10 +1005,10 @@ describe("IT operator Ticket detail presentation", () => {
             "href",
             "/dashboard/it?itTab=queue",
         );
-        expect(screen.getByText("แผนกตัวอย่าง")).toBeInTheDocument();
+        expect(screen.getByText(/^#19 · .*แผนกตัวอย่าง/)).toBeInTheDocument();
         expect(screen.getByText("หน้าเข้าสู่ระบบแสดงข้อผิดพลาด")).toBeInTheDocument();
         expect(screen.queryByText("รุ่น 4")).not.toBeInTheDocument();
-        expect(screen.queryByRole("heading", { name: "ดำเนินการกับ Ticket" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("heading", { name: "ขั้นต่อไป" })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "เริ่มดำเนินการ" })).not.toBeInTheDocument();
     });
 
@@ -1011,7 +1026,7 @@ describe("IT operator Ticket detail presentation", () => {
 
         expect(await screen.findByLabelText("ตอบกลับ")).toBeInTheDocument();
         expect(await screen.findByText("ผู้ดำเนินการ: อารี ใจเย็น")).toBeInTheDocument();
-        expect(screen.queryByRole("heading", { name: "ดำเนินการกับ Ticket" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("heading", { name: "ขั้นต่อไป" })).not.toBeInTheDocument();
     });
 
     it("does not show a reply composer for manage ALL without comment ALL", async () => {
@@ -1021,7 +1036,7 @@ describe("IT operator Ticket detail presentation", () => {
 
         render(<ITTicketOperatorDetail ticketId={19} capabilities={operatorCapabilities} />);
 
-        expect(await screen.findByRole("heading", { name: "ดำเนินการกับ Ticket" })).toBeInTheDocument();
+        expect(await screen.findByRole("heading", { name: "ขั้นต่อไป" })).toBeInTheDocument();
         expect(screen.queryByText("รุ่น 4")).not.toBeInTheDocument();
         expect(screen.queryByText(/ทุกการบันทึกใช้รุ่น/)).not.toBeInTheDocument();
         expect(screen.queryByLabelText("ตอบกลับ")).not.toBeInTheDocument();
@@ -1166,11 +1181,11 @@ describe("IT operator Ticket detail presentation", () => {
         render(<ITTicketOperatorDetail ticketId={19} capabilities={operatorCapabilities} />);
 
         expect(await screen.findByText("ผู้ดำเนินการ: อารี ใจเย็น")).toBeInTheDocument();
-        fireEvent.change(screen.getByRole("combobox", { name: "ผู้รับผิดชอบ Ticket" }), {
+        fireEvent.change(screen.getByRole("combobox", { name: "ผู้รับผิดชอบ" }), {
             target: { value: "" },
         });
-        fireEvent.click(screen.getByRole("button", { name: "บันทึกผู้รับผิดชอบ" }));
-        await waitFor(() => expect(screen.getByRole("button", { name: "บันทึกผู้รับผิดชอบ" })).toBeEnabled());
+        fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
+        await waitFor(() => expect(screen.getByRole("button", { name: "บันทึก" })).toBeEnabled());
 
         expect(patchCount).toBe(1);
         expect(detailReadCount).toBe(2);
@@ -1236,10 +1251,9 @@ describe("IT operator Ticket detail presentation", () => {
 
         render(<ITTicketOperatorDetail ticketId={19} capabilities={operatorCapabilities} />);
 
-        expect(await screen.findByLabelText("ผู้รับผิดชอบ Ticket")).toBeInTheDocument();
-        expect(screen.getByLabelText("หมวดหมู่ Ticket")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "บันทึกผู้รับผิดชอบ" })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "บันทึกหมวดหมู่" })).toBeInTheDocument();
+        expect(await screen.findByLabelText("ผู้รับผิดชอบ")).toBeInTheDocument();
+        expect(screen.getByLabelText("หมวดหมู่")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "บันทึก" })).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "ปิดงานแล้ว" })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "ยกเลิกแล้ว" })).not.toBeInTheDocument();
 
@@ -1250,7 +1264,7 @@ describe("IT operator Ticket detail presentation", () => {
         expect(await screen.findByRole("alert")).toHaveTextContent(
             "Ticket นี้มีการเปลี่ยนแปลงจากผู้ใช้อื่น ระบบโหลดข้อมูลล่าสุดแล้ว กรุณาตรวจสอบข้อมูลก่อนดำเนินการต่อ",
         );
-        await waitFor(() => expect(screen.getByLabelText("ผู้รับผิดชอบ Ticket")).toHaveValue("62"));
+        await waitFor(() => expect(screen.getByLabelText("ผู้รับผิดชอบ")).toHaveValue("62"));
         const conflictAlert = screen.getByRole("alert");
         expect(conflictAlert).toHaveTextContent(
             "Ticket นี้มีการเปลี่ยนแปลงจากผู้ใช้อื่น ระบบโหลดข้อมูลล่าสุดแล้ว กรุณาตรวจสอบข้อมูลก่อนดำเนินการต่อ",
@@ -1264,26 +1278,25 @@ describe("IT operator Ticket detail presentation", () => {
         expect(await within(activity).findByText("เริ่มดำเนินการ")).toBeInTheDocument();
         expect(within(activity).getByText("ผู้ดำเนินการ: เจ้าหน้าที่อีกคน")).toBeInTheDocument();
         expect(activityReadCount).toBe(2);
-        expect(screen.getByRole("button", { name: "รอข้อมูลจากผู้แจ้ง" })).toBeDisabled();
-        expect(screen.getByRole("button", { name: "บันทึกผู้รับผิดชอบ" })).toBeDisabled();
-        expect(screen.getByRole("button", { name: "บันทึกหมวดหมู่" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "ทำเครื่องหมายว่าแก้ไขแล้ว" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "บันทึก" })).toBeDisabled();
         expect(patchBodies[0]).toEqual({ targetStatus: "IN_PROGRESS", expectedVersion: 4 });
 
-        fireEvent.click(screen.getByRole("button", { name: "บันทึกผู้รับผิดชอบ" }));
+        fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
         expect(patchBodies).toHaveLength(1);
 
         fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบข้อมูลล่าสุดแล้ว" }));
-        fireEvent.change(screen.getByLabelText("ผู้รับผิดชอบ Ticket"), {
+        fireEvent.change(screen.getByLabelText("ผู้รับผิดชอบ"), {
             target: { value: "51" },
         });
-        fireEvent.click(screen.getByRole("button", { name: "บันทึกผู้รับผิดชอบ" }));
+        fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
 
         await waitFor(() => expect(patchBodies).toHaveLength(2));
-        expect(patchBodies[1]).toEqual({ assigneeUserId: 51, expectedVersion: 5 });
-        await waitFor(() => expect(toast.success).toHaveBeenCalledWith("บันทึกผู้รับผิดชอบแล้ว"));
+        expect(patchBodies[1]).toEqual({ priority: "P2", assigneeUserId: 51, expectedVersion: 5 });
+        await waitFor(() => expect(toast.success).toHaveBeenCalledWith("บันทึกการประเมินและมอบหมายแล้ว"));
         await waitFor(() => expect(detailReadCount).toBe(3));
         expect(toast.success).toHaveBeenCalledTimes(1);
-        expect(screen.queryByText("บันทึกผู้รับผิดชอบแล้ว")).not.toBeInTheDocument();
+        expect(screen.queryByText("บันทึกการประเมินและมอบหมายแล้ว")).not.toBeInTheDocument();
         expect(screen.queryByText(/รุ่น \d+/)).not.toBeInTheDocument();
     });
 
@@ -1332,15 +1345,14 @@ describe("IT operator Ticket detail presentation", () => {
             expect(toast.error).toHaveBeenCalledTimes(1);
             expect(sonnerToast.error.mock.calls.flat().join(" ")).not.toContain("internal server exception");
             expect(screen.queryByText("internal server exception")).not.toBeInTheDocument();
-            expect(screen.getByRole("button", { name: "รอข้อมูลจากผู้แจ้ง" })).toBeDisabled();
-            expect(screen.getByRole("button", { name: "บันทึกผู้รับผิดชอบ" })).toBeDisabled();
-            expect(screen.getByRole("button", { name: "บันทึกหมวดหมู่" })).toBeDisabled();
+            expect(screen.getByRole("button", { name: "ทำเครื่องหมายว่าแก้ไขแล้ว" })).toBeDisabled();
+            expect(screen.getByRole("button", { name: "บันทึก" })).toBeDisabled();
             expect(screen.queryByText(/รุ่น \d+/)).not.toBeInTheDocument();
             expect(toast.success).not.toHaveBeenCalled();
             expect(patchCount).toBe(1);
 
             fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบข้อมูลล่าสุดแล้ว" }));
-            expect(screen.getByRole("button", { name: "รอข้อมูลจากผู้แจ้ง" })).toBeEnabled();
+            expect(screen.getByRole("button", { name: "ทำเครื่องหมายว่าแก้ไขแล้ว" })).toBeEnabled();
             expect(patchCount).toBe(1);
         },
     );

@@ -71,6 +71,7 @@ export async function createITTicketCommentAttemptSignature(
     operator: boolean,
     body: string,
     files: readonly File[],
+    waitForRequester = false,
 ): Promise<string> {
     const attachments = await Promise.all(files.map(async (file) => {
         const sourceHash = await globalThis.crypto.subtle.digest("SHA-256", await readFileBytes(file));
@@ -81,7 +82,7 @@ export async function createITTicketCommentAttemptSignature(
             sourceSha256: toHex(sourceHash),
         };
     }));
-    return JSON.stringify({ ticketId, operator, body, attachments });
+    return JSON.stringify({ ticketId, operator, body, attachments, waitForRequester });
 }
 
 export async function createITTicketCreationAttemptSignature(

@@ -14,6 +14,8 @@ export const IT_TICKET_TITLE_MAX_LENGTH = 200;
 export const IT_TICKET_DESCRIPTION_MAX_LENGTH = 10_000;
 /** Technical safety bound pending an IT-specific product maximum. */
 export const IT_TICKET_COMMENT_MAX_LENGTH = IT_TICKET_DESCRIPTION_MAX_LENGTH;
+/** The message an operator must send the requester when cancelling a Ticket. */
+export const IT_TICKET_CANCEL_MESSAGE_MAX_LENGTH = 500;
 export const IT_TICKET_CONVERSATION_DEFAULT_LIMIT = 25;
 export const IT_TICKET_CONVERSATION_MAX_LIMIT = 100;
 export const IT_TICKET_ACTIVITY_DEFAULT_LIMIT = 25;

@@ -22,6 +22,7 @@ const itTicketNotificationPayloadBaseSchema = z.object({
         "REQUESTER_COMMENTED",
         "WAITING_REQUESTER",
         "RESOLVED",
+        "CANCELLED",
         "PRIORITY_ESCALATED",
     ]),
     priority: z.enum(["P0", "P1", "P2", "P3"]).optional(),
@@ -37,6 +38,7 @@ export const itTicketNotificationPayloadSchema =
             || payload.event === "ASSIGNED"
             || payload.event === "WAITING_REQUESTER"
             || payload.event === "RESOLVED"
+            || payload.event === "CANCELLED"
             || payload.event === "PRIORITY_ESCALATED";
         const audienceIsValid = payload.event === "CREATED"
             ? payload.audience === "OPERATOR_QUEUE"
@@ -45,6 +47,7 @@ export const itTicketNotificationPayloadSchema =
                 : payload.event === "OPERATOR_COMMENTED"
                     || payload.event === "WAITING_REQUESTER"
                     || payload.event === "RESOLVED"
+                    || payload.event === "CANCELLED"
                     ? payload.audience === "REQUESTER"
                     : payload.event === "PRIORITY_ESCALATED"
                         ? payload.audience === "ASSIGNEE"
@@ -92,6 +95,7 @@ export type ITTicketLineNotificationPayload = ITTicketNotificationPayloadV1 & {
         | "REQUESTER_COMMENTED"
         | "WAITING_REQUESTER"
         | "RESOLVED"
+        | "CANCELLED"
         | "PRIORITY_ESCALATED";
 };
 
@@ -107,6 +111,7 @@ export function isITTicketLineNotification(
         case "OPERATOR_COMMENTED":
         case "WAITING_REQUESTER":
         case "RESOLVED":
+        case "CANCELLED":
             return payload.audience === "REQUESTER";
         case "PRIORITY_ESCALATED":
             return payload.audience === "ASSIGNEE"

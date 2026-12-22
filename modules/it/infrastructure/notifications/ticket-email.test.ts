@@ -15,6 +15,7 @@ describe("IT Ticket Email composition", () => {
         ["REQUESTER_COMMENTED", "ASSIGNEE", { kind: "COMMENT", id: "comment-4" }, "[NHFapp][IT] ผู้ขอส่งข้อความใหม่ใน Ticket IT #123", "/dashboard/it/queue/123"],
         ["WAITING_REQUESTER", "REQUESTER", { kind: "EVENT", id: 5 }, "[NHFapp][IT] Ticket IT รอข้อมูลเพิ่มเติมจากคุณ #123", "/dashboard/it/123"],
         ["RESOLVED", "REQUESTER", { kind: "EVENT", id: 6 }, "[NHFapp][IT] Ticket IT ได้รับการแก้ไขแล้ว #123", "/dashboard/it/123"],
+        ["CANCELLED", "REQUESTER", { kind: "EVENT", id: 8 }, "[NHFapp][IT] Ticket IT ถูกยกเลิก #123", "/dashboard/it/123"],
         ["REQUESTER_COMMENTED", "OPERATOR_QUEUE", { kind: "COMMENT", id: "comment-7" }, "[NHFapp][IT] ผู้ขอส่งข้อความใหม่ใน Ticket IT #123", "/dashboard/it/queue/123"],
     ] as const)("composes concise content for %s / %s", (
         event,

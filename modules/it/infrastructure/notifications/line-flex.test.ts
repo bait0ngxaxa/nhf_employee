@@ -72,6 +72,16 @@ describe("IT Ticket personal LINE Flex message", () => {
             destination: "https://liff.line.me/nhfapp-liff-id/it/123",
         },
         {
+            event: "CANCELLED",
+            statusColor: NOTIFICATION_STATUS_COLORS.warning,
+            audience: "REQUESTER",
+            source: { kind: "EVENT", id: 456 },
+            title: "Ticket IT ถูกยกเลิก",
+            body: "IT ยกเลิกคำขอนี้ ดูเหตุผลได้ในรายละเอียด Ticket",
+            action: "เปิด Ticket",
+            destination: "https://liff.line.me/nhfapp-liff-id/it/123",
+        },
+        {
             event: "PRIORITY_ESCALATED",
             statusColor: NOTIFICATION_STATUS_COLORS.warning,
             audience: "OPERATOR_QUEUE",
