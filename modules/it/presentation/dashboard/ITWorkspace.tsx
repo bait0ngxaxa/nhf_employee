@@ -59,7 +59,10 @@ export function ITWorkspace({
     const queueFilters = useMemo(() => parseITOperatorQueueUrlFilters(searchParams), [searchParams]);
     const handleQueueFiltersChange = (next: ITOperatorQueueFilters, history: "push" | "replace"): void => {
         const params = writeITOperatorQueueUrlFilters(new URLSearchParams(searchParams.toString()), next);
-        router[history](`${pathname}?${params.toString()}`, { scroll: false });
+        const url = `${pathname}?${params.toString()}`;
+        // The page's server component does not depend on the queue parameters, so skip the server navigation.
+        if (history === "push") window.history.pushState(null, "", url);
+        else window.history.replaceState(null, "", url);
     };
     const handleReportStateChange = (next: ITAnalyticsReportState): void => {
         const params = writeITAnalyticsUrlState(new URLSearchParams(searchParams.toString()), next);

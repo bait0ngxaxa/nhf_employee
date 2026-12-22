@@ -115,6 +115,13 @@ afterEach(() => {
 });
 
 describe("IT unified workspace presentation", () => {
+    const originalUrl = window.location.href;
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        window.history.replaceState(null, "", originalUrl);
+    });
+
     it("renders the requester tab and safely replaces an inaccessible requested tab", async () => {
         mocks.search = "itTab=queue";
         render(<ITWorkspace capabilities={{ ...none, canReadOwnTickets: true }} />);
@@ -209,23 +216,30 @@ describe("IT unified workspace presentation", () => {
     });
 
     it("writes only the queue keys: push for a view or select change, replace for typing", async () => {
+        const pushState = vi.spyOn(window.history, "pushState");
+        const replaceState = vi.spyOn(window.history, "replaceState");
         mocks.search = "itTab=queue&reportPeriod=90D&queueStatus=ACTIVE&queueType=INCIDENT&queueSearch=old";
         render(<ITWorkspace capabilities={{ ...none, canReadAllTickets: true, canReadAnalytics: true }} />);
 
         fireEvent.click(await screen.findByRole("button", { name: "เปลี่ยนมุมมอง" }));
-        expect(mocks.replace).not.toHaveBeenCalled();
-        expect(mocks.push).toHaveBeenCalledExactlyOnceWith(
+        expect(replaceState).not.toHaveBeenCalled();
+        expect(pushState).toHaveBeenCalledExactlyOnceWith(
+            null,
+            "",
             "/dashboard/it?itTab=queue&reportPeriod=90D&queueStatus=HISTORY&queuePriority=P1",
-            { scroll: false },
         );
 
-        mocks.push.mockReset();
+        pushState.mockClear();
         fireEvent.click(screen.getByRole("button", { name: "พิมพ์ค้นหา" }));
-        expect(mocks.push).not.toHaveBeenCalled();
-        expect(mocks.replace).toHaveBeenCalledExactlyOnceWith(
+        expect(pushState).not.toHaveBeenCalled();
+        expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+            null,
+            "",
             `/dashboard/it?itTab=queue&reportPeriod=90D&queueStatus=ACTIVE&queueSearch=${encodeURIComponent("จอ")}`,
-            { scroll: false },
         );
+        // A router navigation would re-render the page on the server first.
+        expect(mocks.push).not.toHaveBeenCalled();
+        expect(mocks.replace).not.toHaveBeenCalled();
     });
 
     it("keeps the queue mounted when its URL filters change", async () => {
