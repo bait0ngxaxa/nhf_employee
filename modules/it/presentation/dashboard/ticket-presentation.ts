@@ -10,6 +10,7 @@ import {
     type ITTicketConversationItem,
     type ITTicketConversationPage,
     type ITAssignableOperator,
+    type ITOperatorQueueViewCounts,
     type ITOperatorReferenceData,
     type ITOperatorTicket,
     type ITOperatorTicketList,
@@ -228,17 +229,38 @@ export function parseITOperatorTicketDetail(value: unknown): ITOperatorTicketDet
     };
 }
 
+function isNonNegativeSafeInteger(value: unknown): value is number {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function parseITOperatorQueueViewCounts(value: unknown): ITOperatorQueueViewCounts | null {
+    if (!isITTicketResponseRecord(value)
+        || !isNonNegativeSafeInteger(value.unclaimed)
+        || !isNonNegativeSafeInteger(value.mine)
+        || !isNonNegativeSafeInteger(value.waitingRequester)
+        || !isNonNegativeSafeInteger(value.awaitingClosure)
+        || !isNonNegativeSafeInteger(value.active)) {
+        return null;
+    }
+    return {
+        unclaimed: value.unclaimed,
+        mine: value.mine,
+        waitingRequester: value.waitingRequester,
+        awaitingClosure: value.awaitingClosure,
+        active: value.active,
+    };
+}
+
 export function parseITOperatorTicketList(value: unknown): ITOperatorTicketList | null {
     if (!isITTicketResponseRecord(value)
         || value.success !== true
         || !Array.isArray(value.tickets)
         || (value.nextCursor !== null && typeof value.nextCursor !== "string")
-        || !isPositiveSafeInteger(value.limit)
-        || typeof value.awaitingClosureCount !== "number"
-        || !Number.isSafeInteger(value.awaitingClosureCount)
-        || value.awaitingClosureCount < 0) {
+        || !isPositiveSafeInteger(value.limit)) {
         return null;
     }
+    const viewCounts = parseITOperatorQueueViewCounts(value.viewCounts);
+    if (viewCounts === null) return null;
     if (value.limit > IT_OPERATOR_QUEUE_MAX_LIMIT || value.tickets.length > value.limit) {
         return null;
     }
@@ -250,7 +272,7 @@ export function parseITOperatorTicketList(value: unknown): ITOperatorTicketList 
         tickets: tickets.filter((ticket): ticket is ITOperatorTicket => ticket !== null),
         nextCursor: value.nextCursor,
         limit: value.limit,
-        awaitingClosureCount: value.awaitingClosureCount,
+        viewCounts,
     };
 }
 
@@ -443,12 +465,20 @@ export function formatITTicketDate(value: string): string {
     }).format(date);
 }
 
-/** Shows elapsed age from creation; this is informational, not an SLA measure. */
-export function formatITTicketAge(createdAt: string, nowMs: number = Date.now()): string {
-    const createdAtMs = Date.parse(createdAt);
-    if (Number.isNaN(createdAtMs)) return "ไม่ระบุ";
-    const elapsedDays = Math.floor(Math.max(0, nowMs - createdAtMs) / 86_400_000);
-    return elapsedDays === 0 ? "ค้างไม่ถึง 1 วัน" : `ค้าง ${elapsedDays} วัน`;
+export function formatITTicketDay(value: string): string {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "ไม่ระบุ" : IT_TICKET_ACTIVITY_DATE_FORMATTER.format(date);
+}
+
+/** Completed units elapsed since a date; informational, not an SLA measure. */
+export function formatITTicketElapsed(since: string, nowMs: number = Date.now()): string {
+    const sinceMs = Date.parse(since);
+    if (Number.isNaN(sinceMs)) return "ไม่ระบุ";
+    const minutes = Math.floor(Math.max(0, nowMs - sinceMs) / 60_000);
+    if (minutes < 1) return "ไม่ถึง 1 นาที";
+    if (minutes < 60) return `${minutes} นาที`;
+    const hours = Math.floor(minutes / 60);
+    return hours < 24 ? `${hours} ชม.` : `${Math.floor(hours / 24)} วัน`;
 }
 
 export function formatITTicketActivityTime(value: string): string {
@@ -591,7 +621,7 @@ export function describeITTicketActivityItem(
     let description: string;
     switch (item.type) {
         case "CREATED":
-            description = "รับเรื่องแล้ว";
+            description = "สร้างคำขอแล้ว";
             break;
         case "ASSIGNED":
             description = audience === "LIFF"

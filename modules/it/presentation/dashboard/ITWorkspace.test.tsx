@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -6,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     push: vi.fn(),
     replace: vi.fn(),
     queueProps: vi.fn(),
+    queueMounts: vi.fn(),
     analyticsProps: vi.fn(),
 }));
 
@@ -18,9 +20,24 @@ vi.mock("./ITTicketSelfService", () => ({
     ITTicketSelfService: () => <div>เนื้อหา คำขอของฉัน</div>,
 }));
 vi.mock("./ITTicketOperatorQueue", () => ({
-    ITTicketOperatorQueue: (props: Record<string, unknown>) => {
+    ITTicketOperatorQueue: (props: {
+        onFiltersChange: (next: unknown, history: "push" | "replace") => void;
+    }) => {
         mocks.queueProps(props);
-        return <div>เนื้อหาคิวงาน IT</div>;
+        useEffect(() => {
+            mocks.queueMounts();
+        }, []);
+        return (
+            <div>
+                เนื้อหาคิวงาน IT
+                <button type="button" onClick={() => props.onFiltersChange({ status: "HISTORY", priority: "P1" }, "push")}>
+                    เปลี่ยนมุมมอง
+                </button>
+                <button type="button" onClick={() => props.onFiltersChange({ status: "ACTIVE", search: "จอ" }, "replace")}>
+                    พิมพ์ค้นหา
+                </button>
+            </div>
+        );
     },
 }));
 vi.mock("./ITAnalyticsDashboard", () => ({
@@ -60,6 +77,7 @@ beforeEach(() => {
     mocks.push.mockReset();
     mocks.replace.mockReset();
     mocks.queueProps.mockReset();
+    mocks.queueMounts.mockReset();
     mocks.analyticsProps.mockReset();
     Object.defineProperty(window, "matchMedia", {
         configurable: true,
@@ -97,6 +115,13 @@ afterEach(() => {
 });
 
 describe("IT unified workspace presentation", () => {
+    const originalUrl = window.location.href;
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+        window.history.replaceState(null, "", originalUrl);
+    });
+
     it("renders the requester tab and safely replaces an inaccessible requested tab", async () => {
         mocks.search = "itTab=queue";
         render(<ITWorkspace capabilities={{ ...none, canReadOwnTickets: true }} />);
@@ -186,7 +211,48 @@ describe("IT unified workspace presentation", () => {
         expect(await screen.findByText("เนื้อหาคิวงาน IT")).toBeInTheDocument();
         expect(mocks.queueProps).toHaveBeenLastCalledWith(expect.objectContaining({
             embedded: true,
-            initialFilters: { status: "ACTIVE", priority: "P0", type: "INCIDENT", categoryId: 4 },
+            filters: { status: "ACTIVE", priority: "P0", type: "INCIDENT", categoryId: 4 },
         }));
+    });
+
+    it("writes only the queue keys: push for a view or select change, replace for typing", async () => {
+        const pushState = vi.spyOn(window.history, "pushState");
+        const replaceState = vi.spyOn(window.history, "replaceState");
+        mocks.search = "itTab=queue&reportPeriod=90D&queueStatus=ACTIVE&queueType=INCIDENT&queueSearch=old";
+        render(<ITWorkspace capabilities={{ ...none, canReadAllTickets: true, canReadAnalytics: true }} />);
+
+        fireEvent.click(await screen.findByRole("button", { name: "เปลี่ยนมุมมอง" }));
+        expect(replaceState).not.toHaveBeenCalled();
+        expect(pushState).toHaveBeenCalledExactlyOnceWith(
+            null,
+            "",
+            "/dashboard/it?itTab=queue&reportPeriod=90D&queueStatus=HISTORY&queuePriority=P1",
+        );
+
+        pushState.mockClear();
+        fireEvent.click(screen.getByRole("button", { name: "พิมพ์ค้นหา" }));
+        expect(pushState).not.toHaveBeenCalled();
+        expect(replaceState).toHaveBeenCalledExactlyOnceWith(
+            null,
+            "",
+            `/dashboard/it?itTab=queue&reportPeriod=90D&queueStatus=ACTIVE&queueSearch=${encodeURIComponent("จอ")}`,
+        );
+        // A router navigation would re-render the page on the server first.
+        expect(mocks.push).not.toHaveBeenCalled();
+        expect(mocks.replace).not.toHaveBeenCalled();
+    });
+
+    it("keeps the queue mounted when its URL filters change", async () => {
+        const capabilities = { ...none, canReadAllTickets: true };
+        mocks.search = "itTab=queue";
+        const { rerender } = render(<ITWorkspace capabilities={capabilities} />);
+        await screen.findByText("เนื้อหาคิวงาน IT");
+
+        mocks.search = "itTab=queue&queueStatus=RESOLVED";
+        rerender(<ITWorkspace capabilities={capabilities} />);
+        expect(mocks.queueProps).toHaveBeenLastCalledWith(expect.objectContaining({
+            filters: { status: "RESOLVED" },
+        }));
+        expect(mocks.queueMounts).toHaveBeenCalledOnce();
     });
 });

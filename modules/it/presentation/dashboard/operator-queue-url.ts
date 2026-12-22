@@ -7,10 +7,13 @@ import {
 } from "@/lib/ssot/routes";
 
 import {
+    IT_OPERATOR_QUEUE_ASSIGNEE_ME,
     IT_TICKET_DATABASE_INT_MAX,
     IT_TICKET_PRIORITY_OPTIONS,
     IT_TICKET_STATUS_OPTIONS,
     IT_TICKET_TYPE_OPTIONS,
+    normalizeITOperatorQueueSearch,
+    type ITOperatorQueueAssigneeFilter,
     type ITOperatorQueueStatusFilter,
 } from "../../contracts";
 
@@ -22,7 +25,9 @@ export interface ITOperatorQueueFilters {
     readonly triageState?: "TRIAGED" | "UNTRIAGED";
     readonly categoryId?: number | "uncategorized";
     readonly assignmentState?: "ASSIGNED" | "UNASSIGNED";
-    readonly assigneeUserId?: number;
+    readonly assigneeUserId?: ITOperatorQueueAssigneeFilter;
+    /** Trimmed and within the queue search limits. */
+    readonly search?: string;
 }
 
 export const IT_OPERATOR_QUEUE_DEFAULT_FILTERS: ITOperatorQueueFilters = Object.freeze({
@@ -41,6 +46,7 @@ export const IT_OPERATOR_QUEUE_URL_KEYS = Object.freeze({
     categoryId: "queueCategory",
     assignmentState: "queueAssignment",
     assigneeUserId: "queueAssignee",
+    search: "queueSearch",
 } as const);
 
 type SearchParamsReader = Pick<URLSearchParams, "get">;
@@ -51,8 +57,12 @@ function parsePositiveId(value: string | null): number | undefined {
     return id <= IT_TICKET_DATABASE_INT_MAX ? id : undefined;
 }
 
+function parseAssignee(value: string | null): ITOperatorQueueAssigneeFilter | undefined {
+    return value === IT_OPERATOR_QUEUE_ASSIGNEE_ME ? value : parsePositiveId(value);
+}
+
 function parseStatus(value: string | null): ITOperatorQueueStatusFilter {
-    if (value === "ACTIVE" || value === "HISTORY" || value === "ALL") return value;
+    if (value === "ACTIVE" || value === "ACTIONABLE" || value === "HISTORY" || value === "ALL") return value;
     return IT_TICKET_STATUS_OPTIONS.find((option) => option.value === value)?.value ?? "ACTIVE";
 }
 
@@ -73,7 +83,8 @@ export function parseITOperatorQueueUrlFilters(params: SearchParamsReader): ITOp
     const assignmentState = assignment === "ASSIGNED" || assignment === "UNASSIGNED" ? assignment : undefined;
     const assigneeUserId = assignmentState === "UNASSIGNED"
         ? undefined
-        : parsePositiveId(params.get(keys.assigneeUserId));
+        : parseAssignee(params.get(keys.assigneeUserId));
+    const search = normalizeITOperatorQueueSearch(params.get(keys.search) ?? "");
 
     return {
         status: parseStatus(params.get(keys.status)),
@@ -84,6 +95,7 @@ export function parseITOperatorQueueUrlFilters(params: SearchParamsReader): ITOp
         ...(assigneeUserId !== undefined
             ? { assignmentState: "ASSIGNED" as const, assigneeUserId }
             : assignmentState ? { assignmentState } : {}),
+        ...(search !== null ? { search } : {}),
     };
 }
 
@@ -102,14 +114,18 @@ export function getITOperatorQueueFiltersKey(filters: ITOperatorQueueFilters): s
         filters.categoryId ?? null,
         filters.assignmentState ?? null,
         filters.assigneeUserId ?? null,
+        filters.search ?? null,
     ]);
 }
 
-/** Canonical Dashboard link that opens the operator queue tab with filters applied. */
-export function buildITOperatorQueueHref(filters: ITOperatorQueueFilters): string {
+/** Writes queue filters into a copy of the URL parameters, keeping every other key. */
+export function writeITOperatorQueueUrlFilters(
+    current: URLSearchParams,
+    filters: ITOperatorQueueFilters,
+): URLSearchParams {
     const keys = IT_OPERATOR_QUEUE_URL_KEYS;
-    const params = new URLSearchParams();
-    params.set(IT_DASHBOARD_TAB_QUERY_KEY, IT_DASHBOARD_TABS.queue);
+    const params = new URLSearchParams(current.toString());
+    for (const key of Object.values(keys)) params.delete(key);
     params.set(keys.status, filters.status);
     if (filters.type) params.set(keys.type, filters.type);
     if (filters.priority) params.set(keys.priority, filters.priority);
@@ -117,5 +133,37 @@ export function buildITOperatorQueueHref(filters: ITOperatorQueueFilters): strin
     if (filters.categoryId !== undefined) params.set(keys.categoryId, String(filters.categoryId));
     if (filters.assignmentState) params.set(keys.assignmentState, filters.assignmentState);
     if (filters.assigneeUserId !== undefined) params.set(keys.assigneeUserId, String(filters.assigneeUserId));
+    if (filters.search) params.set(keys.search, filters.search);
+    return params;
+}
+
+/** Query string for `GET /api/it/operator/tickets`. */
+export function toITOperatorQueueApiQuery(filters: ITOperatorQueueFilters, cursor?: string): string {
+    const params = new URLSearchParams({ status: filters.status });
+    if (filters.type) params.set("type", filters.type);
+    if (filters.priority) params.set("priority", filters.priority);
+    if (filters.triageState) params.set("triageState", filters.triageState);
+    if (filters.categoryId !== undefined) params.set("categoryId", String(filters.categoryId));
+    if (filters.assignmentState) params.set("assignmentState", filters.assignmentState);
+    if (filters.assigneeUserId !== undefined) params.set("assigneeUserId", String(filters.assigneeUserId));
+    if (filters.search) params.set("search", filters.search);
+    if (cursor !== undefined) params.set("cursor", cursor);
+    return params.toString();
+}
+
+/** Canonical Dashboard link that opens the operator queue tab with filters applied. */
+export function buildITOperatorQueueHref(filters: ITOperatorQueueFilters): string {
+    const params = writeITOperatorQueueUrlFilters(
+        new URLSearchParams({ [IT_DASHBOARD_TAB_QUERY_KEY]: IT_DASHBOARD_TABS.queue }),
+        filters,
+    );
     return `${APP_ROUTES.dashboardIT}?${params.toString()}`;
+}
+
+/** Operator detail link that carries the queue filters, so its back link can restore them. */
+export function buildITOperatorQueueTicketHref(ticketId: number, filters: ITOperatorQueueFilters): string {
+    const path = `${APP_ROUTES.dashboardITQueue}/${ticketId}`;
+    return getITOperatorQueueFiltersKey(filters) === getITOperatorQueueFiltersKey(IT_OPERATOR_QUEUE_DEFAULT_FILTERS)
+        ? path
+        : `${path}?${writeITOperatorQueueUrlFilters(new URLSearchParams(), filters).toString()}`;
 }

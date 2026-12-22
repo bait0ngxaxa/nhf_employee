@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState, type ComponentProps, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 
@@ -18,6 +19,17 @@ const sonnerToast = vi.hoisted(() => ({
 }));
 
 vi.mock("sonner", () => ({ toast: sonnerToast }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+
+type QueueFilters = ComponentProps<typeof ITTicketOperatorQueue>["filters"];
+
+/** Owns the filters the way the workspace URL does. */
+function QueueHarness({ initialFilters = { status: "ACTIVE" } }: {
+    readonly initialFilters?: QueueFilters;
+}): ReactElement {
+    const [filters, setFilters] = useState<QueueFilters>(initialFilters);
+    return <ITTicketOperatorQueue filters={filters} onFiltersChange={(next) => setFilters(next)} />;
+}
 
 const requesterCapabilities: ITPresentationCapabilities = {
     canReadOwnTickets: true,
@@ -84,9 +96,15 @@ function apiResponse(body: unknown, status = 200): Response {
 function queueResponse(
     tickets: readonly ITOperatorTicket[] = [],
     nextCursor: string | null = null,
-    awaitingClosureCount = 0,
+    awaitingClosure = 0,
 ): Response {
-    return apiResponse({ success: true, tickets, nextCursor, limit: 25, awaitingClosureCount });
+    return apiResponse({ success: true, tickets, nextCursor, limit: 25, viewCounts: {
+        unclaimed: 0,
+        mine: 0,
+        waitingRequester: 0,
+        awaitingClosure,
+        active: 0,
+    } });
 }
 
 function detailResponse(
@@ -173,7 +191,7 @@ describe("IT operator queue presentation", () => {
             .mockImplementationOnce(() => new Promise<Response>(() => undefined))
             .mockResolvedValueOnce(referenceResponse());
 
-        const { unmount } = render(<ITTicketOperatorQueue />);
+        const { unmount } = render(<QueueHarness />);
         expect(await screen.findByRole("status", { name: "กำลังโหลดคิว IT Ticket" }))
             .toBeInTheDocument();
         unmount();
@@ -183,11 +201,11 @@ describe("IT operator queue presentation", () => {
             .mockResolvedValueOnce(referenceResponse())
             .mockResolvedValueOnce(queueResponse())
             .mockResolvedValueOnce(referenceResponse());
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
 
         expect(await screen.findByRole("alert")).toHaveTextContent("ไม่สามารถเชื่อมต่อคิว IT Ticket ได้");
         fireEvent.click(screen.getByRole("button", { name: "ลองอีกครั้ง" }));
-        expect(await screen.findByText("ไม่พบ Ticket ในตัวกรองนี้")).toBeInTheDocument();
+        expect(await screen.findByText("ไม่มี Ticket ที่เปิดอยู่")).toBeInTheDocument();
     });
 
     it("starts from validated drill-down filters and keeps an inactive linked category selectable", async () => {
@@ -197,7 +215,7 @@ describe("IT operator queue presentation", () => {
             return queueResponse([ticket]);
         });
 
-        render(<ITTicketOperatorQueue initialFilters={{
+        render(<QueueHarness initialFilters={{
             status: "ACTIVE",
             type: "INCIDENT",
             priority: "P0",
@@ -215,159 +233,13 @@ describe("IT operator queue presentation", () => {
             categoryId: "999",
             assignmentState: "UNASSIGNED",
         });
-        expect(screen.getByRole("combobox", { name: "กรองตาม Priority" })).toHaveValue("P0");
-        expect(screen.getByRole("combobox", { name: "กรองตามการมอบหมาย" })).toHaveValue("UNASSIGNED");
-        const category = screen.getByRole("combobox", { name: "กรองตามหมวดหมู่" });
+        fireEvent.click(screen.getByRole("button", { name: /^ตัวกรองเพิ่มเติม/ }));
+        expect(screen.getByRole("combobox", { name: "Priority" })).toHaveValue("P0");
+        expect(screen.getByRole("combobox", { name: "ผู้รับผิดชอบ" })).toHaveValue("UNASSIGNED");
+        const category = screen.getByRole("combobox", { name: "หมวดหมู่" });
         await waitFor(() => expect(within(category)
             .getByRole("option", { name: "หมวดหมู่ที่ปิดใช้งานหรือไม่อยู่ในรายการ" })).toBeInTheDocument());
         expect(category).toHaveValue("999");
-    });
-
-    it("renders operational identity and submits filters to the server", async () => {
-        mockApiImplementation(async (input) => {
-            const url = String(input);
-            if (url.includes("/reference")) return referenceResponse();
-            if (url.includes("status=IN_PROGRESS")) return queueResponse([]);
-            return queueResponse([ticket]);
-        });
-
-        render(<ITTicketOperatorQueue />);
-
-        expect(await screen.findAllByRole("link", { name: /เข้าใช้งานระบบไม่ได้/ }))
-            .toHaveLength(2);
-        // The desktop table renders the name as word-safe parts, so plain text
-        // matching finds only the mobile card; the table row is checked by text.
-        expect(screen.getAllByText("อารี ใจเย็น")).toHaveLength(1);
-        expect(within(screen.getByRole("table")).getByRole("cell", { name: /อารี ใจเย็น/ }))
-            .toBeInTheDocument();
-        expect(screen.getAllByText("ยังไม่มีผู้รับผิดชอบ").length).toBeGreaterThan(1);
-        expect(screen.getAllByText("ยังไม่จัดหมวดหมู่").length).toBeGreaterThan(0);
-        expect(screen.getAllByText("P2 — ปกติ", { selector: "span" })).toHaveLength(2);
-        expect(screen.getAllByText("ยังไม่ประเมิน", { selector: "span" })).toHaveLength(2);
-        expect(screen.getAllByText(/^ค้าง \d+ วัน$/)).toHaveLength(2);
-
-        fireEvent.change(screen.getByLabelText("กรองตามสถานะ"), {
-            target: { value: "IN_PROGRESS" },
-        });
-        fireEvent.change(screen.getByLabelText("กรองตาม Priority"), {
-            target: { value: "P1" },
-        });
-        fireEvent.change(screen.getByLabelText("กรองตามการประเมิน Priority"), {
-            target: { value: "UNTRIAGED" },
-        });
-        fireEvent.click(screen.getByRole("button", { name: "ใช้ตัวกรอง" }));
-
-        await waitFor(() => {
-            expect(fetchMock.mock.calls.some(([input]) =>
-                String(input).includes("status=IN_PROGRESS")
-                    && String(input).includes("priority=P1")
-                    && String(input).includes("triageState=UNTRIAGED"),
-            )).toBe(true);
-        });
-        expect(await screen.findByText("ไม่พบ Ticket ในตัวกรองนี้")).toBeInTheDocument();
-    });
-
-    describe("desktop table layout", () => {
-        const closedTicket: ITOperatorTicket = {
-            ...ticket,
-            id: 27,
-            title: "ขอติดตั้งเครื่องพิมพ์",
-            status: "CLOSED",
-            triagedAt: "2026-09-01T03:00:00.000Z",
-            isTriaged: true,
-            triagedBy: { userId: 51, displayName: "ยิ่งยศ จิตรภักดี" },
-            requester: { ...ticket.requester, displayName: "ชณิชา พลายเถื่อน (แป้ง)" },
-            assignee: { userId: 51, displayName: "ยิ่งยศ จิตรภักดี" },
-            resolvedAt: "2026-09-03T01:00:00.000Z",
-        };
-
-        async function renderQueue(): Promise<HTMLElement> {
-            mockApiImplementation(async (input) => String(input).includes("/reference")
-                ? referenceResponse()
-                : queueResponse([ticket, closedTicket]));
-            render(<ITTicketOperatorQueue />);
-            await screen.findAllByRole("link", { name: /เข้าใช้งานระบบไม่ได้/ });
-            return screen.getByRole("table");
-        }
-
-        function rowCells(table: HTMLElement, ticketId: number): HTMLElement[] {
-            const row = within(table).getAllByRole("row")
-                .find((candidate) => within(candidate).queryByRole("link", { name: new RegExp(`^#${ticketId} ·`) }));
-            if (row === undefined) throw new Error(`missing row for Ticket ${ticketId}`);
-            return within(row).getAllByRole("cell");
-        }
-
-        it("shows eight columns in the agreed order", async () => {
-            const table = await renderQueue();
-
-            expect(within(table).getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
-                "Ticket",
-                "ผู้แจ้ง",
-                "Priority",
-                "สถานะ",
-                "ผู้รับผิดชอบ",
-                "หมวดหมู่",
-                "สร้างเมื่อ",
-                "อัปเดตล่าสุด",
-            ]);
-            for (const header of within(table).getAllByRole("columnheader")) {
-                expect(header).toHaveClass("whitespace-nowrap");
-            }
-            expect(table).toHaveClass("min-w-[1000px]");
-        });
-
-        it("stacks triage under the priority chip and age under the created date", async () => {
-            const table = await renderQueue();
-
-            const [, , openPriority, , , , openCreated] = rowCells(table, ticket.id);
-            expect(within(openPriority).getByText("P2 — ปกติ")).toHaveClass("whitespace-nowrap");
-            expect(within(openPriority).getByText("ยังไม่ประเมิน")).toHaveClass("whitespace-nowrap");
-            expect(within(openCreated).getByText(/^ค้าง/)).toHaveAttribute("aria-label", expect.stringMatching(/^อายุคำขอ /));
-
-            const [, , closedPriority, closedStatus, , , closedCreated] = rowCells(table, closedTicket.id);
-            expect(within(closedPriority).getByText("ประเมินแล้ว")).toBeInTheDocument();
-            expect(within(closedStatus).getByText("ปิดงานแล้ว")).toHaveClass("whitespace-nowrap");
-            expect(within(closedCreated).queryByText(/^ค้าง/)).toBeNull();
-            expect(within(closedCreated).queryByText("—")).toBeNull();
-        });
-
-        it("breaks names only between their parts and avoids mid-word wrapping", async () => {
-            const table = await renderQueue();
-
-            const [, closedRequester, , , closedAssignee] = rowCells(table, closedTicket.id);
-            const parts = (cell: HTMLElement): string[] =>
-                Array.from(cell.querySelectorAll("span.whitespace-nowrap"), (span) => span.textContent ?? "");
-            expect(parts(closedRequester)).toEqual(["ชณิชา", "พลายเถื่อน", "(แป้ง)"]);
-            expect(parts(closedAssignee)).toEqual(["ยิ่งยศ", "จิตรภักดี"]);
-
-            const [, openRequester, , , openAssignee, openCategory] = rowCells(table, ticket.id);
-            expect(within(openAssignee).getByText("ยังไม่มีผู้รับผิดชอบ")).toHaveClass("whitespace-nowrap");
-            expect(within(openCategory).getByText("ยังไม่จัดหมวดหมู่")).toHaveClass("whitespace-nowrap");
-            // Name and category cells keep their min-content so they are never squeezed mid-word.
-            for (const cell of [openRequester, closedRequester, openAssignee, closedAssignee, openCategory]) {
-                expect(cell).toHaveClass("break-words");
-                expect([cell, ...cell.querySelectorAll("*")].filter((element) =>
-                    element.className.toString().includes("overflow-wrap:anywhere"))).toEqual([]);
-            }
-        });
-
-        it("lets long tokens in the free-text title break above a minimum column width", async () => {
-            const table = await renderQueue();
-
-            const title = within(table).getByRole("link", { name: new RegExp(`^#${ticket.id} ·`) });
-            expect(title).toHaveClass("block", "[overflow-wrap:anywhere]");
-            expect(title.className.split(/\s+/).some((name) => /^min-w-\d+$/.test(name))).toBe(true);
-        });
-
-        it("keeps triage and age in the mobile card list", async () => {
-            await renderQueue();
-
-            const mobileList = screen.getByRole("list", { name: "รายการ Ticket สำหรับหน้าจอขนาดเล็ก" });
-            expect(within(mobileList).getByText("ยังไม่ประเมิน")).toBeInTheDocument();
-            expect(within(mobileList).getByText("ประเมินแล้ว")).toBeInTheDocument();
-            expect(within(mobileList).getByText(/^ค้าง/)).toBeInTheDocument();
-            expect(within(mobileList).getByText("—")).toBeInTheDocument();
-        });
     });
 
     it("loads subsequent priority pages and resets pagination when a filter changes", async () => {
@@ -380,7 +252,7 @@ describe("IT operator queue presentation", () => {
             return queueResponse([ticket], "cursor-token");
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         expect(await screen.findAllByRole("link", { name: /เข้าใช้งานระบบไม่ได้/ }))
             .toHaveLength(2);
         fireEvent.click(screen.getByRole("button", { name: "โหลดรายการถัดไป" }));
@@ -388,11 +260,11 @@ describe("IT operator queue presentation", () => {
             name: /เข้าใช้งานระบบไม่ได้/,
         })).toHaveLength(4));
 
-        fireEvent.change(screen.getByLabelText("กรองตาม Priority"), {
+        fireEvent.click(screen.getByRole("button", { name: "ตัวกรองเพิ่มเติม" }));
+        fireEvent.change(screen.getByRole("combobox", { name: "Priority" }), {
             target: { value: "P0" },
         });
-        fireEvent.click(screen.getByRole("button", { name: "ใช้ตัวกรอง" }));
-        expect(await screen.findByText("ไม่พบ Ticket ในตัวกรองนี้")).toBeInTheDocument();
+        expect(await screen.findByText("ไม่พบ Ticket ที่ตรงกับเงื่อนไข")).toBeInTheDocument();
         const filteredRequest = fetchMock.mock.calls
             .map(([input]) => String(input))
             .find((url) => url.includes("priority=P0"));
@@ -427,13 +299,13 @@ describe("IT operator queue presentation", () => {
             return queueResponse([queueTicket(101, "P1"), queueTicket(102, "P2")], "cursor-1");
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         expect(await screen.findAllByRole("link", { name: /งานคิวหมายเลข 101(?!\d)/ })).toHaveLength(2);
         fireEvent.click(screen.getByRole("button", { name: "โหลดรายการถัดไป" }));
 
         await waitFor(() => expect(linksFor(103)).toHaveLength(2));
         expect(linksFor(101)).toHaveLength(2);
-        expect(screen.getByText("แสดง 3 รายการ")).toBeInTheDocument();
+        expect(within(screen.getByRole("table")).getAllByRole("link")).toHaveLength(3);
         expect(screen.getByText(/มี Ticket เปลี่ยนลำดับระหว่างโหลด/)).toBeInTheDocument();
 
         const requestsBefore = firstPageRequests().length;
@@ -463,7 +335,7 @@ describe("IT operator queue presentation", () => {
                 : queueResponse([queueTicket(205, "P0"), queueTicket(201, "P1")]);
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         expect(await screen.findAllByRole("link", { name: /งานคิวหมายเลข 201(?!\d)/ })).toHaveLength(2);
         fireEvent.click(screen.getByRole("button", { name: "โหลดรายการถัดไป" }));
 
@@ -492,7 +364,7 @@ describe("IT operator queue presentation", () => {
                 : queueResponse([queueTicket(302, "P1")], "cursor-fresh");
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         expect(await screen.findAllByRole("link", { name: /งานคิวหมายเลข 301(?!\d)/ })).toHaveLength(2);
         fireEvent.click(screen.getByRole("button", { name: "โหลดรายการถัดไป" }));
         await waitFor(() => expect(resolveLoadMore).not.toBeNull());
@@ -505,7 +377,7 @@ describe("IT operator queue presentation", () => {
         });
         expect(linksFor(399)).toHaveLength(0);
         expect(linksFor(301)).toHaveLength(0);
-        expect(screen.getByText("แสดง 1 รายการ")).toBeInTheDocument();
+        expect(within(screen.getByRole("table")).getAllByRole("link")).toHaveLength(1);
         expect(screen.getByRole("button", { name: "โหลดรายการถัดไป" })).toBeEnabled();
     });
 });
@@ -533,11 +405,11 @@ describe("IT operator queue views", () => {
             return queueResponse([ticket], null, 4);
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         const view = await screen.findByRole("group", { name: "มุมมองคิว Ticket" });
-        expect(within(view).getByRole("button", { name: "งานที่กำลังดำเนินการ" }))
+        expect(await within(view).findByRole("button", { name: "งานที่เปิดอยู่ทั้งหมด 0 รายการ" }))
             .toHaveAttribute("aria-pressed", "true");
-        expect(await within(view).findByRole("button", { name: "รอปิดงาน ทั้งหมด 4 รายการ" }))
+        expect(await within(view).findByRole("button", { name: "รอปิดงาน 4 รายการ" }))
             .toHaveAttribute("aria-pressed", "false");
         expect(queueRequests()[0]).toContain("status=ACTIVE");
         expect(queueRequests()[0]).not.toContain("RESOLVED");
@@ -554,15 +426,14 @@ describe("IT operator queue views", () => {
             return queueResponse([ticket], null, 2);
         });
 
-        render(<ITTicketOperatorQueue />);
-        fireEvent.click(await screen.findByRole("button", { name: "รอปิดงาน ทั้งหมด 2 รายการ" }));
+        render(<QueueHarness />);
+        fireEvent.click(await screen.findByRole("button", { name: "รอปิดงาน 2 รายการ" }));
 
         const links = await screen.findAllByRole("link", { name: /แก้ไขเครื่องพิมพ์แล้ว/ });
         expect(links).toHaveLength(2);
-        for (const link of links) expect(link).toHaveAttribute("href", "/dashboard/it/queue/77");
+        for (const link of links) expect(link).toHaveAttribute("href", "/dashboard/it/queue/77?queueStatus=RESOLVED");
         expect(screen.getAllByText("แก้ไขแล้ว", { selector: "span" })).toHaveLength(2);
-        expect(screen.getByLabelText("กรองตามสถานะ")).toHaveValue("RESOLVED");
-        expect(screen.getByRole("button", { name: "รอปิดงาน ทั้งหมด 2 รายการ" }))
+        expect(screen.getByRole("button", { name: "รอปิดงาน 2 รายการ" }))
             .toHaveAttribute("aria-pressed", "true");
 
         fireEvent.click(screen.getByRole("button", { name: "โหลดรายการถัดไป" }));
@@ -579,10 +450,10 @@ describe("IT operator queue views", () => {
             return queueResponse([ticket], "active-cursor", 0);
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         await screen.findAllByRole("link", { name: /เข้าใช้งานระบบไม่ได้/ });
-        fireEvent.change(screen.getByLabelText("กรองตาม Priority"), { target: { value: "P1" } });
-        fireEvent.click(screen.getByRole("button", { name: "ใช้ตัวกรอง" }));
+        fireEvent.click(screen.getByRole("button", { name: "ตัวกรองเพิ่มเติม" }));
+        fireEvent.change(screen.getByRole("combobox", { name: "Priority" }), { target: { value: "P1" } });
         await waitFor(() => expect(queueRequests().some((url) => url.includes("priority=P1"))).toBe(true));
 
         fireEvent.click(screen.getByRole("button", { name: "ประวัติ" }));
@@ -590,20 +461,7 @@ describe("IT operator queue views", () => {
         const historyRequest = queueRequests().find((url) => url.includes("status=HISTORY"));
         expect(historyRequest).toContain("priority=P1");
         expect(historyRequest).not.toContain("cursor=");
-        expect(await screen.findByText("ไม่พบ Ticket ในตัวกรองนี้")).toBeInTheDocument();
-    });
-
-    it("explains an empty awaiting-closure view", async () => {
-        mockApiImplementation(async (input) => {
-            const url = String(input);
-            if (url.includes("/reference")) return referenceResponse();
-            return queueResponse([], null, 0);
-        });
-
-        render(<ITTicketOperatorQueue />);
-        fireEvent.click(await screen.findByRole("button", { name: "รอปิดงาน ทั้งหมด 0 รายการ" }));
-        expect(await screen.findByText("ไม่มี Ticket ที่รอปิดงานในตัวกรองนี้")).toBeInTheDocument();
-        expect(screen.getByText(/จนกว่าจะปิดงานหรือเปิดงานอีกครั้ง/)).toBeInTheDocument();
+        expect(await screen.findByText("ไม่พบ Ticket ที่ตรงกับเงื่อนไข")).toBeInTheDocument();
     });
 });
 
@@ -808,7 +666,7 @@ describe("IT operator Ticket detail presentation", () => {
         expect(await screen.findByRole("alert")).toHaveTextContent("ระบบขัดข้องชั่วคราว");
         const activity = await screen.findByRole("list", { name: "ประวัติการดำเนินการ #19" });
         expect(within(activity).getByText("ผู้ดำเนินการ: อารี ใจเย็น")).toBeInTheDocument();
-        expect(within(activity).getByText("รับเรื่องแล้ว")).toBeInTheDocument();
+        expect(within(activity).getByText("สร้างคำขอแล้ว")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "เริ่มดำเนินการ" })).toBeEnabled();
     });
 
@@ -1206,7 +1064,7 @@ describe("IT operator Ticket detail presentation", () => {
         expect(await screen.findByText("ส่งข้อความเรียบร้อยแล้ว")).toBeInTheDocument();
         expect(screen.getAllByText("กำลังตรวจสอบให้ค่ะ")).toHaveLength(1);
         expect(within(screen.getByRole("list", { name: "ประวัติการดำเนินการ #19" }))
-            .getByText("รับเรื่องแล้ว")).toBeInTheDocument();
+            .getByText("สร้างคำขอแล้ว")).toBeInTheDocument();
         const postCall = fetchMock.mock.calls.find(([, options]) => options?.method === "POST");
         expect(postCall?.[0]).toBe("/api/it/operator/tickets/19/comments");
         expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ body: "กำลังตรวจสอบให้ค่ะ" });

@@ -85,7 +85,7 @@ CANCELLED → terminal
 
 | Status | Meaning |
 | --- | --- |
-| `OPEN` | รับเรื่องแล้ว; IT has received the Ticket but has not started work. |
+| `OPEN` | รอรับเรื่อง; the Ticket is in the IT queue and nobody has started work on it. |
 | `IN_PROGRESS` | กำลังดำเนินการ; IT is actively working on it. |
 | `WAITING_REQUESTER` | รอข้อมูลจากผู้แจ้ง; work is waiting for more information from the requester. |
 | `RESOLVED` | แก้ไขแล้ว; IT considers the issue resolved, but it is not permanently closed. IT may reopen it to `IN_PROGRESS` or close it. |
@@ -93,6 +93,8 @@ CANCELLED → terminal
 | `CANCELLED` | ยกเลิกแล้ว; IT intentionally stopped the Ticket without resolving it. This state is final and distinct from `RESOLVED`. |
 
 `WAITING_REQUESTER` is active work, entered only when a requester response is needed; it is not a notification delivery state. A requester comment in this state appends conversation and leaves the status unchanged until an operator explicitly resumes it. Ticket creation to `OPEN` remains available to eligible workforce with `it.ticket.create / OWN`; the server binds the requester. IT may cancel only from `OPEN`, `IN_PROGRESS`, or `WAITING_REQUESTER`. A resolved issue needing more work uses `RESOLVED → IN_PROGRESS`; IT closes a resolved Ticket manually, with no timeout or requester confirmation. `CLOSED` and `CANCELLED` are final. A status filter cannot manufacture authority.
+
+> **Approved, not implemented yet (owner, 2026-12-22):** a requester reply resumes `WAITING_REQUESTER` automatically, the requester can reopen a `RESOLVED` Ticket, and a `RESOLVED` Ticket closes automatically after 7 days. The locked rules above stay in force until PR 3 and PR 4 of [the queue roadmap](../engineering/it-queue-redesign.md) land.
 
 Assignment starts null (`UNASSIGNED`); `ASSIGNED` means a non-null User reference, whose current eligibility may later change. Only manage ALL may issue assignment mutations, and each selected assignee must satisfy the IT assignee eligibility contract. **IT1 locks that contract as active workforce plus configured `it.ticket.read / ALL`, `it.ticket.comment / ALL`, and `it.ticket.manage / ALL`.** Each capability is independent; defaults, including read/comment OWN, do not count as configured operator authority, and analytics is not required. IT2 rechecks that evidence within the assignment transaction through the central configured-authority evaluator and the current Employee lifecycle projection. Do not create `it.ticket.assignable` without a new requirement. Team name, TeamRole name, Department and job title never determine eligibility. The initial schema uses one nullable assignee; later product review may revisit the OPEN cardinality question. When an assignee later becomes inactive, retain the historical User reference and require a visible reassignment/unassignment path; do not silently transfer work.
 
@@ -109,7 +111,7 @@ Ordinary comments are permitted only in `OPEN`, `IN_PROGRESS`, and `WAITING_REQU
 
 Creation policy is server-owned: `INCIDENT → P2`; `SERVICE_REQUEST → P3`; `SUGGESTION → P3`. The Prisma column is non-null with a `P2` database fallback, while the creation command explicitly applies the type mapping. New Tickets have `triagedAt = NULL` and `triagedByUserId = NULL`; this is the authoritative untriaged state. An operator may confirm the current default without changing the priority. That first confirmation records the actor and time; later adjustments preserve the original triage fields and append their own Activity/Audit facts. Repeating an already-confirmed identical priority is a no-op. Actual priority changes require a meaningful reason (maximum 500 characters). Every state change uses the existing expected-version Serializable transaction and atomically persists the Ticket update, Activity event, and Audit record. `CLOSED` and `CANCELLED` Tickets cannot be triaged or reprioritized; priority never changes status, assignment, or category. There is no requester urgency input, impact/urgency matrix, priority automation, historical priority backfill, or formal SLA policy/engine. Category may be null until classified; operator manages classification, while category reference maintenance can initially be deployment/configuration managed without a new capability.
 
-The Dashboard operator detail exposes the current badge, triage state and actor, a P0–P3 selector, and a reason field only for actual changes. The operator queue defaults to active work (`OPEN`, `IN_PROGRESS`, `WAITING_REQUESTER`); a separate `รอปิดงาน` view (`RESOLVED`), a `HISTORY` view (`CLOSED`, `CANCELLED`), `ALL`, and exact-status filters keep resolved and terminal Tickets discoverable (see Section 35). Queue filtering is performed in SQL. Its deterministic order is priority `P0 → P1 → P2 → P3`, then oldest `createdAt`, then ascending Ticket ID. The keyset cursor carries the last priority/date/ID and a hash of normalized filters, so malformed cursors and cursors reused with changed filters are rejected. Because priority is mutable, a continuation also revalidates its anchor Ticket's current priority and creation time; a moved or missing anchor returns `409 QUEUE_CURSOR_STALE` (see Section 34). Unresolved Ticket age is informational and measured from `createdAt`; it is not an SLA or deadline.
+The Dashboard operator detail exposes the current badge, triage state and actor, a P0–P3 selector, and a reason field only for actual changes. The operator queue defaults to active work (`OPEN`, `IN_PROGRESS`, `WAITING_REQUESTER`) and offers six named views (see Section 35); `ALL` and exact-status filters remain valid in the API and the URL. A search matches the Ticket title, the requester's names, or an exact Ticket ID. Queue filtering and search are performed in SQL. Its deterministic order is priority `P0 → P1 → P2 → P3`, then oldest `createdAt`, then ascending Ticket ID. The keyset cursor carries the last priority/date/ID and a hash of normalized filters, so malformed cursors and cursors reused with changed filters are rejected. Because priority is mutable, a continuation also revalidates its anchor Ticket's current priority and creation time; a moved or missing anchor returns `409 QUEUE_CURSOR_STALE` (see Section 34). Unresolved Ticket age is informational and measured from `createdAt`; it is not an SLA or deadline.
 
 ## 6. Conversation, Activity, and Audit
 
@@ -878,7 +880,9 @@ Priority is a mutable sort key, so the implementation adopts a bounded
 reconcile-on-change approach rather than snapshot pagination:
 
 - **Server:** `listITOperatorTickets` still rejects malformed cursors and
-  cursors reused with different filters (`400`). After the read ALL check it
+  cursors reused with different filters (`400`). The filter hash includes the
+  normalized `search`, and `assigneeUserId: "me"` is resolved to the actor's ID
+  before hashing. After the read ALL check it
   re-reads only the cursor anchor's `priority` and `createdAt`; if the anchor
   no longer holds the sort position the cursor encoded, or no longer exists,
   it returns `409` with `code: "QUEUE_CURSOR_STALE"` instead of continuing.
@@ -902,30 +906,39 @@ Requester Ticket pagination is unchanged.
 
 `RESOLVED` still needs an explicit operator decision (`RESOLVED → CLOSED` or
 `RESOLVED → IN_PROGRESS`), so it must not disappear, yet it is not active work
-and must not compete with active P0/P1 items. The queue therefore offers four
-named views, defined once in `IT_OPERATOR_QUEUE_STATUS_GROUPS` (contracts) and
-the domain `IT_TICKET_ACTIVE_WORK_STATUSES`:
+and must not compete with active P0/P1 items. Since the 2026-12-22 redesign the
+queue offers six views by next step. Status groups are defined in
+`IT_OPERATOR_QUEUE_STATUS_GROUPS` (contracts) from the domain lists
+`IT_TICKET_ACTIVE_WORK_STATUSES` and `IT_TICKET_ACTIONABLE_STATUSES`; the views
+themselves are data in `operator-queue-views.ts`:
 
-| View | Status filter | Statuses |
-| --- | --- | --- |
-| งานที่กำลังดำเนินการ (default) | `ACTIVE` | `OPEN`, `IN_PROGRESS`, `WAITING_REQUESTER` |
-| รอปิดงาน | `RESOLVED` | `RESOLVED` |
-| ประวัติ | `HISTORY` | `CLOSED`, `CANCELLED` |
-| ทั้งหมด | `ALL` | every status |
+| View | Filters | Statuses | Count |
+| --- | --- | --- | --- |
+| รอรับงาน | `ACTIONABLE` + `UNASSIGNED` | `OPEN`, `IN_PROGRESS` | `unclaimed` |
+| งานของฉัน | `ACTIONABLE` + assignee `me` | `OPEN`, `IN_PROGRESS` | `mine` |
+| รอผู้แจ้ง | `WAITING_REQUESTER` | `WAITING_REQUESTER` | `waitingRequester` |
+| รอปิดงาน | `RESOLVED` | `RESOLVED` | `awaitingClosure` |
+| งานที่เปิดอยู่ทั้งหมด (default) | `ACTIVE` | `OPEN`, `IN_PROGRESS`, `WAITING_REQUESTER` | `active` |
+| ประวัติ | `HISTORY` | `CLOSED`, `CANCELLED` | none |
 
-The view switcher is a toggle-button group above the existing filter form (the
-queue already lives inside the IT workspace tabs). Selecting a view keeps the
-other filters, resets pagination, and binds new cursors to the new filter set.
-Exact-status filters remain available. Rows link to the existing operator
+`assigneeUserId: "me"` is resolved on the server to the authenticated actor; it
+narrows the query and grants nothing. Selecting a view sets its status and
+assignment, keeps the search and the other filters, resets pagination, and binds
+new cursors to the new filter set. `ALL`, exact statuses and `ASSIGNED` /
+`UNASSIGNED` remain valid; a combination outside the table selects no view. The
+filters live in the workspace URL. See
+[it-queue-redesign.md](../engineering/it-queue-redesign.md). Rows link to the existing operator
 detail page, where the unchanged workflow offers `ปิดงาน` and
 `เปิดงานอีกครั้ง`. The state machine, priority ordering, automatic closure
 (none), requester UX, and LIFF are unchanged.
 
-Every queue response carries `awaitingClosureCount`: the count of all current
-`RESOLVED` Tickets, computed in the same read transaction after the read ALL
-check, deliberately independent of other filters. It equals the
-`รอปิดงาน` view with no additional filters; with extra filters the view can
-show fewer rows. The view selection is presentation only and grants nothing.
+Every queue response carries `viewCounts` (`unclaimed`, `mine`,
+`waitingRequester`, `awaitingClosure`, `active`), computed in the same read
+transaction after the read ALL check with one `groupBy` on the four non-terminal
+statuses and two counts, deliberately independent of the request's filters. Each
+equals its view with no additional filters; with a search or extra filters the
+view can show fewer rows, so the UI then reports the loaded number instead. The
+view selection is presentation only and grants nothing.
 
 
 ## 36. IT Ticket Analytics Dashboard enhancement

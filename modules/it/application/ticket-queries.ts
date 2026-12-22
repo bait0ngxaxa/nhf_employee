@@ -24,7 +24,7 @@ import {
     toITRequesterTicketDetail,
 } from "./ticket-dto";
 import {
-    countOperatorITTicketsAwaitingClosure,
+    countOperatorITTicketQueueViews,
     countRequesterITTickets,
     findActiveITTicketCategories,
     findOperatorITTicketDetailById,
@@ -37,10 +37,14 @@ import {
     IT_TICKET_LIST_DEFAULT_LIMIT,
     IT_TICKET_LIST_DEFAULT_PAGE,
     IT_TICKET_LIST_MAX_LIMIT,
+    IT_OPERATOR_QUEUE_ASSIGNEE_ME,
     IT_OPERATOR_QUEUE_DEFAULT_LIMIT,
     IT_OPERATOR_QUEUE_MAX_LIMIT,
     IT_OPERATOR_QUEUE_STATUS_GROUPS,
     IT_TICKET_DATABASE_INT_MAX,
+    isValidITTicketId,
+    normalizeITOperatorQueueSearch,
+    splitITOperatorQueueSearchTerms,
     type ITAssignableOperator,
     type ITOperatorReferenceData,
     type ITOperatorTicket,
@@ -75,10 +79,20 @@ const positiveQueryInteger = z.union([
 
 const operatorQueueStatusSchema = z.union([
     z.literal("ACTIVE"),
+    z.literal("ACTIONABLE"),
     z.literal("HISTORY"),
     z.literal("ALL"),
     z.nativeEnum(ITTicketStatus),
 ]);
+
+const operatorQueueSearchSchema = z.string().transform((value, context) => {
+    const search = normalizeITOperatorQueueSearch(value);
+    if (search === null) {
+        context.addIssue({ code: "custom", message: "The queue search is empty or too long" });
+        return z.NEVER;
+    }
+    return search;
+});
 
 const operatorQueueInputSchema = z.object({
     status: operatorQueueStatusSchema.default("ACTIVE"),
@@ -90,7 +104,11 @@ const operatorQueueInputSchema = z.object({
         positiveQueryInteger,
     ]).optional(),
     assignmentState: z.enum(["ASSIGNED", "UNASSIGNED"]).optional(),
-    assigneeUserId: positiveQueryInteger.optional(),
+    assigneeUserId: z.union([
+        z.literal(IT_OPERATOR_QUEUE_ASSIGNEE_ME),
+        positiveQueryInteger,
+    ]).optional(),
+    search: operatorQueueSearchSchema.optional(),
     limit: positiveQueryInteger
         .pipe(z.number().max(IT_OPERATOR_QUEUE_MAX_LIMIT))
         .default(IT_OPERATOR_QUEUE_DEFAULT_LIMIT),
@@ -104,6 +122,25 @@ const operatorQueueInputSchema = z.object({
         });
     }
 });
+
+type ParsedITOperatorQueueInput = z.output<typeof operatorQueueInputSchema>;
+
+/** Queue input after `assigneeUserId: "me"` was resolved to the authenticated actor. */
+type ITOperatorQueueQuery = Omit<ParsedITOperatorQueueInput, "assigneeUserId"> & {
+    readonly assigneeUserId?: number;
+};
+
+function resolveITOperatorQueueAssignee(
+    input: ParsedITOperatorQueueInput,
+    actorUserId: number,
+): ITOperatorQueueQuery {
+    const { assigneeUserId, ...query } = input;
+    if (assigneeUserId === undefined) return query;
+    return {
+        ...query,
+        assigneeUserId: assigneeUserId === IT_OPERATOR_QUEUE_ASSIGNEE_ME ? actorUserId : assigneeUserId,
+    };
+}
 
 const ticketQueueCursorSchema = z.object({
     priority: z.nativeEnum(ITTicketPriority),
@@ -122,7 +159,7 @@ const IT_TICKET_PRIORITY_ORDER = ["P0", "P1", "P2", "P3"] as const satisfies
     readonly ITTicketPriority[];
 
 function getQueueCursorFilters(
-    input: z.output<typeof operatorQueueInputSchema>,
+    input: ITOperatorQueueQuery,
 ) {
     return {
         status: input.status,
@@ -132,12 +169,13 @@ function getQueueCursorFilters(
         categoryId: input.categoryId ?? null,
         assignmentState: input.assignmentState ?? null,
         assigneeUserId: input.assigneeUserId ?? null,
+        search: input.search ?? null,
         limit: input.limit,
     };
 }
 
 function getQueueCursorFiltersKey(
-    input: z.output<typeof operatorQueueInputSchema>,
+    input: ITOperatorQueueQuery,
 ): string {
     return createHash("sha256")
         .update(JSON.stringify(getQueueCursorFilters(input)))
@@ -146,7 +184,7 @@ function getQueueCursorFiltersKey(
 
 function decodeITOperatorQueueCursor(
     value: string,
-    input: z.output<typeof operatorQueueInputSchema>,
+    input: ITOperatorQueueQuery,
 ): ParsedITOperatorQueueCursor | null {
     if (!/^[A-Za-z0-9_-]+$/.test(value)) return null;
 
@@ -174,7 +212,7 @@ function decodeITOperatorQueueCursor(
 
 function encodeITOperatorQueueCursor(
     ticket: Pick<ITOperatorTicket, "id" | "priority" | "createdAt">,
-    input: z.output<typeof operatorQueueInputSchema>,
+    input: ITOperatorQueueQuery,
 ): string {
     return Buffer.from(JSON.stringify({
         priority: ticket.priority,
@@ -190,12 +228,43 @@ function assertOperatorReadScope(scopes: readonly string[]): void {
     }
 }
 
+/** Every term must match the title or a requester name; `#123` or `123` also matches that Ticket ID. */
+function createOperatorTicketSearchWhere(search: string): Prisma.ITTicketWhereInput {
+    const text: Prisma.ITTicketWhereInput = {
+        AND: splitITOperatorQueueSearchTerms(search).map((term) => ({
+            OR: [
+                { title: { contains: term } },
+                {
+                    requester: {
+                        OR: [
+                            { name: { contains: term } },
+                            {
+                                employee: {
+                                    OR: [
+                                        { firstName: { contains: term } },
+                                        { lastName: { contains: term } },
+                                        { nickname: { contains: term } },
+                                    ],
+                                },
+                            },
+                        ],
+                    },
+                },
+            ],
+        })),
+    };
+    const ticketId = /^#?[1-9]\d*$/.test(search) ? Number(search.replace("#", "")) : null;
+    return ticketId !== null && isValidITTicketId(ticketId)
+        ? { OR: [{ id: ticketId }, text] }
+        : text;
+}
+
 function createOperatorTicketWhere(
-    input: z.output<typeof operatorQueueInputSchema>,
+    input: ITOperatorQueueQuery,
     cursor: ParsedITOperatorQueueCursor | null,
 ): Prisma.ITTicketWhereInput {
     const where: Prisma.ITTicketWhereInput = {};
-    if (input.status === "ACTIVE" || input.status === "HISTORY") {
+    if (input.status === "ACTIVE" || input.status === "ACTIONABLE" || input.status === "HISTORY") {
         where.status = { in: [...IT_OPERATOR_QUEUE_STATUS_GROUPS[input.status]] };
     } else if (input.status !== "ALL") {
         where.status = input.status;
@@ -214,6 +283,7 @@ function createOperatorTicketWhere(
     } else if (input.assignmentState === "ASSIGNED") {
         where.assignedToUserId = { not: null };
     }
+    if (input.search !== undefined) where.AND = [createOperatorTicketSearchWhere(input.search)];
     if (cursor !== null) {
         const cursorPriorityIndex = IT_TICKET_PRIORITY_ORDER.indexOf(cursor.priority);
         const lowerPriorities = IT_TICKET_PRIORITY_ORDER.slice(cursorPriorityIndex + 1);
@@ -329,10 +399,12 @@ export async function listITOperatorTickets(
 ): Promise<ITOperatorTicketList> {
     const parsed = operatorQueueInputSchema.safeParse(input);
     if (!parsed.success) throw new ITTicketInputValidationError();
-    const cursor = parsed.data.cursor === undefined
+    const actorUserId = context.authorizationActor.userId;
+    const query = resolveITOperatorQueueAssignee(parsed.data, actorUserId);
+    const cursor = query.cursor === undefined
         ? null
-        : decodeITOperatorQueueCursor(parsed.data.cursor, parsed.data);
-    if (parsed.data.cursor !== undefined && cursor === null) {
+        : decodeITOperatorQueueCursor(query.cursor, query);
+    if (query.cursor !== undefined && cursor === null) {
         throw new ITTicketInputValidationError();
     }
 
@@ -350,22 +422,22 @@ export async function listITOperatorTickets(
 
         const records = await findOperatorITTickets(
             tx,
-            createOperatorTicketWhere(parsed.data, cursor),
-            parsed.data.limit + 1,
+            createOperatorTicketWhere(query, cursor),
+            query.limit + 1,
         );
-        const hasMore = records.length > parsed.data.limit;
-        const pageRecords = records.slice(0, parsed.data.limit);
+        const hasMore = records.length > query.limit;
+        const pageRecords = records.slice(0, query.limit);
         const tickets = pageRecords.map(toITOperatorTicket);
         const lastTicket = tickets.at(-1);
-        const awaitingClosureCount = await countOperatorITTicketsAwaitingClosure(tx);
+        const viewCounts = await countOperatorITTicketQueueViews(tx, actorUserId);
 
         return {
             tickets,
             nextCursor: hasMore && lastTicket
-                ? encodeITOperatorQueueCursor(lastTicket, parsed.data)
+                ? encodeITOperatorQueueCursor(lastTicket, query)
                 : null,
-            limit: parsed.data.limit,
-            awaitingClosureCount,
+            limit: query.limit,
+            viewCounts,
         };
     });
 }

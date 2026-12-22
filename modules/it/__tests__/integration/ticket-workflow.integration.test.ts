@@ -32,7 +32,7 @@ import {
     setITTicketPriority,
     transitionITTicketStatus,
 } from "@/modules/it";
-import type { ITAuthorizationContext } from "@/modules/it";
+import type { ITAuthorizationContext, ITOperatorTicketList } from "@/modules/it";
 import { IT_TICKET_CATEGORY_SEEDS } from "@/shared/it-ticket-category-seeds";
 import {
     hasConfiguredCapabilityScopeForUser,
@@ -997,6 +997,11 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
     it("separates active work, awaiting closure, and history while keeping reopen and close valid", async () => {
         const fixture = await createFixture("queue-views");
         await grant(fixture.operator.userId, "it.ticket.read");
+        await grant(fixture.operator.userId, "it.ticket.comment");
+        const colleague = await createWorkforceUser("queue-views-colleague", fixture.departmentId);
+        for (const capability of ["it.ticket.read", "it.ticket.comment", "it.ticket.manage"]) {
+            await grant(colleague.userId, capability);
+        }
         const operator = fixture.operator.context;
         const create = (label: string) => createTicket(fixture.requester, nextFixtureKey(`queue-views-${label}`));
         const advance = async (
@@ -1011,11 +1016,14 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             }
             return version;
         };
-        const ids = async (input: Record<string, unknown>): Promise<number[]> => {
+        const ids = async (
+            input: Record<string, unknown>,
+            reader: ITAuthorizationContext = operator,
+        ): Promise<number[]> => {
             const collected: number[] = [];
             let cursor: string | undefined;
             do {
-                const page = await listITOperatorTickets(operator, {
+                const page = await listITOperatorTickets(reader, {
                     ...input,
                     limit: 1,
                     ...(cursor === undefined ? {} : { cursor }),
@@ -1024,6 +1032,25 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
                 cursor = page.nextCursor ?? undefined;
             } while (cursor !== undefined);
             return collected;
+        };
+        /** Each count must equal the size of its unfiltered view, whatever the request filters are. */
+        const expectCounts = async (
+            reader: ITAuthorizationContext,
+            expected: ITOperatorTicketList["viewCounts"],
+        ): Promise<void> => {
+            const { viewCounts } = await listITOperatorTickets(reader, {
+                status: "HISTORY",
+                priority: "P0",
+                search: "ไม่มีรายการนี้",
+            });
+            expect(viewCounts).toEqual(expected);
+            expect({
+                unclaimed: (await ids({ status: "ACTIONABLE", assignmentState: "UNASSIGNED" }, reader)).length,
+                mine: (await ids({ status: "ACTIONABLE", assigneeUserId: "me" }, reader)).length,
+                waitingRequester: (await ids({ status: "WAITING_REQUESTER" }, reader)).length,
+                awaitingClosure: (await ids({ status: "RESOLVED" }, reader)).length,
+                active: (await ids({ status: "ACTIVE" }, reader)).length,
+            }).toEqual(expected);
         };
 
         const active = (await create("active")).ticket.id;
@@ -1045,10 +1072,9 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             .toEqual([resolvedA, resolvedB]);
         expect(await ids({ status: "RESOLVED", priority: "P0" })).toEqual([]);
 
-        const firstPage = await listITOperatorTickets(operator, { status: "ACTIVE" });
-        expect(firstPage.awaitingClosureCount).toBe(2);
-        expect(firstPage.awaitingClosureCount)
-            .toBe(await prisma.iTTicket.count({ where: { status: "RESOLVED" } }));
+        const initialCounts = { unclaimed: 1, mine: 0, waitingRequester: 0, awaitingClosure: 2, active: 1 };
+        await expectCounts(operator, initialCounts);
+        await expectCounts(colleague.context, initialCounts);
 
         // RESOLVED -> IN_PROGRESS returns to active work; RESOLVED -> CLOSED moves to history.
         await advance(resolvedA, [ITTicketStatus.IN_PROGRESS]);
@@ -1056,11 +1082,86 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         expect(await ids({})).toEqual([active, resolvedA]);
         expect(await ids({ status: "RESOLVED" })).toEqual([]);
         expect(await ids({ status: "HISTORY" })).toContain(resolvedB);
-        expect((await listITOperatorTickets(operator, {})).awaitingClosureCount).toBe(0);
+        const reopenedCounts = { unclaimed: 2, mine: 0, waitingRequester: 0, awaitingClosure: 0, active: 2 };
+        await expectCounts(operator, reopenedCounts);
+
+        // Assignment moves a Ticket from unclaimed to that operator only.
+        const assign = async (ticketId: number, assigneeUserId: number): Promise<void> => {
+            const { version } = await prisma.iTTicket.findUniqueOrThrow({ where: { id: ticketId } });
+            await assignITTicket(operator, { ticketId, assigneeUserId, expectedVersion: version });
+        };
+        await assign(active, colleague.userId);
+        await expectCounts(operator, { ...reopenedCounts, unclaimed: 1 });
+        await expectCounts(colleague.context, { ...reopenedCounts, unclaimed: 1, mine: 1 });
+        expect(await ids({ status: "ACTIONABLE", assigneeUserId: "me" }, colleague.context)).toEqual([active]);
+
+        // Waiting for the requester leaves both work views but stays active.
+        await assign(resolvedA, fixture.operator.userId);
+        await expectCounts(operator, { ...reopenedCounts, unclaimed: 0, mine: 1 });
+        await advance(resolvedA, [ITTicketStatus.WAITING_REQUESTER]);
+        const waitingCounts = { unclaimed: 0, mine: 0, waitingRequester: 1, awaitingClosure: 0, active: 2 };
+        await expectCounts(operator, waitingCounts);
+        await expectCounts(colleague.context, { ...waitingCounts, mine: 1 });
 
         // The view is not authority: an OWN-only requester cannot read any view or count.
         await expect(listITOperatorTickets(fixture.requester.context, { status: "RESOLVED" }))
             .rejects.toMatchObject({ name: "ITCapabilityDeniedError" });
+    });
+
+    it("searches titles, requester names and Ticket IDs, and paginates a searched view", async () => {
+        const fixture = await createFixture("queue-search");
+        await grant(fixture.operator.userId, "it.ticket.read");
+        const operator = fixture.operator.context;
+        const named = await createWorkforceUser("queue-search-named", fixture.departmentId);
+        await prisma.employee.update({
+            where: { id: named.employeeId },
+            data: { firstName: "อารี", lastName: "ใจเย็น", nickname: "แป้งหอม" },
+        });
+        const create = async (requester: WorkforceUser, title: string): Promise<number> =>
+            (await createTicket(requester, nextFixtureKey("queue-search"), {
+                type: "INCIDENT",
+                title,
+                description: "ข้อความเฉพาะในรายละเอียด",
+            })).ticket.id;
+        const search = async (input: Record<string, unknown>, limit = 25): Promise<number[]> => {
+            const collected: number[] = [];
+            let cursor: string | undefined;
+            do {
+                const page = await listITOperatorTickets(operator, {
+                    ...input,
+                    limit,
+                    ...(cursor === undefined ? {} : { cursor }),
+                });
+                collected.push(...page.tickets.map(({ id }) => id));
+                cursor = page.nextCursor ?? undefined;
+            } while (cursor !== undefined);
+            return collected;
+        };
+
+        const printerA = await create(fixture.requester, "เครื่องพิมพ์ชั้นล่างใช้งานไม่ได้");
+        const vpn = await create(named, "เชื่อมต่อ VPN ไม่ได้");
+        const printerB = await create(named, "ขอหมึกเครื่องพิมพ์");
+        const printerC = await create(fixture.requester, "เครื่องพิมพ์กระดาษติด");
+        const { version } = await prisma.iTTicket.findUniqueOrThrow({ where: { id: printerC } });
+        await transitionITTicketStatus(operator, {
+            ticketId: printerC, targetStatus: ITTicketStatus.CANCELLED, expectedVersion: version,
+        });
+
+        expect(await search({ search: "เครื่องพิมพ์" })).toEqual([printerA, printerB]);
+        expect(await search({ search: "อารี ใจเย็น" })).toEqual([vpn, printerB]);
+        expect(await search({ search: "แป้งหอม" })).toEqual([vpn, printerB]);
+        expect(await search({ search: "อารี เครื่องพิมพ์" })).toEqual([printerB]);
+        expect(await search({ search: `#${vpn}` })).toEqual([vpn]);
+        expect(await search({ search: "ข้อความเฉพาะในรายละเอียด" })).toEqual([]);
+
+        expect(await search({ search: "เครื่องพิมพ์", status: "HISTORY" })).toEqual([printerC]);
+        expect(await search({
+            search: "เครื่องพิมพ์",
+            status: "ACTIONABLE",
+            assignmentState: "UNASSIGNED",
+        })).toEqual([printerA, printerB]);
+        expect(await search({ search: "เครื่องพิมพ์", status: "ALL" }, 1))
+            .toEqual([printerA, printerB, printerC]);
     });
 
     it("rolls back Ticket and idempotency writes when event persistence fails", async () => {

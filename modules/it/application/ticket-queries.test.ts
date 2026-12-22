@@ -5,6 +5,7 @@ import type * as AuthorizationModule from "./authorization";
 const mocks = vi.hoisted(() => ({
     transaction: vi.fn(),
     count: vi.fn(),
+    groupBy: vi.fn(),
     findMany: vi.fn(),
     findCategories: vi.fn(),
     findFirst: vi.fn(),
@@ -58,6 +59,7 @@ import { buildITAuthorizationContext } from "./authorization";
 const tx = {
     iTTicket: {
         count: mocks.count,
+        groupBy: mocks.groupBy,
         findMany: mocks.findMany,
         findFirst: mocks.findFirst,
         findUnique: mocks.findUnique,
@@ -105,6 +107,7 @@ describe("IT requester Ticket queries", () => {
         mocks.authorize.mockResolvedValue({ scopes: ["OWN"] });
         mocks.assertWorkforce.mockResolvedValue({ employeeId: 84 });
         mocks.count.mockResolvedValue(11);
+        mocks.groupBy.mockResolvedValue([]);
         mocks.findMany.mockResolvedValue([ticket]);
         mocks.findFirst.mockResolvedValue({ ...ticket, attachments: [] });
         mocks.findUnique.mockResolvedValue(null);
@@ -423,14 +426,16 @@ describe("IT requester Ticket queries", () => {
     it("separates active work, awaiting closure, and history views in SQL", async () => {
         mocks.authorize.mockResolvedValue({ scopes: ["ALL"] });
         mocks.findMany.mockResolvedValue([]);
-        mocks.count.mockResolvedValue(3);
 
-        const active = await listITOperatorTickets(actorContext, {});
+        await listITOperatorTickets(actorContext, {});
         expect(mocks.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
             where: { status: { in: ["OPEN", "IN_PROGRESS", "WAITING_REQUESTER"] } },
         }));
-        expect(active.awaitingClosureCount).toBe(3);
-        expect(mocks.count).toHaveBeenLastCalledWith({ where: { status: "RESOLVED" } });
+
+        await listITOperatorTickets(actorContext, { status: "ACTIONABLE" });
+        expect(mocks.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+            where: { status: { in: ["OPEN", "IN_PROGRESS"] } },
+        }));
 
         await listITOperatorTickets(actorContext, { status: "RESOLVED", priority: "P1" });
         expect(mocks.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
@@ -443,11 +448,47 @@ describe("IT requester Ticket queries", () => {
         }));
     });
 
-    it("counts awaiting closure only after read ALL is established", async () => {
+    it("counts every view in the read transaction, independent of the requested filters", async () => {
+        mocks.authorize.mockResolvedValue({ scopes: ["ALL"] });
+        mocks.findMany.mockResolvedValue([]);
+        mocks.groupBy.mockResolvedValue([
+            { status: "OPEN", _count: { _all: 4 } },
+            { status: "IN_PROGRESS", _count: { _all: 3 } },
+            { status: "RESOLVED", _count: { _all: 2 } },
+        ]);
+        mocks.count.mockImplementation(async ({ where }: { where: { assignedToUserId: number | null } }) =>
+            where.assignedToUserId === null ? 5 : 1);
+
+        const result = await listITOperatorTickets(actorContext, {
+            status: "HISTORY",
+            priority: "P0",
+            search: "เครื่องพิมพ์",
+        });
+
+        expect(result.viewCounts).toEqual({
+            unclaimed: 5,
+            mine: 1,
+            waitingRequester: 0,
+            awaitingClosure: 2,
+            active: 7,
+        });
+        expect(mocks.groupBy).toHaveBeenCalledExactlyOnceWith({
+            by: ["status"],
+            where: { status: { in: ["OPEN", "IN_PROGRESS", "WAITING_REQUESTER", "RESOLVED"] } },
+            _count: { _all: true },
+        });
+        expect(mocks.count.mock.calls).toEqual([
+            [{ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, assignedToUserId: null } }],
+            [{ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, assignedToUserId: 41 } }],
+        ]);
+    });
+
+    it("runs no list or count query before read ALL is established", async () => {
         mocks.authorize.mockResolvedValueOnce({ scopes: ["OWN"] });
-        await expect(listITOperatorTickets(actorContext, { status: "RESOLVED" }))
+        await expect(listITOperatorTickets(actorContext, { status: "RESOLVED", assigneeUserId: "me" }))
             .rejects.toMatchObject({ name: "ITCapabilityDeniedError" });
         expect(mocks.count).not.toHaveBeenCalled();
+        expect(mocks.groupBy).not.toHaveBeenCalled();
         expect(mocks.findMany).not.toHaveBeenCalled();
     });
 
@@ -468,6 +509,130 @@ describe("IT requester Ticket queries", () => {
         }));
     });
 
+    it("resolves the me assignee to the actor and shares cursors with the explicit ID", async () => {
+        mocks.authorize.mockResolvedValue({ scopes: ["ALL"] });
+        mocks.findMany.mockResolvedValueOnce([ticket, { ...ticket, id: 20 }]);
+        const firstPage = await listITOperatorTickets(actorContext, {
+            status: "ACTIONABLE",
+            assigneeUserId: "me",
+            limit: 1,
+        });
+        expect(mocks.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+            where: { status: { in: ["OPEN", "IN_PROGRESS"] }, assignedToUserId: 41 },
+        }));
+
+        const cursor = firstPage.nextCursor ?? undefined;
+        expect(cursor).toBeDefined();
+        mocks.findUnique.mockResolvedValue({ priority: "P2", createdAt });
+        mocks.findMany.mockResolvedValue([]);
+        await expect(listITOperatorTickets(actorContext, {
+            status: "ACTIONABLE",
+            assigneeUserId: "41",
+            limit: "1",
+            cursor,
+        })).resolves.toMatchObject({ tickets: [] });
+        await expect(listITOperatorTickets(actorContext, {
+            status: "ACTIONABLE",
+            assigneeUserId: "42",
+            limit: "1",
+            cursor,
+        })).rejects.toBeInstanceOf(ITTicketInputValidationError);
+    });
+
+    describe("search", () => {
+        const matchTerm = (term: string) => ({
+            OR: [
+                { title: { contains: term } },
+                {
+                    requester: {
+                        OR: [
+                            { name: { contains: term } },
+                            {
+                                employee: {
+                                    OR: [
+                                        { firstName: { contains: term } },
+                                        { lastName: { contains: term } },
+                                        { nickname: { contains: term } },
+                                    ],
+                                },
+                            },
+                        ],
+                    },
+                },
+            ],
+        });
+
+        beforeEach(() => {
+            mocks.authorize.mockResolvedValue({ scopes: ["ALL"] });
+            mocks.findMany.mockResolvedValue([]);
+        });
+
+        async function searchWhere(search: string): Promise<unknown> {
+            await listITOperatorTickets(actorContext, { status: "ALL", search });
+            return mocks.findMany.mock.lastCall?.[0].where;
+        }
+
+        it("requires every whitespace-separated term to match a title or requester name", async () => {
+            expect(await searchWhere("  อารี \t ใจเย็น ")).toEqual({
+                AND: [{ AND: [matchTerm("อารี"), matchTerm("ใจเย็น")] }],
+            });
+        });
+
+        it.each([["19", 19], ["#19", 19], ["2147483647", 2_147_483_647]])(
+            "also matches the exact Ticket ID for %s",
+            async (search, id) => {
+                expect(await searchWhere(search)).toEqual({
+                    AND: [{ OR: [{ id }, { AND: [matchTerm(search)] }] }],
+                });
+            },
+        );
+
+        it.each(["0", "#019", "2147483648", "19a", "#"])(
+            "treats %s as text only",
+            async (search) => {
+                expect(await searchWhere(search)).toEqual({ AND: [{ AND: [matchTerm(search)] }] });
+            },
+        );
+
+        it("composes with the other filters", async () => {
+            await listITOperatorTickets(actorContext, { priority: "P1", search: "จอ" });
+            expect(mocks.findMany).toHaveBeenLastCalledWith(expect.objectContaining({
+                where: {
+                    status: { in: ["OPEN", "IN_PROGRESS", "WAITING_REQUESTER"] },
+                    priority: "P1",
+                    AND: [{ AND: [matchTerm("จอ")] }],
+                },
+            }));
+        });
+
+        it("accepts 100 characters and five terms but nothing longer, and rejects an empty search", async () => {
+            for (const search of ["ก".repeat(100), ` ${"ก".repeat(100)} `, "a b c d e"]) {
+                await expect(listITOperatorTickets(actorContext, { search })).resolves.toBeDefined();
+            }
+            mocks.transaction.mockClear();
+            for (const search of ["", "   ", "ก".repeat(101), "a b c d e f"]) {
+                await expect(listITOperatorTickets(actorContext, { search }))
+                    .rejects.toBeInstanceOf(ITTicketInputValidationError);
+            }
+            expect(mocks.transaction).not.toHaveBeenCalled();
+        });
+
+        it("binds cursors to the normalized search", async () => {
+            mocks.findMany.mockResolvedValueOnce([ticket, { ...ticket, id: 20 }]);
+            const { nextCursor } = await listITOperatorTickets(actorContext, { search: "จอ", limit: 1 });
+            const cursor = nextCursor ?? undefined;
+            expect(cursor).toBeDefined();
+            mocks.findUnique.mockResolvedValue({ priority: "P2", createdAt });
+
+            await expect(listITOperatorTickets(actorContext, { search: " จอ ", limit: 1, cursor }))
+                .resolves.toBeDefined();
+            for (const search of [undefined, "จอภาพ"]) {
+                await expect(listITOperatorTickets(actorContext, { search, limit: 1, cursor }))
+                    .rejects.toBeInstanceOf(ITTicketInputValidationError);
+            }
+        });
+    });
+
     it("rejects malformed cursors and filters without querying Tickets", async () => {
         await expect(listITOperatorTickets(actorContext, { cursor: "not a cursor" }))
             .rejects.toBeInstanceOf(ITTicketInputValidationError);
@@ -479,6 +644,12 @@ describe("IT requester Ticket queries", () => {
             assignmentState: "UNASSIGNED",
             assigneeUserId: 51,
         })).rejects.toBeInstanceOf(ITTicketInputValidationError);
+        await expect(listITOperatorTickets(actorContext, {
+            assignmentState: "UNASSIGNED",
+            assigneeUserId: "me",
+        })).rejects.toBeInstanceOf(ITTicketInputValidationError);
+        await expect(listITOperatorTickets(actorContext, { assigneeUserId: "you" }))
+            .rejects.toBeInstanceOf(ITTicketInputValidationError);
         expect(mocks.transaction).not.toHaveBeenCalled();
     });
 

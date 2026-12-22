@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
     buildITOperatorQueueHref,
+    buildITOperatorQueueTicketHref,
     getITOperatorQueueFiltersKey,
     hasITOperatorQueueUrlFilters,
     parseITOperatorQueueUrlFilters,
@@ -44,6 +45,41 @@ describe("IT operator queue URL contract", () => {
         });
     });
 
+    it("round-trips the actionable views and a trimmed search", () => {
+        for (const filters of [
+            { status: "ACTIONABLE", assignmentState: "UNASSIGNED" },
+            { status: "ACTIONABLE", assignmentState: "ASSIGNED", assigneeUserId: "me" },
+            { status: "ALL", search: "#19 อารี & ใจเย็น" },
+        ] as const) {
+            expect(parseITOperatorQueueUrlFilters(params(buildITOperatorQueueHref(filters)))).toEqual(filters);
+        }
+        expect(parseITOperatorQueueUrlFilters(params("/?queueSearch=%20%20vpn%20"))).toEqual({
+            status: "ACTIVE",
+            search: "vpn",
+        });
+    });
+
+    it.each(["", "%20%20", "a".repeat(101), "a+b+c+d+e+f"])(
+        "drops an empty or over-limit search (%s)",
+        (search) => {
+            expect(parseITOperatorQueueUrlFilters(params(`/?queueSearch=${search}`))).toEqual({ status: "ACTIVE" });
+        },
+    );
+
+    it("drops a malformed assignee and an unassigned view of a specific operator", () => {
+        for (const assignee of ["ME", "you", "0", "me1"]) {
+            expect(parseITOperatorQueueUrlFilters(params(`/?queueAssignee=${assignee}`))).toEqual({ status: "ACTIVE" });
+        }
+        expect(parseITOperatorQueueUrlFilters(params("/?queueAssignment=UNASSIGNED&queueAssignee=me")))
+            .toEqual({ status: "ACTIVE", assignmentState: "UNASSIGNED" });
+    });
+
+    it("carries filters on Ticket links, and none for the default queue", () => {
+        expect(buildITOperatorQueueTicketHref(19, { status: "ACTIVE" })).toBe("/dashboard/it/queue/19");
+        expect(buildITOperatorQueueTicketHref(19, { status: "RESOLVED", search: "vpn" }))
+            .toBe("/dashboard/it/queue/19?queueStatus=RESOLVED&queueSearch=vpn");
+    });
+
     it("drops malformed values instead of widening or guessing filters", () => {
         expect(parseITOperatorQueueUrlFilters(params(
             "/?queueStatus=everything&queueType=incident&queuePriority=P9&queueTriage=maybe"
@@ -63,5 +99,7 @@ describe("IT operator queue URL contract", () => {
             .toBe(getITOperatorQueueFiltersKey({ type: "INCIDENT", priority: "P1", status: "ACTIVE" }));
         expect(getITOperatorQueueFiltersKey({ status: "ACTIVE", priority: "P1" }))
             .not.toBe(getITOperatorQueueFiltersKey({ status: "ACTIVE", priority: "P0" }));
+        expect(getITOperatorQueueFiltersKey({ status: "ACTIVE", search: "a" }))
+            .not.toBe(getITOperatorQueueFiltersKey({ status: "ACTIVE" }));
     });
 });
