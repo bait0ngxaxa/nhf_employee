@@ -20,7 +20,8 @@ import {
     parseITTicketConversationPage,
     parseITRequesterTicket,
     parseITRequesterTicketDetail,
-    formatITTicketAge,
+    formatITTicketDay,
+    formatITTicketElapsed,
 } from "./ticket-presentation";
 
 const operatorTicket = {
@@ -48,11 +49,25 @@ const operatorTicket = {
 };
 
 describe("IT operator presentation contracts", () => {
-    it("formats informational Ticket age from creation time without a countdown", () => {
+    it.each([
+        ["just now", 0, "ไม่ถึง 1 นาที"],
+        ["below 1 minute", 59_999, "ไม่ถึง 1 นาที"],
+        ["1 minute", 60_000, "1 นาที"],
+        ["below 1 hour", 3_599_999, "59 นาที"],
+        ["1 hour", 3_600_000, "1 ชม."],
+        ["below 24 hours", 86_399_999, "23 ชม."],
+        ["24 hours", 86_400_000, "1 วัน"],
+        ["below 48 hours", 172_799_999, "1 วัน"],
+        ["a future date", -3_600_000, "ไม่ถึง 1 นาที"],
+    ])("formats completed elapsed units for %s", (_case, elapsedMs, expected) => {
         const now = Date.parse("2026-02-03T00:00:00.000Z");
-        expect(formatITTicketAge("2026-02-01T00:00:00.000Z", now)).toBe("ค้าง 2 วัน");
-        expect(formatITTicketAge("2026-02-02T12:00:00.000Z", now)).toBe("ค้างไม่ถึง 1 วัน");
-        expect(formatITTicketAge("invalid", now)).toBe("ไม่ระบุ");
+        expect(formatITTicketElapsed(new Date(now - elapsedMs).toISOString(), now)).toBe(expected);
+    });
+
+    it("reports invalid dates as unspecified and formats a calendar day in Bangkok", () => {
+        expect(formatITTicketElapsed("invalid", 0)).toBe("ไม่ระบุ");
+        expect(formatITTicketDay("invalid")).toBe("ไม่ระบุ");
+        expect(formatITTicketDay("2026-12-21T18:00:00.000Z")).toBe("22 ธ.ค. 2569");
     });
 
     it("preserves the requester response shape without exposing priority fields", () => {

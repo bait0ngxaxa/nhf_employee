@@ -465,12 +465,20 @@ export function formatITTicketDate(value: string): string {
     }).format(date);
 }
 
-/** Shows elapsed age from creation; this is informational, not an SLA measure. */
-export function formatITTicketAge(createdAt: string, nowMs: number = Date.now()): string {
-    const createdAtMs = Date.parse(createdAt);
-    if (Number.isNaN(createdAtMs)) return "ไม่ระบุ";
-    const elapsedDays = Math.floor(Math.max(0, nowMs - createdAtMs) / 86_400_000);
-    return elapsedDays === 0 ? "ค้างไม่ถึง 1 วัน" : `ค้าง ${elapsedDays} วัน`;
+export function formatITTicketDay(value: string): string {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "ไม่ระบุ" : IT_TICKET_ACTIVITY_DATE_FORMATTER.format(date);
+}
+
+/** Completed units elapsed since a date; informational, not an SLA measure. */
+export function formatITTicketElapsed(since: string, nowMs: number = Date.now()): string {
+    const sinceMs = Date.parse(since);
+    if (Number.isNaN(sinceMs)) return "ไม่ระบุ";
+    const minutes = Math.floor(Math.max(0, nowMs - sinceMs) / 60_000);
+    if (minutes < 1) return "ไม่ถึง 1 นาที";
+    if (minutes < 60) return `${minutes} นาที`;
+    const hours = Math.floor(minutes / 60);
+    return hours < 24 ? `${hours} ชม.` : `${Math.floor(hours / 24)} วัน`;
 }
 
 export function formatITTicketActivityTime(value: string): string {

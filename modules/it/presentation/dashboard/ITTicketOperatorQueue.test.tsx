@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useEffect, useState, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -391,5 +391,322 @@ describe("IT operator queue Ticket links", () => {
         for (const link of screen.getAllByRole("link", { name: /งานหมายเลข 7/ })) {
             expect(link).toHaveAttribute("href", "/dashboard/it/queue/7?queueStatus=RESOLVED&queueSearch=vpn");
         }
+    });
+});
+
+describe("IT operator queue views and filters", () => {
+    const view = (name: string): HTMLElement =>
+        within(screen.getByRole("group", { name: "มุมมองคิว Ticket" })).getByRole("button", { name });
+    const filterButton = (): HTMLElement => screen.getByRole("button", { name: /^ตัวกรองเพิ่มเติม/ });
+    const chip = (label: string): HTMLElement => screen.getByRole("button", { name: `ล้างตัวกรอง ${label}` });
+    const chipLabels = (): string[] => screen.queryAllByRole("button", { name: /^ล้างตัวกรอง / })
+        .map((button) => button.textContent ?? "");
+    const select = async (label: string, value: string): Promise<void> => {
+        fireEvent.change(screen.getByRole("combobox", { name: label }), { target: { value } });
+        await flush();
+    };
+
+    beforeEach(() => answerQueue(() => page([buildTicket()], { nextCursor: "next" })));
+
+    it("shows every view with its count and keeps the counts while another view loads", async () => {
+        await renderQueue();
+        const names = ["รอรับงาน 3 รายการ", "งานของฉัน 2 รายการ", "รอผู้แจ้ง 1 รายการ", "รอปิดงาน 4 รายการ",
+            "งานที่เปิดอยู่ทั้งหมด 6 รายการ", "ประวัติ"];
+        const buttons = (): HTMLElement[] =>
+            within(screen.getByRole("group", { name: "มุมมองคิว Ticket" })).getAllByRole("button");
+        expect(buttons().map((button) => button.getAttribute("aria-label"))).toEqual(names);
+        expect(buttons().filter((button) => button.getAttribute("aria-pressed") === "true"))
+            .toEqual([view("งานที่เปิดอยู่ทั้งหมด 6 รายการ")]);
+
+        answerQueue(() => null);
+        fireEvent.click(view("รอปิดงาน 4 รายการ"));
+        expect(buttons().map((button) => button.getAttribute("aria-label"))).toEqual(names);
+        expect(view("รอปิดงาน 4 รายการ")).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("selects a view by pushing its status and assignment, keeping the other filters and restarting paging", async () => {
+        await renderQueue({
+            status: "ACTIVE", type: "INCIDENT", priority: "P1", triageState: "TRIAGED", categoryId: 4,
+            search: "จอ", assignmentState: "ASSIGNED", assigneeUserId: 51,
+        });
+        fireEvent.click(screen.getByRole("button", { name: "โหลดรายการถัดไป" }));
+        await flush();
+        const kept = { type: "INCIDENT", priority: "P1", triageState: "TRIAGED", categoryId: 4, search: "จอ" };
+
+        fireEvent.click(view("งานของฉัน 2 รายการ"));
+        await flush();
+        expect(onChange).toHaveBeenLastCalledWith(
+            { ...kept, status: "ACTIONABLE", assignmentState: "ASSIGNED", assigneeUserId: "me" }, "push");
+        expect(requests.at(-1)?.params).toMatchObject({ status: "ACTIONABLE", assigneeUserId: "me", search: "จอ" });
+        expect(requests.at(-1)?.params).not.toHaveProperty("cursor");
+
+        fireEvent.click(view("รอรับงาน 3 รายการ"));
+        await flush();
+        expect(onChange).toHaveBeenLastCalledWith(
+            { ...kept, status: "ACTIONABLE", assignmentState: "UNASSIGNED" }, "push");
+        fireEvent.click(view("ประวัติ"));
+        await flush();
+        expect(onChange).toHaveBeenLastCalledWith({ ...kept, status: "HISTORY" }, "push");
+
+        const calls = onChange.mock.calls.length;
+        fireEvent.click(view("ประวัติ"));
+        expect(onChange).toHaveBeenCalledTimes(calls);
+    });
+
+    it("starts with a closed panel, even with active filters, and shows them as chips", async () => {
+        await renderQueue({ status: "ALL", type: "INCIDENT", priority: "P1", categoryId: 4, triageState: "UNTRIAGED",
+            assignmentState: "ASSIGNED", assigneeUserId: 51 });
+        const panel = document.getElementById(filterButton().getAttribute("aria-controls") ?? "");
+        expect(filterButton()).toHaveAttribute("aria-expanded", "false");
+        expect(panel).not.toBeVisible();
+        expect(filterButton()).toHaveTextContent("6");
+        expect(chipLabels()).toEqual([
+            "สถานะ: ทุกสถานะ",
+            "ประเภท: ปัญหาที่พบ",
+            "หมวดหมู่: เครื่องพิมพ์",
+            "Priority: P1 — สูง",
+            "การประเมิน: ยังไม่ประเมิน",
+            "ผู้รับผิดชอบ: สมชาย ใจดี",
+        ]);
+        fireEvent.click(filterButton());
+        expect(filterButton()).toHaveAttribute("aria-expanded", "true");
+        expect(panel).toBeVisible();
+    });
+
+    it("applies every select at once without an apply button", async () => {
+        await renderQueue();
+        fireEvent.click(filterButton());
+        const expected: Record<string, unknown> = { status: "ACTIVE" };
+        for (const [label, value, change] of [
+            ["ประเภท", "SUGGESTION", { type: "SUGGESTION" }],
+            ["หมวดหมู่", "4", { categoryId: 4 }],
+            ["Priority", "P3", { priority: "P3" }],
+            ["การประเมิน", "UNTRIAGED", { triageState: "UNTRIAGED" }],
+            ["ผู้รับผิดชอบ", "UNASSIGNED", { assignmentState: "UNASSIGNED" }],
+        ] as const) {
+            await select(label, value);
+            Object.assign(expected, change);
+            expect(onChange).toHaveBeenLastCalledWith(expected, "push");
+        }
+        await select("ผู้รับผิดชอบ", "51");
+        expect(onChange).toHaveBeenLastCalledWith(
+            { ...expected, assignmentState: "ASSIGNED", assigneeUserId: 51 }, "push");
+        await select("หมวดหมู่", "");
+        expect(onChange.mock.lastCall?.[0]).not.toHaveProperty("categoryId");
+    });
+
+    it("hides the assignee select where the view fixes it and keeps an unlisted operator selectable", async () => {
+        await renderQueue({ status: "ACTIVE", assignmentState: "ASSIGNED", assigneeUserId: 999 });
+        fireEvent.click(filterButton());
+        const assignee = screen.getByRole("combobox", { name: "ผู้รับผิดชอบ" });
+        expect(assignee).toHaveValue("999");
+        expect(assignee).toHaveDisplayValue("ผู้รับผิดชอบที่ไม่อยู่ในรายการ");
+        for (const name of ["รอรับงาน 3 รายการ", "งานของฉัน 2 รายการ"]) {
+            fireEvent.click(view(name));
+            await flush();
+            expect(screen.queryByRole("combobox", { name: "ผู้รับผิดชอบ" })).not.toBeInTheDocument();
+            expect(chipLabels()).toEqual([]);
+        }
+    });
+
+    it("removes one chip at a time and moves focus to the next chip, then to the filter button", async () => {
+        await renderQueue({ status: "ALL", type: "INCIDENT", priority: "P1", search: "จอ" });
+        chip("สถานะ: ทุกสถานะ").focus();
+        fireEvent.click(chip("สถานะ: ทุกสถานะ"));
+        await flush();
+        expect(onChange).toHaveBeenLastCalledWith(
+            { status: "ACTIVE", type: "INCIDENT", priority: "P1", search: "จอ" }, "push");
+        expect(chip("ประเภท: ปัญหาที่พบ")).toHaveFocus();
+
+        fireEvent.click(chip("ประเภท: ปัญหาที่พบ"));
+        await flush();
+        expect(chip("Priority: P1 — สูง")).toHaveFocus();
+        expect(screen.queryByRole("button", { name: "ล้างทั้งหมด" })).not.toBeInTheDocument();
+        fireEvent.click(chip("Priority: P1 — สูง"));
+        await flush();
+        expect(onChange).toHaveBeenLastCalledWith({ status: "ACTIVE", search: "จอ" }, "push");
+        expect(chipLabels()).toEqual([]);
+        expect(filterButton()).toHaveFocus();
+    });
+
+    it("clears every filter and the search, including text that was not applied yet, and keeps the view", async () => {
+        await renderQueue({ status: "RESOLVED", type: "INCIDENT", priority: "P1" });
+        fireEvent.change(screen.getByRole("searchbox"), { target: { value: "ยังไม่ได้ค้น" } });
+        fireEvent.click(screen.getByRole("button", { name: "ล้างทั้งหมด" }));
+        await advance(1_000);
+        expect(onChange).toHaveBeenCalledExactlyOnceWith({ status: "RESOLVED" }, "push");
+        expect(screen.getByRole("searchbox")).toHaveValue("");
+        expect(filterButton()).toHaveFocus();
+    });
+});
+
+describe("IT operator queue heading", () => {
+    const heading = (): HTMLElement => screen.getByRole("heading", { level: 2 });
+
+    it("uses the view total only without a search or an extra filter", async () => {
+        answerQueue(({ cursor }) => cursor
+            ? page([buildTicket({ id: 2 })])
+            : page([buildTicket({ id: 1 })], { nextCursor: "next" }));
+        await renderQueue();
+        expect(heading()).toHaveTextContent(/^งานที่เปิดอยู่ทั้งหมด · 6 รายการ$/);
+
+        act(() => setExternalFilters({ status: "ACTIVE", priority: "P2" }));
+        await flush();
+        expect(heading()).toHaveTextContent(/^งานที่เปิดอยู่ทั้งหมด · แสดง 1 รายการยังมีรายการถัดไป$/);
+        fireEvent.click(screen.getByRole("button", { name: "โหลดรายการถัดไป" }));
+        await flush();
+        expect(heading()).toHaveTextContent(/^งานที่เปิดอยู่ทั้งหมด · แสดง 2 รายการ$/);
+
+        act(() => setExternalFilters({ status: "HISTORY" }));
+        await flush();
+        expect(heading()).toHaveTextContent(/^ประวัติ · แสดง 1 รายการยังมีรายการถัดไป$/);
+        act(() => setExternalFilters({ status: "ALL", search: "จอ" }));
+        await flush();
+        expect(heading()).toHaveTextContent(/^ผลการค้นหา · แสดง 1 รายการยังมีรายการถัดไป$/);
+        expect(screen.getByText("เรียงตาม Priority แล้วงานเก่าก่อน")).toBeInTheDocument();
+    });
+
+    it("announces each completed load once, even when the result is the same", async () => {
+        answerQueue(() => page([buildTicket()]));
+        await renderQueue();
+        const announcement = (): HTMLElement =>
+            screen.getByText("งานที่เปิดอยู่ทั้งหมด · 6 รายการ", { selector: "[role=status] > span" });
+        const first = announcement();
+        fireEvent.click(screen.getByRole("button", { name: "โหลดข้อมูลใหม่" }));
+        expect(announcement()).toBe(first);
+        await flush();
+        expect(announcement()).not.toBe(first);
+    });
+});
+
+describe("IT operator queue rows", () => {
+    const untriaged = { isTriaged: false, triagedAt: null, triagedBy: null } as const;
+    const tickets = [
+        buildTicket({
+            id: 1, priority: "P0", ...untriaged,
+            requester: { userId: 41, displayName: "ชณิชา พลายเถื่อน (แป้ง)", departmentId: null, departmentNameSnapshot: null },
+            category: { id: 9, key: "OLD", name: "ระบบเดิม", isActive: false },
+        }),
+        buildTicket({ id: 2, priority: "P2", assignee: { userId: 51, displayName: "ยิ่งยศ จิตรภักดี" } }),
+        buildTicket({
+            id: 3, priority: "P2", status: "RESOLVED", ...untriaged, resolvedAt: "2026-12-22T02:00:00.000Z",
+        }),
+    ];
+    const row = (id: number): HTMLElement => {
+        const found = within(screen.getByRole("table")).getByRole("link", { name: `งานหมายเลข ${id}` }).closest("tr");
+        if (found === null) throw new Error(`missing row ${id}`);
+        return found;
+    };
+    const card = (id: number): HTMLElement => {
+        const found = screen.getAllByRole("link", { name: `งานหมายเลข ${id}` })
+            .map((link) => link.closest("li")).find((item) => item !== null);
+        if (!found) throw new Error(`missing card ${id}`);
+        return found;
+    };
+    const timeCell = (id: number): HTMLElement => within(row(id)).getAllByRole("cell")[3];
+
+    beforeEach(() => answerQueue(() => page(tickets)));
+
+    it("groups one table body per priority under four column headers", async () => {
+        await renderQueue({ status: "ALL" });
+        const table = screen.getByRole("table");
+        expect(within(table).getAllByRole("columnheader").map(({ textContent }) => textContent))
+            .toEqual(["Ticket", "สถานะ", "ผู้รับผิดชอบ", "ค้างมา"]);
+        const headers = within(table).getAllByRole("rowheader");
+        expect(headers.map(({ textContent }) => textContent)).toEqual(["P0 — วิกฤต", "P2 — ปกติ"]);
+        for (const header of headers) {
+            expect(header).toHaveAttribute("scope", "rowgroup");
+            expect(header).toHaveAttribute("colspan", "4");
+        }
+        expect(headers.map((header) => within(header.closest("tbody") ?? table).getAllByRole("link").length))
+            .toEqual([1, 2]);
+        expect(screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent))
+            .toEqual(["P0 — วิกฤต", "P2 — ปกติ"]);
+    });
+
+    it("shows the same facts in the table and the cards", async () => {
+        await renderQueue({ status: "ALL" });
+        for (const container of [row(1), card(1)]) {
+            expect(container).toHaveTextContent("#1 · ชณิชา พลายเถื่อน (แป้ง) · ไม่ระบุแผนก");
+            expect(container).toHaveTextContent("ปัญหาที่พบ");
+            expect(container).toHaveTextContent("ระบบเดิม (ปิดใช้งาน)");
+            expect(container).toHaveTextContent("รอรับเรื่อง");
+            expect(container).toHaveTextContent("ยังไม่มีผู้รับผิดชอบ");
+            expect(container).toHaveTextContent("ยังไม่ประเมิน Priority");
+            expect(container).toHaveTextContent("2 วัน");
+        }
+        for (const container of [row(2), card(2)]) {
+            expect(container).toHaveTextContent("ยิ่งยศ จิตรภักดี");
+            expect(container).not.toHaveTextContent("ประเมิน");
+        }
+        // Untriaged, but no longer active work.
+        expect(row(3)).not.toHaveTextContent("ประเมิน");
+    });
+
+    it("breaks names only between their parts and long titles anywhere above a minimum width", async () => {
+        await renderQueue({ status: "ALL" });
+        const nowrap = (element: HTMLElement): string[] =>
+            Array.from(element.querySelectorAll("span.whitespace-nowrap"), ({ textContent }) => textContent ?? "");
+        expect(nowrap(row(1))).toEqual(expect.arrayContaining(["ชณิชา", "พลายเถื่อน", "(แป้ง)", "ยังไม่มีผู้รับผิดชอบ"]));
+        expect(nowrap(row(2))).toEqual(expect.arrayContaining(["ยิ่งยศ", "จิตรภักดี"]));
+        const title = within(row(1)).getByRole("link");
+        expect(title).toHaveClass("[overflow-wrap:anywhere]");
+        expect(title.className).toMatch(/(^|\s)min-w-\d+(\s|$)/);
+    });
+
+    it("shows the time that matters in each view", async () => {
+        await renderQueue({ status: "ALL" });
+        const header = (): string | null => screen.getAllByRole("columnheader")[3].textContent;
+        expect(timeCell(1)).toHaveTextContent(/^2 วัน$/);
+        expect(timeCell(1).querySelector("time")).toHaveAttribute("datetime", tickets[0].createdAt);
+        expect(timeCell(1).querySelector("time")).toHaveAttribute("title", expect.stringContaining("2569"));
+        expect(timeCell(3)).toHaveTextContent(/^21 ธ\.ค\. 2569$/);
+
+        act(() => setExternalFilters({ status: "RESOLVED" }));
+        await flush();
+        expect(header()).toBe("แก้ไขมาแล้ว");
+        expect(timeCell(3)).toHaveTextContent(/^3 ชม\.$/);
+
+        act(() => setExternalFilters({ status: "HISTORY" }));
+        await flush();
+        expect(header()).toBe("อัปเดตล่าสุด");
+        expect(timeCell(3)).toHaveTextContent(/^21 ธ\.ค\. 2569$/);
+        expect(timeCell(3).querySelector("time")).toHaveAttribute("datetime", tickets[2].updatedAt);
+    });
+});
+
+describe("IT operator queue empty states", () => {
+    beforeEach(() => answerQueue(() => page([])));
+
+    it.each<[ITOperatorQueueFilters, string]>([
+        [{ status: "ACTIONABLE", assignmentState: "UNASSIGNED" }, "ไม่มีงานรอรับ"],
+        [{ status: "ACTIONABLE", assignmentState: "ASSIGNED", assigneeUserId: "me" }, "คุณไม่มีงานที่ต้องทำต่อ"],
+        [{ status: "WAITING_REQUESTER" }, "ไม่มี Ticket ที่รอข้อมูลจากผู้แจ้ง"],
+        [{ status: "RESOLVED" }, "ไม่มี Ticket ที่รอปิดงาน"],
+        [{ status: "ACTIVE" }, "ไม่มี Ticket ที่เปิดอยู่"],
+        [{ status: "HISTORY" }, "ยังไม่มี Ticket ในประวัติ"],
+    ])("explains an empty view: %o", async (filters, message) => {
+        await renderQueue(filters);
+        expect(screen.getByText(message)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "ล้างคำค้นและตัวกรอง" })).not.toBeInTheDocument();
+    });
+
+    it("offers to clear the filters without offering a search in every status", async () => {
+        await renderQueue({ status: "RESOLVED", priority: "P0" });
+        expect(screen.getByText("ไม่พบ Ticket ที่ตรงกับเงื่อนไข")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "ค้นหาในทุกสถานะ" })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "ล้างคำค้นและตัวกรอง" }));
+        await flush();
+        expect(onChange).toHaveBeenLastCalledWith({ status: "RESOLVED" }, "push");
+        expect(screen.getByText("ไม่มี Ticket ที่รอปิดงาน")).toBeInTheDocument();
+    });
+
+    it("widens a search to every status, clearing the assignment", async () => {
+        await renderQueue({ status: "ACTIONABLE", assignmentState: "UNASSIGNED", search: "จอ" });
+        fireEvent.click(screen.getByRole("button", { name: "ค้นหาในทุกสถานะ" }));
+        await flush();
+        expect(onChange).toHaveBeenLastCalledWith({ status: "ALL", search: "จอ" }, "push");
+        expect(screen.queryByRole("button", { name: "ค้นหาในทุกสถานะ" })).not.toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
     });
 });
