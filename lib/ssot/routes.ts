@@ -466,6 +466,10 @@ export const API_ROUTES = {
             `/api/it/operator/tickets/${id}/priority`,
         statusById: (id: number | string): string =>
             `/api/it/operator/tickets/${id}/status`,
+        claimById: (id: number | string): string =>
+            `/api/it/operator/tickets/${id}/claim`,
+        triageById: (id: number | string): string =>
+            `/api/it/operator/tickets/${id}/triage`,
     },
     itAnalytics: {
         dashboard: "/api/it/analytics",

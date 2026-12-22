@@ -2,11 +2,13 @@ import { ITTicketType } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 
 import {
+    claimITTicketBodySchema,
     createITTicketInputSchema,
     createITTicketCommentBodySchema,
     IT_TICKET_COMMENT_MAX_LENGTH,
     IT_TICKET_DESCRIPTION_MAX_LENGTH,
     IT_TICKET_TITLE_MAX_LENGTH,
+    triageITTicketBodySchema,
 } from "./ticket-schemas";
 
 describe("IT Ticket creation input", () => {
@@ -72,5 +74,36 @@ describe("IT Ticket comment input", () => {
             body: "ข้อความ",
             authorType: "OPERATOR",
         }).success).toBe(false);
+    });
+});
+
+describe("IT Ticket claim and triage input", () => {
+    it("accepts only a version for a claim", () => {
+        expect(claimITTicketBodySchema.safeParse({ expectedVersion: 2 }).success).toBe(true);
+        expect(claimITTicketBodySchema.safeParse({}).success).toBe(false);
+        expect(claimITTicketBodySchema.safeParse({ expectedVersion: 2, assigneeUserId: 5 }).success)
+            .toBe(false);
+    });
+
+    it("keeps omitted triage fields absent and accepts null for category and assignee", () => {
+        expect(triageITTicketBodySchema.parse({ expectedVersion: 2, categoryId: null }))
+            .toEqual({ expectedVersion: 2, categoryId: null });
+        expect(triageITTicketBodySchema.parse({
+            expectedVersion: 2, priority: "P1", reason: "  กระทบหลายหน่วยงาน  ", assigneeUserId: null,
+        })).toEqual({
+            expectedVersion: 2, priority: "P1", reason: "กระทบหลายหน่วยงาน", assigneeUserId: null,
+        });
+    });
+
+    it.each([
+        ["no triage field", {}],
+        ["a reason without a priority", { reason: "เหตุผล", categoryId: 3 }],
+        ["a null priority", { priority: null }],
+        ["a blank reason", { priority: "P1", reason: "  " }],
+        ["an oversized reason", { priority: "P1", reason: "ก".repeat(501) }],
+        ["an unknown field", { categoryId: 3, status: "CLOSED" }],
+        ["a non-positive identity", { assigneeUserId: 0 }],
+    ])("rejects %s", (_label, input) => {
+        expect(triageITTicketBodySchema.safeParse({ expectedVersion: 2, ...input }).success).toBe(false);
     });
 });

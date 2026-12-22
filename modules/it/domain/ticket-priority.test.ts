@@ -90,6 +90,16 @@ describe("IT Ticket priority escalation recipients", () => {
         })).toEqual({ audience: "ASSIGNEE", recipientUserIds: [] });
     });
 
+    it("drops only a P1 alert to the operator the same save assigns", () => {
+        const input = { assignedToUserId: 52, actorUserId: 51, eligibleOperatorUserIds: eligible };
+        expect(selectITTicketPriorityEscalationRecipients({
+            ...input, priority: "P1", newAssigneeUserId: 52,
+        })).toEqual({ audience: "ASSIGNEE", recipientUserIds: [] });
+        expect(selectITTicketPriorityEscalationRecipients({
+            ...input, priority: "P0", newAssigneeUserId: 52,
+        })).toEqual({ audience: "OPERATOR_QUEUE", recipientUserIds: [52, 53] });
+    });
+
     it("returns no recipient rather than manufacturing one", () => {
         expect(selectITTicketPriorityEscalationRecipients({
             priority: "P0",

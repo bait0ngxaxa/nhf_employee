@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
     transitionStatus: vi.fn(),
     assign: vi.fn(),
     setCategory: vi.fn(),
+    claim: vi.fn(),
+    triage: vi.fn(),
     wakeOutbox: vi.fn(),
 }));
 
@@ -39,6 +41,8 @@ vi.mock("@/modules/it", async (importOriginal) => {
         transitionITTicketStatus: mocks.transitionStatus,
         assignITTicket: mocks.assign,
         setITTicketCategory: mocks.setCategory,
+        claimITTicket: mocks.claim,
+        triageITTicket: mocks.triage,
     };
 });
 
@@ -46,6 +50,8 @@ import { PATCH as patchPriority } from "@/app/api/it/operator/tickets/[ticketId]
 import { PATCH as patchStatus } from "@/app/api/it/operator/tickets/[ticketId]/status/route";
 import { PATCH as patchAssignee } from "@/app/api/it/operator/tickets/[ticketId]/assignee/route";
 import { PATCH as patchCategory } from "@/app/api/it/operator/tickets/[ticketId]/category/route";
+import { PATCH as patchClaim } from "@/app/api/it/operator/tickets/[ticketId]/claim/route";
+import { PATCH as patchTriage } from "@/app/api/it/operator/tickets/[ticketId]/triage/route";
 import {
     ITCapabilityDeniedError,
     ITTicketMutationConflictError,
@@ -187,6 +193,20 @@ describe("IT operator mutation outbox wakeup", () => {
             expect(mocks.wakeOutbox).not.toHaveBeenCalled();
         });
 
+        it("wakes after a triage only when it enqueued intents, and never after a claim", async () => {
+            const body = { priority: "P1", reason: "กระทบหลายหน่วยงาน", assigneeUserId: 52, expectedVersion: 2 };
+            mocks.triage.mockResolvedValueOnce({ ticket, changed: true, notificationIntentsEnqueued: true });
+            await call(patchTriage, "triage", body);
+            expect(mocks.wakeOutbox).toHaveBeenCalledTimes(1);
+
+            mocks.wakeOutbox.mockClear();
+            mocks.triage.mockResolvedValueOnce({ ticket, changed: true, notificationIntentsEnqueued: false });
+            await call(patchTriage, "triage", body);
+            mocks.claim.mockResolvedValueOnce({ ticket, changed: true, notificationIntentsEnqueued: false });
+            await call(patchClaim, "claim", { expectedVersion: 2 });
+            expect(mocks.wakeOutbox).not.toHaveBeenCalled();
+        });
+
         it("never wakes for category changes", async () => {
             mocks.setCategory.mockResolvedValue({ ticket, changed: true });
 
@@ -221,6 +241,13 @@ describe("IT operator PATCH body limits", () => {
             handler: patchCategory,
             command: mocks.setCategory,
             body: { categoryId: 3, expectedVersion: 2 },
+        },
+        { path: "claim", handler: patchClaim, command: mocks.claim, body: { expectedVersion: 2 } },
+        {
+            path: "triage",
+            handler: patchTriage,
+            command: mocks.triage,
+            body: { categoryId: 3, assigneeUserId: null, expectedVersion: 2 },
         },
     ] as const;
 

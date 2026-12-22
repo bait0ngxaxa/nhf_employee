@@ -10,6 +10,7 @@ import {
 } from "./ticket-audit";
 import {
     ITTicketAssigneeNotEligibleError,
+    ITTicketAssignmentTerminalError,
     ITTicketCategoryInactiveError,
     ITTicketCategoryNotFoundError,
     ITTicketInputValidationError,
@@ -208,6 +209,9 @@ export async function prepareITTicketAssignment(
     assigneeUserId: number | null,
 ): Promise<ITTicketMutationFact | null> {
     if (ticket.assignedToUserId === assigneeUserId) return null;
+    if (isTerminalITTicketStatus(ticket.status)) {
+        throw new ITTicketAssignmentTerminalError();
+    }
     if (assigneeUserId !== null) await assertEligibleAssignee(tx, assigneeUserId);
 
     const notifyNewAssignee = assigneeUserId !== null
@@ -272,16 +276,25 @@ export async function prepareITTicketCategory(
 async function enqueuePriorityEscalation(
     { tx, context, ticket }: ITTicketMutationScope,
     priority: "P0" | "P1",
+    assigneeUserId: number | null,
     eventId: number,
 ): Promise<number> {
+    const newAssigneeUserId = assigneeUserId === ticket.assignedToUserId
+        ? null
+        : assigneeUserId;
     const operatorAudience = await findITOperatorAudience(tx);
     const selection = selectITTicketPriorityEscalationRecipients({
         priority,
-        assignedToUserId: ticket.assignedToUserId,
+        assignedToUserId: assigneeUserId,
         actorUserId: context.authorizationActor.userId,
         eligibleOperatorUserIds: operatorAudience.map((operator) => operator.userId),
+        newAssigneeUserId,
     });
     if (selection.recipientUserIds.length === 0) {
+        const alertedByAssignment = selection.audience === "ASSIGNEE"
+            && newAssigneeUserId !== null
+            && newAssigneeUserId !== context.authorizationActor.userId;
+        if (alertedByAssignment) return 0;
         // Valid outcome; the Ticket change still commits. Identifiers only.
         console.warn("IT Ticket priority escalation has no eligible recipient", {
             ticketId: ticket.id,
@@ -303,11 +316,13 @@ async function enqueuePriorityEscalation(
     return enqueueITTicketNotificationIntents(tx, notifications);
 }
 
+/** `assigneeUserId` is the assignee once this save commits; it selects P1 recipients. */
 export function prepareITTicketPriority(
     scope: ITTicketMutationScope,
     input: {
         readonly priority: ITTicketPriority;
         readonly reason: string | undefined;
+        readonly assigneeUserId: number | null;
     },
 ): ITTicketMutationFact | null {
     const { tx, context, requestMetadata, ticket, occurredAt } = scope;
@@ -346,7 +361,12 @@ export function prepareITTicketPriority(
         },
         afterEvent: escalationPriority === null
             ? undefined
-            : (eventId) => enqueuePriorityEscalation(scope, escalationPriority, eventId),
+            : (eventId) => enqueuePriorityEscalation(
+                scope,
+                escalationPriority,
+                input.assigneeUserId,
+                eventId,
+            ),
         audit: (updated) => createITTicketPriorityAudit(
             tx,
             context,

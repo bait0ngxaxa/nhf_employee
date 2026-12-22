@@ -52,6 +52,36 @@ export const setITTicketPriorityInputSchema = z.object({
     expectedVersion: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
 }).strict();
 
+export const claimITTicketInputSchema = z.object({
+    ticketId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
+    expectedVersion: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
+}).strict();
+
+const triageITTicketObjectSchema = z.object({
+    ticketId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
+    priority: setITTicketPriorityInputSchema.shape.priority.optional(),
+    reason: setITTicketPriorityInputSchema.shape.reason,
+    categoryId: setITTicketCategoryInputSchema.shape.categoryId.optional(),
+    assigneeUserId: assignITTicketInputSchema.shape.assigneeUserId.optional(),
+    expectedVersion: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
+}).strict();
+
+type ITTicketTriageFields = Pick<
+    z.infer<typeof triageITTicketObjectSchema>,
+    "priority" | "reason" | "categoryId" | "assigneeUserId"
+>;
+
+/** An omitted field is unchanged, so a triage must name one; a reason explains a priority. */
+function hasValidITTicketTriageFields(input: ITTicketTriageFields): boolean {
+    if (input.reason !== undefined && input.priority === undefined) return false;
+    return input.priority !== undefined
+        || input.categoryId !== undefined
+        || input.assigneeUserId !== undefined;
+}
+
+export const triageITTicketInputSchema =
+    triageITTicketObjectSchema.refine(hasValidITTicketTriageFields);
+
 export const transitionITTicketStatusBodySchema =
     transitionITTicketStatusInputSchema.omit({ ticketId: true });
 export const assignITTicketBodySchema = assignITTicketInputSchema.omit({ ticketId: true });
@@ -61,6 +91,11 @@ export const setITTicketCategoryBodySchema = setITTicketCategoryInputSchema.omit
 export const setITTicketPriorityBodySchema = setITTicketPriorityInputSchema.omit({
     ticketId: true,
 });
+
+export const claimITTicketBodySchema = claimITTicketInputSchema.omit({ ticketId: true });
+export const triageITTicketBodySchema = triageITTicketObjectSchema
+    .omit({ ticketId: true })
+    .refine(hasValidITTicketTriageFields);
 
 export const createITTicketCommentInputSchema = z.object({
     ticketId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
@@ -82,4 +117,6 @@ export type TransitionITTicketStatusInput = z.infer<
 export type AssignITTicketInput = z.infer<typeof assignITTicketInputSchema>;
 export type SetITTicketCategoryInput = z.infer<typeof setITTicketCategoryInputSchema>;
 export type SetITTicketPriorityInput = z.infer<typeof setITTicketPriorityInputSchema>;
+export type ClaimITTicketInput = z.infer<typeof claimITTicketInputSchema>;
+export type TriageITTicketInput = z.infer<typeof triageITTicketInputSchema>;
 export type CreateITTicketCommentInput = z.infer<typeof createITTicketCommentInputSchema>;

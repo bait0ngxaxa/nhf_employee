@@ -12,6 +12,7 @@ import {
 import { prisma } from "@/lib/db/prisma";
 import {
     ITTicketAssigneeNotEligibleError,
+    ITTicketAssignmentTerminalError,
     ITTicketCategoryInactiveError,
     ITTicketCategoryNotFoundError,
     ITTicketIdempotencyConflictError,
@@ -23,6 +24,7 @@ import {
     ITTicketStatus,
     assignITTicket,
     buildITAuthorizationContext,
+    claimITTicket,
     createITTicket,
     getITOperatorTicketActivity,
     getITOperatorReferenceData,
@@ -31,6 +33,7 @@ import {
     setITTicketCategory,
     setITTicketPriority,
     transitionITTicketStatus,
+    triageITTicket,
 } from "@/modules/it";
 import type { ITAuthorizationContext, ITOperatorTicketList } from "@/modules/it";
 import { IT_TICKET_CATEGORY_SEEDS } from "@/shared/it-ticket-category-seeds";
@@ -1823,6 +1826,110 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         expect(current.version).toBe(2);
         expect(await prisma.iTTicketEvent.count({ where: { ticketId: ticket.ticket.id } }))
             .toBe(2);
+    });
+
+    it("claims every active status for the actor and only starts OPEN work", async () => {
+        const fixture = await createFixture("claim-status");
+        await grant(fixture.operator.userId, "it.ticket.read");
+        await grant(fixture.operator.userId, "it.ticket.comment");
+
+        for (const status of ["OPEN", "IN_PROGRESS", "WAITING_REQUESTER"] as const) {
+            const { ticket } = await createTicket(fixture.requester);
+            await prisma.iTTicket.update({ where: { id: ticket.id }, data: { status } });
+
+            const claimed = await claimITTicket(fixture.operator.context, {
+                ticketId: ticket.id, expectedVersion: 1,
+            });
+
+            expect(claimed.ticket).toMatchObject({
+                version: 2,
+                assignedToUserId: fixture.operator.userId,
+                status: status === "OPEN" ? "IN_PROGRESS" : status,
+            });
+            const expectedKinds = status === "OPEN" ? ["ASSIGNED", "STATUS_CHANGED"] : ["ASSIGNED"];
+            expect((await eventsFor(ticket.id)).slice(1).map(({ kind }) => kind)).toEqual(expectedKinds);
+            expect(await prisma.auditLog.count({
+                where: { entityType: "ITTicket", entityId: ticket.id, action: { not: "TICKET_CREATE" } },
+            })).toBe(expectedKinds.length);
+        }
+    });
+
+    it("lets exactly one of two operators claim the same Ticket", async () => {
+        const fixture = await createFixture("claim-race");
+        const rival = await createWorkforceUser("claim-race-rival", fixture.departmentId);
+        await grant(rival.userId, "it.ticket.manage");
+        for (const { userId } of [fixture.operator, rival]) {
+            await grant(userId, "it.ticket.read");
+            await grant(userId, "it.ticket.comment");
+        }
+        const { ticket } = await createTicket(fixture.requester);
+
+        const operators = [fixture.operator, rival];
+        const results = await Promise.allSettled(operators.map(({ context }) =>
+            claimITTicket(context, { ticketId: ticket.id, expectedVersion: 1 })));
+
+        const winner = results.findIndex(({ status }) => status === "fulfilled");
+        const rejected = results.filter((result) => result.status === "rejected");
+        expect(rejected).toHaveLength(1);
+        expect(rejected[0]?.reason).toBeInstanceOf(ITTicketMutationConflictError);
+        expect(await prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.id } })).toMatchObject({
+            version: 2, status: "IN_PROGRESS", assignedToUserId: operators[winner]?.userId,
+        });
+        expect(await eventsFor(ticket.id)).toHaveLength(3);
+    });
+
+    it("saves a combined triage as one version with three facts and rolls back an invalid part", async () => {
+        const fixture = await createFixture("triage");
+        const assignee = await createWorkforceUser("triage-assignee", fixture.departmentId);
+        await grantAssigneeUsingAllSources(assignee.userId, "triage-assignee");
+        const category = await prisma.iTTicketCategory.findFirstOrThrow({ where: { isActive: true } });
+        const { ticket } = await createTicket(fixture.requester);
+        const input = {
+            ticketId: ticket.id,
+            expectedVersion: 1,
+            priority: "P1",
+            reason: "กระทบบริการสำคัญ",
+            categoryId: category.id,
+            assigneeUserId: fixture.requester.userId,
+        };
+
+        await expect(triageITTicket(fixture.operator.context, input))
+            .rejects.toBeInstanceOf(ITTicketAssigneeNotEligibleError);
+        expect(await prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.id } })).toMatchObject({
+            version: 1, priority: "P2", triagedAt: null, categoryId: null, assignedToUserId: null,
+        });
+        expect(await eventsFor(ticket.id)).toHaveLength(1);
+
+        const saved = await triageITTicket(fixture.operator.context, {
+            ...input, assigneeUserId: assignee.userId,
+        });
+        expect(saved.ticket).toMatchObject({
+            version: 2, priority: "P1", categoryId: category.id, assignedToUserId: assignee.userId,
+        });
+        expect((await eventsFor(ticket.id)).slice(1).map(({ kind }) => kind))
+            .toEqual(["PRIORITY_CHANGED", "CATEGORY_CHANGED", "ASSIGNED"]);
+        expect(await prisma.auditLog.count({
+            where: { entityType: "ITTicket", entityId: ticket.id, action: { not: "TICKET_CREATE" } },
+        })).toBe(3);
+    });
+
+    it("rejects assignment changes on terminal Tickets while the category stays editable", async () => {
+        const fixture = await createFixture("terminal-assignment");
+        const category = await prisma.iTTicketCategory.findFirstOrThrow({ where: { isActive: true } });
+        const { ticket } = await createTicket(fixture.requester);
+        await prisma.iTTicket.update({
+            where: { id: ticket.id },
+            data: { status: "CLOSED", assignedToUserId: fixture.operator.userId },
+        });
+        const command = { ticketId: ticket.id, expectedVersion: 1 };
+
+        await expect(assignITTicket(fixture.operator.context, { ...command, assigneeUserId: null }))
+            .rejects.toBeInstanceOf(ITTicketAssignmentTerminalError);
+        await expect(triageITTicket(fixture.operator.context, {
+            ...command, categoryId: category.id, assigneeUserId: null,
+        })).rejects.toBeInstanceOf(ITTicketAssignmentTerminalError);
+        await expect(triageITTicket(fixture.operator.context, { ...command, categoryId: category.id }))
+            .resolves.toMatchObject({ changed: true, ticket: { categoryId: category.id, version: 2 } });
     });
 
     it("uses a transaction-aware Employee projection and preserves the creation Department snapshot", async () => {

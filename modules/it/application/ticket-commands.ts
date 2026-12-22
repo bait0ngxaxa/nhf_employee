@@ -10,17 +10,21 @@ import type { ITTicketNotificationPayloadV1 } from "../domain/ticket-notificatio
 import { enqueueITTicketNotificationIntents } from "../infrastructure/notifications/outbox";
 import { assertITActorCurrentWorkforce } from "./workforce";
 import {
+    ITTicketAlreadyAssignedError,
     ITTicketIdempotencyConflictError,
     ITTicketInputValidationError,
+    ITTicketInvalidTransitionError,
     ITTicketMutationConflictError,
     ITTicketNotFoundError,
 } from "./ticket-errors";
 import {
     assignITTicketInputSchema,
+    claimITTicketInputSchema,
     createITTicketInputSchema,
     setITTicketCategoryInputSchema,
     setITTicketPriorityInputSchema,
     transitionITTicketStatusInputSchema,
+    triageITTicketInputSchema,
     type CreateITTicketInput,
 } from "./ticket-schemas";
 import type {
@@ -41,6 +45,7 @@ import {
 } from "./ticket-mutation-facts";
 import { createITTicketRequestHash } from "../domain/ticket-idempotency";
 import { getInitialITTicketPriority } from "../domain/ticket-priority";
+import { isActiveWorkITTicketStatus } from "../domain/ticket-workflow";
 import {
     deleteITTicketAttachmentFiles,
     writeITTicketAttachments,
@@ -456,6 +461,50 @@ export async function setITTicketPriority(
         prepareITTicketPriority(scope, {
             priority: command.priority,
             reason: command.reason,
+            assigneeUserId: scope.ticket.assignedToUserId,
         }),
+    ]);
+}
+
+/** Assigns an unassigned active Ticket to the actor and starts it when it is still OPEN. */
+export async function claimITTicket(
+    context: ITAuthorizationContext,
+    input: unknown,
+    requestMetadata?: ITCommandRequestMetadata,
+): Promise<ITTicketMutationResult> {
+    const command = parseInput(claimITTicketInputSchema, input);
+    return runTicketFactsMutation(context, command, requestMetadata, async (scope) => {
+        const { ticket } = scope;
+        if (!isActiveWorkITTicketStatus(ticket.status)) {
+            throw new ITTicketInvalidTransitionError();
+        }
+        if (ticket.assignedToUserId !== null) throw new ITTicketAlreadyAssignedError();
+        return [
+            await prepareITTicketAssignment(scope, context.authorizationActor.userId),
+            ticket.status === "OPEN" ? prepareITTicketStatus(scope, "IN_PROGRESS") : null,
+        ];
+    });
+}
+
+/** Saves priority, category, and assignee together; omitted fields stay unchanged. */
+export async function triageITTicket(
+    context: ITAuthorizationContext,
+    input: unknown,
+    requestMetadata?: ITCommandRequestMetadata,
+): Promise<ITTicketMutationResult> {
+    const { priority, reason, categoryId, assigneeUserId, ...command } =
+        parseInput(triageITTicketInputSchema, input);
+    return runTicketFactsMutation(context, command, requestMetadata, async (scope) => [
+        priority === undefined ? null : prepareITTicketPriority(scope, {
+            priority,
+            reason,
+            assigneeUserId: assigneeUserId === undefined
+                ? scope.ticket.assignedToUserId
+                : assigneeUserId,
+        }),
+        categoryId === undefined ? null : await prepareITTicketCategory(scope, categoryId),
+        assigneeUserId === undefined
+            ? null
+            : await prepareITTicketAssignment(scope, assigneeUserId),
     ]);
 }
