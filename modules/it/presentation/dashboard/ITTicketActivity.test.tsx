@@ -87,8 +87,8 @@ describe("IT Ticket Activity", () => {
             name: "ประวัติการดำเนินการ #" + ticketId,
         });
         expect(within(conversation).getByText("ข้อความใหม่")).toBeInTheDocument();
-        expect(within(conversation).queryByText("รับเรื่องแล้ว")).not.toBeInTheDocument();
-        expect(within(activity).getByText("รับเรื่องแล้ว")).toBeInTheDocument();
+        expect(within(conversation).queryByText("สร้างคำขอแล้ว")).not.toBeInTheDocument();
+        expect(within(activity).getByText("สร้างคำขอแล้ว")).toBeInTheDocument();
         expect(within(activity).getByText("ผู้ดำเนินการ: ผู้แจ้งทดสอบ")).toBeInTheDocument();
         expect(activity.className).toContain("border-l");
         expect(within(activity).queryByText("ข้อความใหม่")).not.toBeInTheDocument();

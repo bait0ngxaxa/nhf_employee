@@ -369,7 +369,7 @@ describe("IT Ticket requester detail", () => {
     });
 
     it.each([
-        ["OPEN", "รับเรื่องแล้ว"],
+        ["OPEN", "รอรับเรื่อง"],
         ["IN_PROGRESS", "กำลังดำเนินการ"],
         ["WAITING_REQUESTER", "รอข้อมูลจากผู้แจ้ง"],
         ["RESOLVED", "แก้ไขแล้ว"],
@@ -441,7 +441,7 @@ describe("IT Ticket requester detail", () => {
         const activityDisclosure = await screen.findByText("ประวัติการดำเนินการ");
         expect(activityDisclosure.closest("details")).not.toHaveAttribute("open");
         fireEvent.click(activityDisclosure);
-        expect(await screen.findByText("รับเรื่องแล้ว")).toBeInTheDocument();
+        expect(await screen.findByText("สร้างคำขอแล้ว")).toBeInTheDocument();
         expect(screen.getByText("ผู้ดำเนินการ: สมชาย")).toBeInTheDocument();
         expect(screen.getByText("มอบหมายให้ วิชัย"))
             .toBeInTheDocument();

@@ -808,7 +808,7 @@ describe("IT operator Ticket detail presentation", () => {
         expect(await screen.findByRole("alert")).toHaveTextContent("ระบบขัดข้องชั่วคราว");
         const activity = await screen.findByRole("list", { name: "ประวัติการดำเนินการ #19" });
         expect(within(activity).getByText("ผู้ดำเนินการ: อารี ใจเย็น")).toBeInTheDocument();
-        expect(within(activity).getByText("รับเรื่องแล้ว")).toBeInTheDocument();
+        expect(within(activity).getByText("สร้างคำขอแล้ว")).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "เริ่มดำเนินการ" })).toBeEnabled();
     });
 
@@ -1206,7 +1206,7 @@ describe("IT operator Ticket detail presentation", () => {
         expect(await screen.findByText("ส่งข้อความเรียบร้อยแล้ว")).toBeInTheDocument();
         expect(screen.getAllByText("กำลังตรวจสอบให้ค่ะ")).toHaveLength(1);
         expect(within(screen.getByRole("list", { name: "ประวัติการดำเนินการ #19" }))
-            .getByText("รับเรื่องแล้ว")).toBeInTheDocument();
+            .getByText("สร้างคำขอแล้ว")).toBeInTheDocument();
         const postCall = fetchMock.mock.calls.find(([, options]) => options?.method === "POST");
         expect(postCall?.[0]).toBe("/api/it/operator/tickets/19/comments");
         expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({ body: "กำลังตรวจสอบให้ค่ะ" });

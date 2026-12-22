@@ -401,7 +401,7 @@ export const IT_TICKET_TYPE_OPTIONS = [
 ] as const satisfies readonly { value: ITTicketType; label: string }[];
 
 export const IT_TICKET_STATUS_OPTIONS = [
-    { value: "OPEN", label: "รับเรื่องแล้ว" },
+    { value: "OPEN", label: "รอรับเรื่อง" },
     { value: "IN_PROGRESS", label: "กำลังดำเนินการ" },
     { value: "WAITING_REQUESTER", label: "รอข้อมูลจากผู้แจ้ง" },
     { value: "RESOLVED", label: "แก้ไขแล้ว" },
@@ -430,7 +430,7 @@ export const IT_TICKET_PRIORITY_LABELS: Readonly<Record<ITTicketPriority, string
 };
 
 export const IT_TICKET_STATUS_LABELS: Readonly<Record<ITTicketStatus, string>> = {
-    OPEN: "รับเรื่องแล้ว",
+    OPEN: "รอรับเรื่อง",
     IN_PROGRESS: "กำลังดำเนินการ",
     WAITING_REQUESTER: "รอข้อมูลจากผู้แจ้ง",
     RESOLVED: "แก้ไขแล้ว",

@@ -591,7 +591,7 @@ export function describeITTicketActivityItem(
     let description: string;
     switch (item.type) {
         case "CREATED":
-            description = "รับเรื่องแล้ว";
+            description = "สร้างคำขอแล้ว";
             break;
         case "ASSIGNED":
             description = audience === "LIFF"
