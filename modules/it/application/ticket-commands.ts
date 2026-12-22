@@ -10,15 +10,10 @@ import type { ITTicketNotificationPayloadV1 } from "../domain/ticket-notificatio
 import { enqueueITTicketNotificationIntents } from "../infrastructure/notifications/outbox";
 import { assertITActorCurrentWorkforce } from "./workforce";
 import {
-    ITTicketAssigneeNotEligibleError,
-    ITTicketCategoryInactiveError,
-    ITTicketCategoryNotFoundError,
     ITTicketIdempotencyConflictError,
     ITTicketInputValidationError,
-    ITTicketInvalidTransitionError,
     ITTicketMutationConflictError,
     ITTicketNotFoundError,
-    ITTicketPriorityTerminalError,
 } from "./ticket-errors";
 import {
     assignITTicketInputSchema,
@@ -32,23 +27,20 @@ import type {
     CreateITTicketResult,
     ITCommandRequestMetadata,
     ITTicketMutationResult,
-    ITTicketRecord,
 } from "./types";
+import { createITTicketCreationAudit } from "./ticket-audit";
 import {
-    createITTicketAssignmentAudit,
-    createITTicketCategoryAudit,
-    createITTicketCreationAudit,
-    createITTicketPriorityAudit,
-    createITTicketStatusAudit,
-} from "./ticket-audit";
+    applyITTicketMutationFacts,
+    prepareITTicketAssignment,
+    prepareITTicketCategory,
+    prepareITTicketPriority,
+    prepareITTicketStatus,
+    toITTicketRecord,
+    type ITTicketMutationFact,
+    type ITTicketMutationScope,
+} from "./ticket-mutation-facts";
 import { createITTicketRequestHash } from "../domain/ticket-idempotency";
-import { isAllowedITTicketTransition, isTerminalITTicketStatus } from "../domain/ticket-workflow";
-import {
-    getInitialITTicketPriority,
-    isITTicketPriorityEscalation,
-    isITTicketPriorityEscalationAlertableStatus,
-    selectITTicketPriorityEscalationRecipients,
-} from "../domain/ticket-priority";
+import { getInitialITTicketPriority } from "../domain/ticket-priority";
 import {
     deleteITTicketAttachmentFiles,
     writeITTicketAttachments,
@@ -69,37 +61,12 @@ import {
     createITTicketCreationIdempotency,
     createITTicketEvent,
     createITTicketRecord,
-    findITTicketCategoryState,
     findITTicketCreationReplay,
     findITTicketForMutation,
-    updateITTicketIfVersionMatches,
     type ITTicketPersistenceContext,
 } from "../infrastructure/persistence/ticket-repository";
 
 class ITTicketCreateIdempotencyRaceError extends Error {}
-
-function toITTicketRecord(ticket: PrismaITTicket): ITTicketRecord {
-    return Object.freeze({
-        id: ticket.id,
-        type: ticket.type,
-        priority: ticket.priority,
-        triagedAt: ticket.triagedAt,
-        triagedByUserId: ticket.triagedByUserId,
-        title: ticket.title,
-        description: ticket.description,
-        status: ticket.status,
-        requesterUserId: ticket.requesterUserId,
-        assignedToUserId: ticket.assignedToUserId,
-        categoryId: ticket.categoryId,
-        requesterDepartmentId: ticket.requesterDepartmentId,
-        requesterDepartmentNameSnapshot:
-            ticket.requesterDepartmentNameSnapshot,
-        version: ticket.version,
-        resolvedAt: ticket.resolvedAt,
-        createdAt: ticket.createdAt,
-        updatedAt: ticket.updatedAt,
-    });
-}
 
 async function assertITCapabilityScope(
     tx: Prisma.TransactionClient,
@@ -415,38 +382,31 @@ async function loadTicketAtVersion(
     return ticket;
 }
 
-async function saveMutationAndEvent(
-    tx: ITTicketPersistenceContext,
-    ticket: PrismaITTicket,
-    expectedVersion: number,
-    actorUserId: number,
-    occurredAt: Date,
-    update: Prisma.ITTicketUncheckedUpdateManyInput,
-    event: Omit<
-        Prisma.ITTicketEventUncheckedCreateInput,
-        "ticketId" | "actorUserId"
-    >,
-    afterEvent?: (eventId: number) => Promise<unknown>,
+/** Runs one operator command: authority, version-checked load, then its changed facts. */
+async function runTicketFactsMutation(
+    context: ITAuthorizationContext,
+    command: { readonly ticketId: number; readonly expectedVersion: number },
+    requestMetadata: ITCommandRequestMetadata | undefined,
+    prepareFacts: (
+        scope: ITTicketMutationScope,
+    ) => Promise<readonly (ITTicketMutationFact | null)[]>,
 ): Promise<ITTicketMutationResult> {
-    const updated = await updateITTicketIfVersionMatches(
-        tx,
-        ticket.id,
-        expectedVersion,
-        { ...update, updatedAt: occurredAt, version: { increment: 1 } },
-    );
-    if (!updated) throw new ITTicketMutationConflictError("CONCURRENT_WRITE");
-
-    const eventId = await createITTicketEvent(tx, {
-        ...event,
-        ticketId: ticket.id,
-        actorUserId,
-        occurredAt,
+    return runOperatorMutation(async (tx) => {
+        await assertOperatorAuthority(tx, context);
+        const ticket = await loadTicketAtVersion(
+            tx,
+            command.ticketId,
+            command.expectedVersion,
+        );
+        const scope: ITTicketMutationScope = {
+            tx,
+            context,
+            requestMetadata,
+            ticket,
+            occurredAt: new Date(),
+        };
+        return applyITTicketMutationFacts(scope, await prepareFacts(scope));
     });
-    if (afterEvent) await afterEvent(eventId);
-    const updatedTicket = await findITTicketForMutation(tx, ticket.id);
-    if (updatedTicket === null) throw new ITTicketNotFoundError();
-
-    return { ticket: toITTicketRecord(updatedTicket), changed: true };
 }
 
 /** Executes only an IT2-approved status transition under current manage authority. */
@@ -456,74 +416,9 @@ export async function transitionITTicketStatus(
     requestMetadata?: ITCommandRequestMetadata,
 ): Promise<ITTicketMutationResult> {
     const command = parseInput(transitionITTicketStatusInputSchema, input);
-    return runOperatorMutation(async (tx) => {
-        await assertOperatorAuthority(tx, context);
-        const ticket = await loadTicketAtVersion(
-            tx,
-            command.ticketId,
-            command.expectedVersion,
-        );
-        if (!isAllowedITTicketTransition(ticket.status, command.targetStatus)) {
-            throw new ITTicketInvalidTransitionError();
-        }
-
-        const occurredAt = new Date();
-        const shouldNotifyRequester =
-            (command.targetStatus === "WAITING_REQUESTER"
-                || command.targetStatus === "RESOLVED")
-            && ticket.requesterUserId !== context.authorizationActor.userId;
-
-        const result = await saveMutationAndEvent(
-            tx,
-            ticket,
-            command.expectedVersion,
-            context.authorizationActor.userId,
-            occurredAt,
-            {
-                status: command.targetStatus,
-                ...(command.targetStatus === "RESOLVED"
-                    ? { resolvedAt: occurredAt }
-                    : ticket.status === "RESOLVED" && command.targetStatus === "IN_PROGRESS"
-                        ? { resolvedAt: null }
-                        : {}),
-            },
-            {
-                kind: "STATUS_CHANGED",
-                fromStatus: ticket.status,
-                toStatus: command.targetStatus,
-            },
-            shouldNotifyRequester
-                ? (eventId) => enqueueITTicketNotificationIntents(tx, [{
-                    version: 1,
-                    event: command.targetStatus === "WAITING_REQUESTER"
-                        ? "WAITING_REQUESTER"
-                        : "RESOLVED",
-                    ticketId: ticket.id,
-                    recipientUserId: ticket.requesterUserId,
-                    audience: "REQUESTER",
-                    source: { kind: "EVENT", id: eventId },
-                }])
-                : undefined,
-        );
-        await createITTicketStatusAudit(
-            tx,
-            context,
-            requestMetadata,
-            ticket,
-            result.ticket,
-        );
-        return result;
-    });
-}
-
-async function assertEligibleAssignee(
-    tx: Prisma.TransactionClient,
-    assigneeUserId: number,
-): Promise<void> {
-    const eligible = (await findITOperatorAudience(tx)).some(
-        (operator) => operator.userId === assigneeUserId,
-    );
-    if (!eligible) throw new ITTicketAssigneeNotEligibleError();
+    return runTicketFactsMutation(context, command, requestMetadata, async (scope) => [
+        prepareITTicketStatus(scope, command.targetStatus),
+    ]);
 }
 
 /** Assigns, reassigns, or unassigns a Ticket with version protection. */
@@ -533,59 +428,9 @@ export async function assignITTicket(
     requestMetadata?: ITCommandRequestMetadata,
 ): Promise<ITTicketMutationResult> {
     const command = parseInput(assignITTicketInputSchema, input);
-    return runOperatorMutation(async (tx) => {
-        await assertOperatorAuthority(tx, context);
-        const ticket = await loadTicketAtVersion(
-            tx,
-            command.ticketId,
-            command.expectedVersion,
-        );
-        if (ticket.assignedToUserId === command.assigneeUserId) {
-            return { ticket: toITTicketRecord(ticket), changed: false };
-        }
-        if (command.assigneeUserId !== null) {
-            await assertEligibleAssignee(tx, command.assigneeUserId);
-        }
-
-        const occurredAt = new Date();
-        const actorUserId = context.authorizationActor.userId;
-        const newAssigneeUserId = command.assigneeUserId;
-        const notifyNewAssignee = newAssigneeUserId !== null
-            && newAssigneeUserId !== actorUserId;
-
-        const result = await saveMutationAndEvent(
-            tx,
-            ticket,
-            command.expectedVersion,
-            context.authorizationActor.userId,
-            occurredAt,
-            { assignedToUserId: command.assigneeUserId },
-            {
-                kind: command.assigneeUserId === null ? "UNASSIGNED" : "ASSIGNED",
-                fromAssigneeUserId: ticket.assignedToUserId,
-                toAssigneeUserId: command.assigneeUserId,
-            },
-            notifyNewAssignee
-                ? (eventId) => enqueueITTicketNotificationIntents(tx, [{
-                    version: 1,
-                    event: "ASSIGNED",
-                    ticketId: ticket.id,
-                    recipientUserId: newAssigneeUserId,
-                    audience: "ASSIGNEE",
-                    source: { kind: "EVENT", id: eventId },
-                }])
-                : undefined,
-        );
-        await createITTicketAssignmentAudit(
-            tx,
-            context,
-            requestMetadata,
-            ticket.id,
-            ticket.assignedToUserId,
-            result.ticket.assignedToUserId,
-        );
-        return result;
-    });
+    return runTicketFactsMutation(context, command, requestMetadata, async (scope) => [
+        await prepareITTicketAssignment(scope, command.assigneeUserId),
+    ]);
 }
 
 /** Sets or clears an active category with version protection and an event. */
@@ -595,47 +440,9 @@ export async function setITTicketCategory(
     requestMetadata?: ITCommandRequestMetadata,
 ): Promise<ITTicketMutationResult> {
     const command = parseInput(setITTicketCategoryInputSchema, input);
-    return runOperatorMutation(async (tx) => {
-        await assertOperatorAuthority(tx, context);
-        const ticket = await loadTicketAtVersion(
-            tx,
-            command.ticketId,
-            command.expectedVersion,
-        );
-        if (ticket.categoryId === command.categoryId) {
-            return { ticket: toITTicketRecord(ticket), changed: false };
-        }
-
-        if (command.categoryId !== null) {
-            const category = await findITTicketCategoryState(tx, command.categoryId);
-            if (category === null) throw new ITTicketCategoryNotFoundError();
-            if (!category.isActive) throw new ITTicketCategoryInactiveError();
-        }
-
-        const occurredAt = new Date();
-        const result = await saveMutationAndEvent(
-            tx,
-            ticket,
-            command.expectedVersion,
-            context.authorizationActor.userId,
-            occurredAt,
-            { categoryId: command.categoryId },
-            {
-                kind: "CATEGORY_CHANGED",
-                fromCategoryId: ticket.categoryId,
-                toCategoryId: command.categoryId,
-            },
-        );
-        await createITTicketCategoryAudit(
-            tx,
-            context,
-            requestMetadata,
-            ticket.id,
-            ticket.categoryId,
-            result.ticket.categoryId,
-        );
-        return result;
-    });
+    return runTicketFactsMutation(context, command, requestMetadata, async (scope) => [
+        await prepareITTicketCategory(scope, command.categoryId),
+    ]);
 }
 
 /** Reviews or changes priority with the existing operator transaction and Audit guarantees. */
@@ -645,101 +452,10 @@ export async function setITTicketPriority(
     requestMetadata?: ITCommandRequestMetadata,
 ): Promise<ITTicketMutationResult> {
     const command = parseInput(setITTicketPriorityInputSchema, input);
-    return runOperatorMutation(async (tx) => {
-        await assertOperatorAuthority(tx, context);
-        const ticket = await loadTicketAtVersion(
-            tx,
-            command.ticketId,
-            command.expectedVersion,
-        );
-        const isUnchanged = ticket.priority === command.priority;
-        if (isUnchanged && ticket.triagedAt !== null) {
-            return { ticket: toITTicketRecord(ticket), changed: false };
-        }
-        if (isTerminalITTicketStatus(ticket.status)) {
-            throw new ITTicketPriorityTerminalError();
-        }
-
-        const changedPriority = !isUnchanged;
-        const changeReason = changedPriority ? command.reason : undefined;
-        if (changedPriority && changeReason === undefined) {
-            throw new ITTicketInputValidationError();
-        }
-
-        const occurredAt = new Date();
-        const actorUserId = context.authorizationActor.userId;
-        const escalationPriority = command.priority === "P0" || command.priority === "P1"
-            ? command.priority
-            : null;
-        const shouldNotifyPriorityEscalation = changedPriority
-            && escalationPriority !== null
-            && isITTicketPriorityEscalation(ticket.priority, command.priority)
-            && isITTicketPriorityEscalationAlertableStatus(ticket.status);
-        // Reset per transaction attempt: the serializable helper may retry this callback.
-        let enqueuedIntentCount = 0;
-        const result = await saveMutationAndEvent(
-            tx,
-            ticket,
-            command.expectedVersion,
-            actorUserId,
-            occurredAt,
-            {
-                priority: command.priority,
-                ...(ticket.triagedAt === null
-                    ? { triagedAt: occurredAt, triagedByUserId: actorUserId }
-                    : {}),
-            },
-            {
-                kind: changedPriority ? "PRIORITY_CHANGED" : "PRIORITY_TRIAGED",
-                fromPriority: ticket.priority,
-                toPriority: command.priority,
-                priorityReason: changeReason ?? null,
-            },
-            shouldNotifyPriorityEscalation && escalationPriority !== null
-                ? async (eventId) => {
-                    const operatorAudience = await findITOperatorAudience(tx);
-                    const selection = selectITTicketPriorityEscalationRecipients({
-                        priority: escalationPriority,
-                        assignedToUserId: ticket.assignedToUserId,
-                        actorUserId,
-                        eligibleOperatorUserIds: operatorAudience.map(
-                            (operator) => operator.userId,
-                        ),
-                    });
-                    if (selection.recipientUserIds.length === 0) {
-                        // Valid outcome; the Ticket change still commits. Identifiers only.
-                        console.warn("IT Ticket priority escalation has no eligible recipient", {
-                            ticketId: ticket.id,
-                            priority: escalationPriority,
-                            audience: selection.audience,
-                        });
-                        return;
-                    }
-                    const notifications: ITTicketNotificationPayloadV1[] =
-                        selection.recipientUserIds.map((recipientUserId) => ({
-                            version: 1,
-                            event: "PRIORITY_ESCALATED",
-                            priority: escalationPriority,
-                            ticketId: ticket.id,
-                            recipientUserId,
-                            audience: selection.audience,
-                            source: { kind: "EVENT", id: eventId },
-                        }));
-                    enqueuedIntentCount = await enqueueITTicketNotificationIntents(
-                        tx,
-                        notifications,
-                    );
-                }
-                : undefined,
-        );
-        await createITTicketPriorityAudit(
-            tx,
-            context,
-            requestMetadata,
-            ticket,
-            result.ticket,
-            changeReason,
-        );
-        return { ...result, notificationIntentsEnqueued: enqueuedIntentCount > 0 };
-    });
+    return runTicketFactsMutation(context, command, requestMetadata, async (scope) => [
+        prepareITTicketPriority(scope, {
+            priority: command.priority,
+            reason: command.reason,
+        }),
+    ]);
 }
