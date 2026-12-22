@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState, type ComponentProps, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 
@@ -18,6 +19,17 @@ const sonnerToast = vi.hoisted(() => ({
 }));
 
 vi.mock("sonner", () => ({ toast: sonnerToast }));
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+
+type QueueFilters = ComponentProps<typeof ITTicketOperatorQueue>["filters"];
+
+/** Owns the filters the way the workspace URL does. */
+function QueueHarness({ initialFilters = { status: "ACTIVE" } }: {
+    readonly initialFilters?: QueueFilters;
+}): ReactElement {
+    const [filters, setFilters] = useState<QueueFilters>(initialFilters);
+    return <ITTicketOperatorQueue filters={filters} onFiltersChange={(next) => setFilters(next)} />;
+}
 
 const requesterCapabilities: ITPresentationCapabilities = {
     canReadOwnTickets: true,
@@ -179,7 +191,7 @@ describe("IT operator queue presentation", () => {
             .mockImplementationOnce(() => new Promise<Response>(() => undefined))
             .mockResolvedValueOnce(referenceResponse());
 
-        const { unmount } = render(<ITTicketOperatorQueue />);
+        const { unmount } = render(<QueueHarness />);
         expect(await screen.findByRole("status", { name: "กำลังโหลดคิว IT Ticket" }))
             .toBeInTheDocument();
         unmount();
@@ -189,7 +201,7 @@ describe("IT operator queue presentation", () => {
             .mockResolvedValueOnce(referenceResponse())
             .mockResolvedValueOnce(queueResponse())
             .mockResolvedValueOnce(referenceResponse());
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
 
         expect(await screen.findByRole("alert")).toHaveTextContent("ไม่สามารถเชื่อมต่อคิว IT Ticket ได้");
         fireEvent.click(screen.getByRole("button", { name: "ลองอีกครั้ง" }));
@@ -203,7 +215,7 @@ describe("IT operator queue presentation", () => {
             return queueResponse([ticket]);
         });
 
-        render(<ITTicketOperatorQueue initialFilters={{
+        render(<QueueHarness initialFilters={{
             status: "ACTIVE",
             type: "INCIDENT",
             priority: "P0",
@@ -237,7 +249,7 @@ describe("IT operator queue presentation", () => {
             return queueResponse([ticket]);
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
 
         expect(await screen.findAllByRole("link", { name: /เข้าใช้งานระบบไม่ได้/ }))
             .toHaveLength(2);
@@ -261,7 +273,6 @@ describe("IT operator queue presentation", () => {
         fireEvent.change(screen.getByLabelText("กรองตามการประเมิน Priority"), {
             target: { value: "UNTRIAGED" },
         });
-        fireEvent.click(screen.getByRole("button", { name: "ใช้ตัวกรอง" }));
 
         await waitFor(() => {
             expect(fetchMock.mock.calls.some(([input]) =>
@@ -291,7 +302,7 @@ describe("IT operator queue presentation", () => {
             mockApiImplementation(async (input) => String(input).includes("/reference")
                 ? referenceResponse()
                 : queueResponse([ticket, closedTicket]));
-            render(<ITTicketOperatorQueue />);
+            render(<QueueHarness />);
             await screen.findAllByRole("link", { name: /เข้าใช้งานระบบไม่ได้/ });
             return screen.getByRole("table");
         }
@@ -386,7 +397,7 @@ describe("IT operator queue presentation", () => {
             return queueResponse([ticket], "cursor-token");
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         expect(await screen.findAllByRole("link", { name: /เข้าใช้งานระบบไม่ได้/ }))
             .toHaveLength(2);
         fireEvent.click(screen.getByRole("button", { name: "โหลดรายการถัดไป" }));
@@ -397,7 +408,6 @@ describe("IT operator queue presentation", () => {
         fireEvent.change(screen.getByLabelText("กรองตาม Priority"), {
             target: { value: "P0" },
         });
-        fireEvent.click(screen.getByRole("button", { name: "ใช้ตัวกรอง" }));
         expect(await screen.findByText("ไม่พบ Ticket ในตัวกรองนี้")).toBeInTheDocument();
         const filteredRequest = fetchMock.mock.calls
             .map(([input]) => String(input))
@@ -433,7 +443,7 @@ describe("IT operator queue presentation", () => {
             return queueResponse([queueTicket(101, "P1"), queueTicket(102, "P2")], "cursor-1");
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         expect(await screen.findAllByRole("link", { name: /งานคิวหมายเลข 101(?!\d)/ })).toHaveLength(2);
         fireEvent.click(screen.getByRole("button", { name: "โหลดรายการถัดไป" }));
 
@@ -469,7 +479,7 @@ describe("IT operator queue presentation", () => {
                 : queueResponse([queueTicket(205, "P0"), queueTicket(201, "P1")]);
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         expect(await screen.findAllByRole("link", { name: /งานคิวหมายเลข 201(?!\d)/ })).toHaveLength(2);
         fireEvent.click(screen.getByRole("button", { name: "โหลดรายการถัดไป" }));
 
@@ -498,7 +508,7 @@ describe("IT operator queue presentation", () => {
                 : queueResponse([queueTicket(302, "P1")], "cursor-fresh");
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         expect(await screen.findAllByRole("link", { name: /งานคิวหมายเลข 301(?!\d)/ })).toHaveLength(2);
         fireEvent.click(screen.getByRole("button", { name: "โหลดรายการถัดไป" }));
         await waitFor(() => expect(resolveLoadMore).not.toBeNull());
@@ -539,7 +549,7 @@ describe("IT operator queue views", () => {
             return queueResponse([ticket], null, 4);
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         const view = await screen.findByRole("group", { name: "มุมมองคิว Ticket" });
         expect(within(view).getByRole("button", { name: "งานที่กำลังดำเนินการ" }))
             .toHaveAttribute("aria-pressed", "true");
@@ -560,12 +570,12 @@ describe("IT operator queue views", () => {
             return queueResponse([ticket], null, 2);
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         fireEvent.click(await screen.findByRole("button", { name: "รอปิดงาน ทั้งหมด 2 รายการ" }));
 
         const links = await screen.findAllByRole("link", { name: /แก้ไขเครื่องพิมพ์แล้ว/ });
         expect(links).toHaveLength(2);
-        for (const link of links) expect(link).toHaveAttribute("href", "/dashboard/it/queue/77");
+        for (const link of links) expect(link).toHaveAttribute("href", "/dashboard/it/queue/77?queueStatus=RESOLVED");
         expect(screen.getAllByText("แก้ไขแล้ว", { selector: "span" })).toHaveLength(2);
         expect(screen.getByLabelText("กรองตามสถานะ")).toHaveValue("RESOLVED");
         expect(screen.getByRole("button", { name: "รอปิดงาน ทั้งหมด 2 รายการ" }))
@@ -585,10 +595,9 @@ describe("IT operator queue views", () => {
             return queueResponse([ticket], "active-cursor", 0);
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         await screen.findAllByRole("link", { name: /เข้าใช้งานระบบไม่ได้/ });
         fireEvent.change(screen.getByLabelText("กรองตาม Priority"), { target: { value: "P1" } });
-        fireEvent.click(screen.getByRole("button", { name: "ใช้ตัวกรอง" }));
         await waitFor(() => expect(queueRequests().some((url) => url.includes("priority=P1"))).toBe(true));
 
         fireEvent.click(screen.getByRole("button", { name: "ประวัติ" }));
@@ -606,7 +615,7 @@ describe("IT operator queue views", () => {
             return queueResponse([], null, 0);
         });
 
-        render(<ITTicketOperatorQueue />);
+        render(<QueueHarness />);
         fireEvent.click(await screen.findByRole("button", { name: "รอปิดงาน ทั้งหมด 0 รายการ" }));
         expect(await screen.findByText("ไม่มี Ticket ที่รอปิดงานในตัวกรองนี้")).toBeInTheDocument();
         expect(screen.getByText(/จนกว่าจะปิดงานหรือเปิดงานอีกครั้ง/)).toBeInTheDocument();

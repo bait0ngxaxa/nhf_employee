@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, type ReactElement } from "react";
+import { useCallback, useEffect, useMemo, type ReactElement } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { SectionHeader } from "@/components/ui/section-header";
@@ -22,7 +22,11 @@ import {
     writeITAnalyticsUrlState,
     type ITAnalyticsReportState,
 } from "./analytics-url-state";
-import { getITOperatorQueueFiltersKey, parseITOperatorQueueUrlFilters } from "./operator-queue-url";
+import {
+    parseITOperatorQueueUrlFilters,
+    writeITOperatorQueueUrlFilters,
+    type ITOperatorQueueFilters,
+} from "./operator-queue-url";
 import { getVisibleITDashboardTabs, normalizeITDashboardTab } from "./workspace-projection";
 
 export function ITWorkspace({
@@ -52,7 +56,11 @@ export function ITWorkspace({
     }, [activeTab, router, searchParams, toTabUrl]);
 
     const reportState = parseITAnalyticsUrlState(searchParams);
-    const queueFilters = parseITOperatorQueueUrlFilters(searchParams);
+    const queueFilters = useMemo(() => parseITOperatorQueueUrlFilters(searchParams), [searchParams]);
+    const handleQueueFiltersChange = (next: ITOperatorQueueFilters, history: "push" | "replace"): void => {
+        const params = writeITOperatorQueueUrlFilters(new URLSearchParams(searchParams.toString()), next);
+        router[history](`${pathname}?${params.toString()}`, { scroll: false });
+    };
     const handleReportStateChange = (next: ITAnalyticsReportState): void => {
         const params = writeITAnalyticsUrlState(new URLSearchParams(searchParams.toString()), next);
         router.push(`${pathname}?${params.toString()}`, { scroll: false });
@@ -75,12 +83,11 @@ export function ITWorkspace({
             value: IT_DASHBOARD_TABS.queue,
             label: "คิวงาน IT",
             visible: visibleTabs.includes(IT_DASHBOARD_TABS.queue),
-            // URL filter changes (e.g. an analytics drill-down) remount the queue with them.
             content: (
                 <ITTicketOperatorQueue
-                    key={getITOperatorQueueFiltersKey(queueFilters)}
                     embedded
-                    initialFilters={queueFilters}
+                    filters={queueFilters}
+                    onFiltersChange={handleQueueFiltersChange}
                 />
             ),
         },

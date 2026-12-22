@@ -17,6 +17,11 @@ const fetchMock = vi.fn<(
     init?: RequestInit,
 ) => Promise<Response>>();
 
+const navigation = vi.hoisted(() => ({ search: "" }));
+vi.mock("next/navigation", () => ({
+    useSearchParams: () => new URLSearchParams(navigation.search),
+}));
+
 vi.mock("sonner", () => ({
     toast: {
         error: vi.fn(),
@@ -174,6 +179,35 @@ function renderTicket(initialTicket: ITOperatorTicketDetail) {
 function getPatchCalls() {
     return fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH");
 }
+
+describe("ITTicketOperatorDetail queue link", () => {
+    beforeEach(() => vi.stubGlobal("fetch", fetchMock));
+
+    afterEach(() => {
+        navigation.search = "";
+        vi.unstubAllGlobals();
+    });
+
+    it("returns to the queue tab without filters when the URL names none", async () => {
+        renderTicket(buildTicket("OPEN"));
+        expect(await screen.findByRole("link", { name: "กลับไปยังคิว IT Ticket" }))
+            .toHaveAttribute("href", "/dashboard/it?itTab=queue");
+    });
+
+    it("restores valid queue filters and drops malformed ones", async () => {
+        navigation.search = "queueStatus=ACTIONABLE&queueAssignment=ASSIGNED&queueAssignee=me"
+            + "&queuePriority=P9&queueSearch=%E0%B8%88%E0%B8%AD";
+        renderTicket(buildTicket("OPEN"));
+        const href = (await screen.findByRole("link", { name: "กลับไปยังคิว IT Ticket" })).getAttribute("href");
+        expect(Object.fromEntries(new URL(href ?? "", "http://localhost").searchParams)).toEqual({
+            itTab: "queue",
+            queueStatus: "ACTIONABLE",
+            queueAssignment: "ASSIGNED",
+            queueAssignee: "me",
+            queueSearch: "จอ",
+        });
+    });
+});
 
 describe("ITTicketOperatorDetail terminal transition confirmation", () => {
     beforeEach(() => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactElement, type RefObject } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { ArrowLeft, CircleAlert, RefreshCw } from "lucide-react";
 
@@ -43,6 +44,11 @@ import {
     parseITOperatorTicketMutationSnapshot,
     readITOperatorError,
 } from "./ticket-presentation";
+import {
+    buildITOperatorQueueHref,
+    hasITOperatorQueueUrlFilters,
+    parseITOperatorQueueUrlFilters,
+} from "./operator-queue-url";
 import { ITTicketInitialAttachments } from "./ITTicketInitialAttachments";
 
 type DetailState =
@@ -87,6 +93,7 @@ export function ITTicketOperatorDetail({
     readonly ticketId: number;
     readonly capabilities: ITPresentationCapabilities;
 }): ReactElement {
+    const searchParams = useSearchParams();
     const [detailState, setDetailState] = useState<DetailState | null>(null);
     const [referenceState, setReferenceState] = useState<ReferenceState | null>(null);
     const [refreshKey, setRefreshKey] = useState(0);
@@ -401,6 +408,9 @@ export function ITTicketOperatorDetail({
         }
     };
 
+    const queueHref = hasITOperatorQueueUrlFilters(searchParams)
+        ? buildITOperatorQueueHref(parseITOperatorQueueUrlFilters(searchParams))
+        : toDashboardITTabPath(IT_DASHBOARD_TABS.queue);
     const fieldClassName = "mt-1 h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-content-body outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60";
 
     return (
@@ -413,7 +423,7 @@ export function ITTicketOperatorDetail({
             className="min-h-[calc(100dvh-6rem)]"
         >
             <div className="mx-auto max-w-6xl space-y-5">
-                <DashboardNavigationLink href={toDashboardITTabPath(IT_DASHBOARD_TABS.queue)} className="inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-medium text-brand-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+                <DashboardNavigationLink href={queueHref} className="inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-medium text-brand-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
                     <ArrowLeft aria-hidden="true" className="size-4" />
                     กลับไปยังคิว IT Ticket
                 </DashboardNavigationLink>
