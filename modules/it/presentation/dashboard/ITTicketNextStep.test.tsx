@@ -1,0 +1,90 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import type { ITTicketStatus } from "@prisma/client";
+import { describe, expect, it, vi } from "vitest";
+
+import type { ITOperatorTicket } from "../../contracts";
+import { ITTicketNextStep } from "./ITTicketNextStep";
+
+const ASSIGNEE = { userId: 51, displayName: "สมชาย ใจดี" };
+const WAITING_TEXT = "รอข้อมูลจากผู้แจ้ง เมื่อได้คำตอบแล้ว ให้กด “กลับมาดำเนินการ”";
+
+function buildTicket(status: ITTicketStatus, assignee: ITOperatorTicket["assignee"]): ITOperatorTicket {
+    return {
+        id: 19, type: "INCIDENT", title: "จอไม่ติด", description: "", status, priority: "P2",
+        triagedAt: null, isTriaged: false, triagedBy: null,
+        requester: { userId: 41, displayName: "อารี ใจเย็น", departmentId: 9, departmentNameSnapshot: "การเงิน" },
+        assignee, category: null, version: 4,
+        createdAt: "2026-12-20T05:00:00.000Z", updatedAt: "2026-12-21T05:00:00.000Z", resolvedAt: null,
+    };
+}
+
+function renderStep(ticket: ITOperatorTicket, canComment = true) {
+    const handlers = { onClaim: vi.fn(), onTransition: vi.fn(), onAsk: vi.fn() };
+    const view = render(
+        <ITTicketNextStep ticket={ticket} canComment={canComment} disabled={false} headingRef={null} {...handlers} />,
+    );
+    return { ...handlers, ...view };
+}
+
+const labels = (): (string | null)[] => screen.queryAllByRole("button").map(({ textContent }) => textContent);
+const panelText = (): string => (screen.getByRole("region", { name: "ขั้นต่อไป" }).textContent ?? "").replace(/\u200b/g, "");
+
+describe("ITTicketNextStep", () => {
+    // The first button is the only primary action; the last active-work button is the cancellation.
+    it.each<[ITTicketStatus, boolean, string, readonly string[]]>([
+        ["OPEN", false, "ยังไม่มีผู้รับผิดชอบ", ["รับงานและเริ่มดำเนินการ", "ยกเลิก Ticket"]],
+        ["OPEN", true, "มอบหมายให้ สมชาย ใจดี แล้ว ยังไม่เริ่มดำเนินการ", ["เริ่มดำเนินการ", "ยกเลิก Ticket"]],
+        ["IN_PROGRESS", false, "กำลังดำเนินการ แต่ยังไม่มีผู้รับผิดชอบ",
+            ["รับงาน", "ทำเครื่องหมายว่าแก้ไขแล้ว", "ถามผู้แจ้ง", "ยกเลิก Ticket"]],
+        ["IN_PROGRESS", true, "สมชาย ใจดี กำลังดำเนินการ",
+            ["ทำเครื่องหมายว่าแก้ไขแล้ว", "ถามผู้แจ้ง", "ยกเลิก Ticket"]],
+        ["WAITING_REQUESTER", false, WAITING_TEXT, ["กลับมาดำเนินการ", "รับงาน", "ยกเลิก Ticket"]],
+        ["WAITING_REQUESTER", true, WAITING_TEXT, ["กลับมาดำเนินการ", "ยกเลิก Ticket"]],
+        ["RESOLVED", false, "แก้ไขแล้ว รอปิดงาน", ["ปิดงาน", "เปิดงานอีกครั้ง"]],
+        ["RESOLVED", true, "แก้ไขแล้ว รอปิดงาน", ["ปิดงาน", "เปิดงานอีกครั้ง"]],
+        ["CLOSED", true, "Ticket นี้สิ้นสุดแล้ว", []],
+        ["CANCELLED", false, "Ticket นี้สิ้นสุดแล้ว", []],
+    ])("shows the step for %s with an assignee: %s", (status, assigned, text, actions) => {
+        renderStep(buildTicket(status, assigned ? ASSIGNEE : null));
+        expect(panelText()).toContain(text);
+        expect(labels()).toEqual(actions);
+        const primary = screen.queryAllByRole("button").filter((button) => button.dataset.variant === "default");
+        expect(primary.map(({ textContent }) => textContent)).toEqual(actions.slice(0, 1));
+        expect(screen.queryByText(/ไม่มีสิทธิ์ตอบกลับ/)).not.toBeInTheDocument();
+    });
+
+    it.each<[ITTicketStatus, boolean, readonly string[], string]>([
+        ["OPEN", false, ["เริ่มดำเนินการ"], "รับงาน, ยกเลิก Ticket"],
+        ["IN_PROGRESS", false, ["ทำเครื่องหมายว่าแก้ไขแล้ว"], "รับงาน, ถามผู้แจ้ง, ยกเลิก Ticket"],
+        ["IN_PROGRESS", true, ["ทำเครื่องหมายว่าแก้ไขแล้ว"], "ถามผู้แจ้ง, ยกเลิก Ticket"],
+        ["WAITING_REQUESTER", true, ["กลับมาดำเนินการ"], "ยกเลิก Ticket"],
+    ])("hides the actions that need comment ALL for %s (assignee: %s) and says why", (status, assigned, actions, hidden) => {
+        renderStep(buildTicket(status, assigned ? ASSIGNEE : null), false);
+        expect(labels()).toEqual(actions);
+        expect(screen.getByText(`บัญชีนี้ไม่มีสิทธิ์ตอบกลับ จึงใช้ ${hidden} ไม่ได้`)).toBeInTheDocument();
+    });
+
+    it("has nothing to explain without comment ALL once work is resolved", () => {
+        renderStep(buildTicket("RESOLVED", ASSIGNEE), false);
+        expect(labels()).toEqual(["ปิดงาน", "เปิดงานอีกครั้ง"]);
+        expect(screen.queryByText(/ไม่มีสิทธิ์ตอบกลับ/)).not.toBeInTheDocument();
+    });
+
+    it("maps every action to its command", () => {
+        const { onAsk, onClaim, onTransition } = renderStep(buildTicket("IN_PROGRESS", null));
+        const click = (name: string): HTMLElement => {
+            const button = screen.getByRole("button", { name });
+            fireEvent.click(button);
+            return button;
+        };
+        const claim = click("รับงาน");
+        expect(onClaim).toHaveBeenCalledWith(claim);
+        const resolve = click("ทำเครื่องหมายว่าแก้ไขแล้ว");
+        expect(onTransition).toHaveBeenLastCalledWith("RESOLVED", resolve);
+        const cancel = click("ยกเลิก Ticket");
+        expect(onTransition).toHaveBeenLastCalledWith("CANCELLED", cancel);
+        click("ถามผู้แจ้ง");
+        expect(onAsk).toHaveBeenCalledOnce();
+        expect(onTransition).toHaveBeenCalledTimes(2);
+    });
+});
