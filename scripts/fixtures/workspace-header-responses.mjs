@@ -71,7 +71,10 @@ export function workspaceResponse(pathname, scenario) {
         case "/api/line/it/tickets":
             return { success: true, tickets: [ticket], pagination: { ...emptyPage, total: 1, totalPages: 1 } };
         case "/api/it/operator/tickets":
-            return { success: true, tickets: [], nextCursor: null, limit: 10, awaitingClosureCount: 0 };
+            return {
+                success: true, tickets: [], nextCursor: null, limit: 10,
+                viewCounts: { unclaimed: 0, mine: 0, waitingRequester: 0, awaitingClosure: 0, active: 0 },
+            };
         case "/api/it/operator/reference":
             return { success: true, categories: [], assignableOperators: [] };
         case "/api/it/analytics":
