@@ -4,10 +4,12 @@ import { describe, expect, it } from "vitest";
 import {
     claimITTicketBodySchema,
     createITTicketInputSchema,
+    createITOperatorTicketCommentBodySchema,
     createITTicketCommentBodySchema,
     IT_TICKET_COMMENT_MAX_LENGTH,
     IT_TICKET_DESCRIPTION_MAX_LENGTH,
     IT_TICKET_TITLE_MAX_LENGTH,
+    transitionITTicketStatusBodySchema,
     triageITTicketBodySchema,
 } from "./ticket-schemas";
 
@@ -105,5 +107,40 @@ describe("IT Ticket claim and triage input", () => {
         ["a non-positive identity", { assigneeUserId: 0 }],
     ])("rejects %s", (_label, input) => {
         expect(triageITTicketBodySchema.safeParse({ expectedVersion: 2, ...input }).success).toBe(false);
+    });
+});
+
+describe("IT Ticket messages that change status", () => {
+    const status = (input: object) =>
+        transitionITTicketStatusBodySchema.safeParse({ expectedVersion: 2, ...input });
+
+    it("requires a trimmed, bounded, well-formed message to cancel", () => {
+        expect(status({ targetStatus: "CANCELLED", message: "  แจ้งซ้ำกับ #12  " }).data?.message)
+            .toBe("แจ้งซ้ำกับ #12");
+        expect(status({ targetStatus: "CANCELLED", message: "ก".repeat(500) }).success).toBe(true);
+        for (const message of [undefined, "", "   ", "ก".repeat(501), "\ud800", 5]) {
+            expect(status({ targetStatus: "CANCELLED", message }).success).toBe(false);
+        }
+    });
+
+    it("rejects a message on any other target and a direct move to waiting", () => {
+        for (const targetStatus of ["IN_PROGRESS", "RESOLVED", "CLOSED"]) {
+            expect(status({ targetStatus }).success).toBe(true);
+            expect(status({ targetStatus, message: "ข้อความ" }).success).toBe(false);
+        }
+        expect(status({ targetStatus: "WAITING_REQUESTER" }).success).toBe(false);
+        expect(status({ targetStatus: "WAITING_REQUESTER", message: "ข้อความ" }).success).toBe(false);
+    });
+
+    it("accepts the wait flag only as true and only for operators", () => {
+        const body = "ขอรุ่นเครื่องพิมพ์";
+        expect(createITOperatorTicketCommentBodySchema.parse({ body, waitForRequester: true }))
+            .toEqual({ body, waitForRequester: true });
+        for (const waitForRequester of [false, "true", 1, null]) {
+            expect(createITOperatorTicketCommentBodySchema.safeParse({ body, waitForRequester }).success)
+                .toBe(false);
+        }
+        expect(createITTicketCommentBodySchema.safeParse({ body, waitForRequester: true }).success)
+            .toBe(false);
     });
 });

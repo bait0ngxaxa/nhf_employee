@@ -26,6 +26,7 @@ import {
     IT_TICKET_COMMENT_MAX_LENGTH,
 } from "@/modules/it";
 import type { ITAuthorizationContext } from "@/modules/it";
+import { moveITTicketStatus } from "./move-ticket-status";
 
 const TEST_PREFIX = "it5a-ticket-conversation";
 let fixtureSequence = 0;
@@ -520,7 +521,7 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
             { ticketId: waiting.ticket.id, body: "รายละเอียดเพิ่มเติมระหว่างดำเนินการค่ะ" },
             { idempotencyKey: nextFixtureKey("in-progress-reply") },
         );
-        await transitionITTicketStatus(fixture.operator.context, {
+        await moveITTicketStatus(fixture.operator.context, {
             ticketId: waiting.ticket.id,
             targetStatus: ITTicketStatus.WAITING_REQUESTER,
             expectedVersion: inProgress.ticket.version,
@@ -559,7 +560,7 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
             const ticket = await createTicket(fixture.requester, `closed-${path.label}`);
             let expectedVersion = ticket.ticket.version;
             for (const targetStatus of path.targets) {
-                const transitioned = await transitionITTicketStatus(fixture.operator.context, {
+                const transitioned = await moveITTicketStatus(fixture.operator.context, {
                     ticketId: ticket.ticket.id,
                     targetStatus,
                     expectedVersion,
@@ -574,7 +575,9 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
                 { ticketId: ticket.ticket.id, body: "ข้อความหลังจบหรือยกเลิกงาน" },
                 { idempotencyKey: nextFixtureKey(`${path.label}-comment`) },
             )).rejects.toBeInstanceOf(ITTicketNotCommentableError);
-            expect(await prisma.iTTicketComment.count({ where: { ticketId: ticket.ticket.id } })).toBe(0);
+            expect(await prisma.iTTicketComment.count({
+                where: { ticketId: ticket.ticket.id, kind: "REQUESTER" },
+            })).toBe(0);
         }
 
         await expect(postITRequesterTicketComment(
@@ -923,7 +926,7 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
             const created = await createTicket(fixture.requester, testCase.key);
             let expectedVersion = created.ticket.version;
             for (const targetStatus of testCase.targets) {
-                const changed = await transitionITTicketStatus(fixture.operator.context, {
+                const changed = await moveITTicketStatus(fixture.operator.context, {
                     ticketId: created.ticket.id,
                     targetStatus,
                     expectedVersion,

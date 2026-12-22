@@ -103,6 +103,28 @@ describe("IT Ticket notification payload", () => {
         })).toThrow("Invalid IT Ticket notification payload");
     });
 
+    it("sends a cancellation only to the requester, from its status event, without text", () => {
+        const payload = {
+            version: 1,
+            event: "CANCELLED",
+            ticketId: 123,
+            recipientUserId: 42,
+            audience: "REQUESTER",
+            source: { kind: "EVENT", id: 456 },
+        } as const;
+        expect(parseITTicketNotificationPayload(payload)).toEqual(payload);
+        for (const invalid of [
+            { audience: "ASSIGNEE" },
+            { audience: "OPERATOR_QUEUE" },
+            { source: { kind: "COMMENT", id: "c1" } },
+            { priority: "P1" },
+            { message: "เหตุผล" },
+        ]) {
+            expect(() => parseITTicketNotificationPayload({ ...payload, ...invalid }))
+                .toThrow("Invalid IT Ticket notification payload");
+        }
+    });
+
     it("allows LINE only for the explicitly approved event and audience matrix", () => {
         const allowed = [
             ["CREATED", "OPERATOR_QUEUE", { kind: "EVENT", id: 1 }],
@@ -112,6 +134,7 @@ describe("IT Ticket notification payload", () => {
             ["REQUESTER_COMMENTED", "OPERATOR_QUEUE", { kind: "COMMENT", id: "c3" }],
             ["WAITING_REQUESTER", "REQUESTER", { kind: "EVENT", id: 4 }],
             ["RESOLVED", "REQUESTER", { kind: "EVENT", id: 5 }],
+            ["CANCELLED", "REQUESTER", { kind: "EVENT", id: 6 }],
         ] as const;
 
         for (const [event, audience, source] of allowed) {

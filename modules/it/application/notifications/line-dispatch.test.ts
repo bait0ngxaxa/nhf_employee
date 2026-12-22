@@ -493,4 +493,32 @@ describe("IT Ticket personal LINE outbox dispatch", () => {
             buildLineOutbox(),
         )).rejects.toThrow("NHFapp LINE notification failed");
     });
+
+    it("delivers a cancellation from its own status event whatever the later state", async () => {
+        const cancelled: ITTicketNotificationPayloadV1 = {
+            version: 1,
+            event: "CANCELLED",
+            ticketId: 123,
+            recipientUserId: 42,
+            audience: "REQUESTER",
+            source: { kind: "EVENT", id: 456 },
+        };
+        mocks.eventSource.mockResolvedValue({
+            id: 456, ticketId: 123, actorUserId: 7, kind: "STATUS_CHANGED", toStatus: "CANCELLED",
+        });
+        await expect(dispatchITTicketNotificationOutbox(buildLineOutbox(cancelled))).resolves.toBe("SENT");
+
+        // A source for another outcome, the requester's own action, and a former employee all stop it.
+        mocks.eventSource.mockResolvedValueOnce({
+            id: 456, ticketId: 123, actorUserId: 7, kind: "STATUS_CHANGED", toStatus: "RESOLVED",
+        });
+        await expect(dispatchITTicketNotificationOutbox(buildLineOutbox(cancelled))).resolves.toBe("SUPERSEDED");
+        mocks.eventSource.mockResolvedValueOnce({
+            id: 456, ticketId: 123, actorUserId: 42, kind: "STATUS_CHANGED", toStatus: "CANCELLED",
+        });
+        await expect(dispatchITTicketNotificationOutbox(buildLineOutbox(cancelled))).resolves.toBe("SUPERSEDED");
+        mocks.currentWorkforce.mockResolvedValueOnce(null);
+        await expect(dispatchITTicketNotificationOutbox(buildLineOutbox(cancelled))).resolves.toBe("SUPERSEDED");
+        expect(mocks.sendAppLineNotification).toHaveBeenCalledTimes(1);
+    });
 });

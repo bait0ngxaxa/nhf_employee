@@ -6,7 +6,10 @@ import { REQUEST_BODY_INVALID_JSON_MESSAGE } from "@/lib/ssot/request-limits";
 import { jsonError } from "@/lib/ssot/http";
 import { IT_TICKET_COMMENT_MAX_REQUEST_BYTES } from "@/lib/ssot/request-limits";
 
-import { createITTicketCommentBodySchema } from "../../application/ticket-schemas";
+import {
+    createITOperatorTicketCommentBodySchema,
+    createITTicketCommentBodySchema,
+} from "../../application/ticket-schemas";
 import {
     IT_TICKET_ATTACHMENT_MAX_REQUEST_BYTES,
 } from "../../contracts";
@@ -17,6 +20,8 @@ export type ITTicketCommentMediaType = "json" | "multipart" | "unsupported";
 export interface ParsedITTicketCommentHttpInput {
     readonly body: string;
     readonly attachments: readonly ITTicketAttachmentSource[];
+    /** Present only when an operator asks and waits in one step. */
+    readonly waitForRequester?: true;
 }
 
 export function getITTicketCommentMediaType(request: Request): ITTicketCommentMediaType {
@@ -32,7 +37,11 @@ export function getITTicketCommentMediaType(request: Request): ITTicketCommentMe
 export async function parseITTicketCommentHttpInput(
     request: NextRequest,
     mediaType: Exclude<ITTicketCommentMediaType, "unsupported">,
+    options: { readonly allowWaitForRequester?: boolean } = {},
 ): Promise<ParsedITTicketCommentHttpInput | NextResponse> {
+    const bodySchema = options.allowWaitForRequester
+        ? createITOperatorTicketCommentBodySchema
+        : createITTicketCommentBodySchema;
     if (mediaType === "json") {
         const result = await readRouteJsonBody(request, {
             maxBytes: IT_TICKET_COMMENT_MAX_REQUEST_BYTES,
@@ -40,11 +49,11 @@ export async function parseITTicketCommentHttpInput(
             tooLargeDetails: { success: false },
         });
         if (!result.ok) return result.response;
-        const parsed = createITTicketCommentBodySchema.safeParse(result.body);
+        const parsed = bodySchema.safeParse(result.body);
         if (!parsed.success) {
             return jsonError("กรุณาตรวจสอบข้อความตอบกลับ", 400, { success: false });
         }
-        return { body: parsed.data.body, attachments: [] };
+        return { ...parsed.data, attachments: [] };
     }
 
     const bounded = await readBoundedBytes(request, IT_TICKET_ATTACHMENT_MAX_REQUEST_BYTES);
@@ -75,10 +84,20 @@ export async function parseITTicketCommentHttpInput(
     }
 
     let bodyValue: string | null = null;
+    let waitForRequester = false;
     const attachments: ITTicketAttachmentSource[] = [];
     for (const [field, value] of formData.entries()) {
         if (field === "body" && typeof value === "string" && bodyValue === null) {
             bodyValue = value;
+            continue;
+        }
+        if (
+            field === "waitForRequester"
+            && options.allowWaitForRequester
+            && value === "true"
+            && !waitForRequester
+        ) {
+            waitForRequester = true;
             continue;
         }
         if (field === "attachments" && typeof value !== "string") {
@@ -91,13 +110,16 @@ export async function parseITTicketCommentHttpInput(
     if (bodyValue === null) {
         return jsonError("กรุณาระบุข้อความตอบกลับ", 400, { success: false });
     }
-    const parsed = createITTicketCommentBodySchema.safeParse({ body: bodyValue });
+    const parsed = bodySchema.safeParse({
+        body: bodyValue,
+        ...(waitForRequester ? { waitForRequester } : {}),
+    });
     if (!parsed.success) {
         return jsonError("กรุณาตรวจสอบข้อความตอบกลับ", 400, { success: false });
     }
 
     return {
-        body: parsed.data.body,
+        ...parsed.data,
         attachments: attachments.map((file) => ({
             name: file.name,
             type: file.type,

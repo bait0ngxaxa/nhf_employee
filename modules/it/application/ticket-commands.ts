@@ -1,10 +1,10 @@
 import { Prisma, type ITTicket as PrismaITTicket } from "@prisma/client";
 
+import type { ITAuthorizationContext } from "./authorization";
 import {
-    resolveITCapabilityInTransaction,
-    ITCapabilityDeniedError,
-    type ITAuthorizationContext,
-} from "./authorization";
+    assertITCapabilityScope,
+    assertITOperatorCommentAuthority,
+} from "./operator-authority";
 import { findITOperatorAudience } from "./operator-audience";
 import type { ITTicketNotificationPayloadV1 } from "../domain/ticket-notification";
 import { enqueueITTicketNotificationIntents } from "../infrastructure/notifications/outbox";
@@ -32,7 +32,7 @@ import type {
     ITCommandRequestMetadata,
     ITTicketMutationResult,
 } from "./types";
-import { createITTicketCreationAudit } from "./ticket-audit";
+import { createITTicketCommentAudit, createITTicketCreationAudit } from "./ticket-audit";
 import {
     applyITTicketMutationFacts,
     prepareITTicketAssignment,
@@ -70,27 +70,12 @@ import {
     findITTicketForMutation,
     type ITTicketPersistenceContext,
 } from "../infrastructure/persistence/ticket-repository";
+import {
+    claimITTicketFirstResponse,
+    createITTicketComment,
+} from "../infrastructure/persistence/ticket-conversation-repository";
 
 class ITTicketCreateIdempotencyRaceError extends Error {}
-
-async function assertITCapabilityScope(
-    tx: Prisma.TransactionClient,
-    context: ITAuthorizationContext,
-    capability: "it.ticket.create" | "it.ticket.manage",
-    scope: "OWN" | "ALL",
-): Promise<void> {
-    const authorization = await resolveITCapabilityInTransaction(
-        context,
-        capability,
-        tx,
-    );
-    if (!authorization.scopes.includes(scope)) {
-        throw new ITCapabilityDeniedError(
-            capability,
-            authorization.decision.reason ?? "NO_APPLICABLE_GRANT",
-        );
-    }
-}
 
 async function assertITTicketCreationAuthority(
     tx: Prisma.TransactionClient,
@@ -395,9 +380,11 @@ async function runTicketFactsMutation(
     prepareFacts: (
         scope: ITTicketMutationScope,
     ) => Promise<readonly (ITTicketMutationFact | null)[]>,
+    options: { readonly postsComment?: boolean } = {},
 ): Promise<ITTicketMutationResult> {
     return runOperatorMutation(async (tx) => {
         await assertOperatorAuthority(tx, context);
+        if (options.postsComment) await assertITOperatorCommentAuthority(tx, context);
         const ticket = await loadTicketAtVersion(
             tx,
             command.ticketId,
@@ -414,16 +401,49 @@ async function runTicketFactsMutation(
     });
 }
 
-/** Executes only an IT2-approved status transition under current manage authority. */
+/** Stores the reason as an operator message while the Ticket still accepts comments. */
+async function prepareITTicketCancellation(
+    scope: ITTicketMutationScope,
+    message: string,
+): Promise<ITTicketMutationFact> {
+    const { tx, context, requestMetadata, ticket, occurredAt } = scope;
+    const cancellation = prepareITTicketStatus(scope, "CANCELLED");
+    const comment = await createITTicketComment(tx, {
+        ticketId: ticket.id,
+        authorUserId: context.authorizationActor.userId,
+        kind: "OPERATOR",
+        body: message,
+        createdAt: occurredAt,
+    });
+    await claimITTicketFirstResponse(tx, ticket.id, occurredAt);
+    return {
+        ...cancellation,
+        audit: async (updated) => {
+            await cancellation.audit(updated);
+            await createITTicketCommentAudit(
+                tx, context, requestMetadata, ticket.id, comment.id, "OPERATOR", 0,
+            );
+        },
+    };
+}
+
+/**
+ * Executes only an IT2-approved status transition under current manage authority.
+ * Cancelling carries a message to the requester; waiting is only reachable by
+ * posting a question through the operator comment command.
+ */
 export async function transitionITTicketStatus(
     context: ITAuthorizationContext,
     input: unknown,
     requestMetadata?: ITCommandRequestMetadata,
 ): Promise<ITTicketMutationResult> {
-    const command = parseInput(transitionITTicketStatusInputSchema, input);
+    const { message, targetStatus, ...command } =
+        parseInput(transitionITTicketStatusInputSchema, input);
     return runTicketFactsMutation(context, command, requestMetadata, async (scope) => [
-        prepareITTicketStatus(scope, command.targetStatus),
-    ]);
+        message === undefined
+            ? prepareITTicketStatus(scope, targetStatus)
+            : await prepareITTicketCancellation(scope, message),
+    ], { postsComment: message !== undefined });
 }
 
 /** Assigns, reassigns, or unassigns a Ticket with version protection. */

@@ -2,6 +2,7 @@ import { ITTicketPriority, ITTicketStatus, ITTicketType } from "@prisma/client";
 import { z } from "zod";
 
 import {
+    IT_TICKET_CANCEL_MESSAGE_MAX_LENGTH,
     IT_TICKET_DESCRIPTION_MAX_LENGTH,
     IT_TICKET_COMMENT_MAX_LENGTH,
     IT_TICKET_DATABASE_INT_MAX,
@@ -27,11 +28,28 @@ export const createITTicketInputSchema = z.object({
         .max(IT_TICKET_DESCRIPTION_MAX_LENGTH, "รายละเอียด Ticket ต้องไม่เกิน 10,000 ตัวอักษร"),
 }).strict();
 
-export const transitionITTicketStatusInputSchema = z.object({
+const transitionITTicketStatusObjectSchema = z.object({
     ticketId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
-    targetStatus: z.nativeEnum(ITTicketStatus),
+    // Waiting always asks the requester something, so it goes through the comment command.
+    targetStatus: z.nativeEnum(ITTicketStatus).exclude(["WAITING_REQUESTER"]),
+    message: z.string()
+        .trim()
+        .min(1)
+        .max(IT_TICKET_CANCEL_MESSAGE_MAX_LENGTH)
+        .refine(isWellFormedITCommentText)
+        .optional(),
     expectedVersion: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
 }).strict();
+
+/** Cancelling requires a message to the requester; no other transition accepts one. */
+function hasValidITTicketStatusMessage(
+    input: Pick<z.infer<typeof transitionITTicketStatusObjectSchema>, "targetStatus" | "message">,
+): boolean {
+    return (input.targetStatus === "CANCELLED") === (input.message !== undefined);
+}
+
+export const transitionITTicketStatusInputSchema =
+    transitionITTicketStatusObjectSchema.refine(hasValidITTicketStatusMessage);
 
 export const assignITTicketInputSchema = z.object({
     ticketId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
@@ -82,8 +100,9 @@ function hasValidITTicketTriageFields(input: ITTicketTriageFields): boolean {
 export const triageITTicketInputSchema =
     triageITTicketObjectSchema.refine(hasValidITTicketTriageFields);
 
-export const transitionITTicketStatusBodySchema =
-    transitionITTicketStatusInputSchema.omit({ ticketId: true });
+export const transitionITTicketStatusBodySchema = transitionITTicketStatusObjectSchema
+    .omit({ ticketId: true })
+    .refine(hasValidITTicketStatusMessage);
 export const assignITTicketBodySchema = assignITTicketInputSchema.omit({ ticketId: true });
 export const setITTicketCategoryBodySchema = setITTicketCategoryInputSchema.omit({
     ticketId: true,
@@ -109,6 +128,14 @@ export const createITTicketCommentInputSchema = z.object({
 export const createITTicketCommentBodySchema = createITTicketCommentInputSchema.omit({
     ticketId: true,
 });
+
+/** Only the operator endpoint may ask and wait; requester schemas keep rejecting the flag. */
+export const createITOperatorTicketCommentInputSchema = createITTicketCommentInputSchema.extend({
+    waitForRequester: z.literal(true).optional(),
+});
+
+export const createITOperatorTicketCommentBodySchema =
+    createITOperatorTicketCommentInputSchema.omit({ ticketId: true });
 
 export type CreateITTicketInput = z.infer<typeof createITTicketInputSchema>;
 export type TransitionITTicketStatusInput = z.infer<

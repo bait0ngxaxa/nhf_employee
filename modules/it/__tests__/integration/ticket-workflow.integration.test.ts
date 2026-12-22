@@ -43,6 +43,7 @@ import {
 } from "@/modules/authorization";
 import { getCurrentWorkforceDepartmentSnapshotInTransaction } from "@/modules/employee";
 import { ITWorkforceDeniedError } from "@/modules/it";
+import { moveITTicketStatus } from "./move-ticket-status";
 
 const TEST_PREFIX = "it2-ticket-workflow";
 const AUDIT_FAILURE_TRIGGER = "it11_force_audit_failure";
@@ -130,8 +131,14 @@ async function cleanFixtures(): Promise<void> {
     await prisma.auditLog.deleteMany({
         where: { user: { email: { startsWith: `${TEST_PREFIX}-` } } },
     });
+    await prisma.iTTicketCommentIdempotency.deleteMany({
+        where: { author: { email: { startsWith: `${TEST_PREFIX}-` } } },
+    });
     await prisma.iTTicketCreateIdempotency.deleteMany({
         where: { requester: { email: { startsWith: `${TEST_PREFIX}-` } } },
+    });
+    await prisma.iTTicketComment.deleteMany({
+        where: { ticket: { requester: { email: { startsWith: `${TEST_PREFIX}-` } } } },
     });
     await prisma.iTTicketEvent.deleteMany({
         where: { ticket: { requester: { email: { startsWith: `${TEST_PREFIX}-` } } } },
@@ -253,6 +260,12 @@ async function grant(
     await prisma.userCapabilityGrant.create({
         data: { userId, capabilityKey, scope },
     });
+}
+
+/** Asking and cancelling post an operator message, which manage ALL alone does not allow. */
+async function grantOperatorMessages(operator: WorkforceUser): Promise<void> {
+    await grant(operator.userId, "it.ticket.read");
+    await grant(operator.userId, "it.ticket.comment");
 }
 
 async function grantAssigneeUsingAllSources(
@@ -673,6 +686,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
 
     it("rejects unauthorized, invalid, reasonless, stale, and terminal priority mutations", async () => {
         const fixture = await createFixture("priority-rejections");
+        await grantOperatorMessages(fixture.operator);
         const created = await createTicket(fixture.requester);
 
         await expect(setITTicketPriority(fixture.requester.context, {
@@ -709,7 +723,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             targetStatus: ITTicketStatus.IN_PROGRESS,
             expectedVersion: 2,
         });
-        await transitionITTicketStatus(fixture.operator.context, {
+        await moveITTicketStatus(fixture.operator.context, {
             ticketId: created.ticket.id,
             targetStatus: ITTicketStatus.CANCELLED,
             expectedVersion: 3,
@@ -797,7 +811,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
 
     it("sorts and paginates the operator queue across priorities and composes filters in SQL", async () => {
         const fixture = await createFixture("priority-queue");
-        await grant(fixture.operator.userId, "it.ticket.read");
+        await grantOperatorMessages(fixture.operator);
         const p0Old = await createTicket(fixture.requester, nextFixtureKey("queue-p0-old"));
         const p0New = await createTicket(fixture.requester, nextFixtureKey("queue-p0-new"));
         const p1 = await createTicket(fixture.requester, nextFixtureKey("queue-p1"));
@@ -835,7 +849,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             priority: "P3",
             expectedVersion: 1,
         });
-        await transitionITTicketStatus(fixture.operator.context, {
+        await moveITTicketStatus(fixture.operator.context, {
             ticketId: cancelled.ticket.id,
             targetStatus: ITTicketStatus.CANCELLED,
             expectedVersion: 1,
@@ -1013,7 +1027,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         ): Promise<number> => {
             let version = (await prisma.iTTicket.findUniqueOrThrow({ where: { id: ticketId } })).version;
             for (const targetStatus of statuses) {
-                version = (await transitionITTicketStatus(operator, {
+                version = (await moveITTicketStatus(operator, {
                     ticketId, targetStatus, expectedVersion: version,
                 })).ticket.version;
             }
@@ -1113,7 +1127,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
 
     it("searches titles, requester names and Ticket IDs, and paginates a searched view", async () => {
         const fixture = await createFixture("queue-search");
-        await grant(fixture.operator.userId, "it.ticket.read");
+        await grantOperatorMessages(fixture.operator);
         const operator = fixture.operator.context;
         const named = await createWorkforceUser("queue-search-named", fixture.departmentId);
         await prisma.employee.update({
@@ -1146,7 +1160,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         const printerB = await create(named, "ขอหมึกเครื่องพิมพ์");
         const printerC = await create(fixture.requester, "เครื่องพิมพ์กระดาษติด");
         const { version } = await prisma.iTTicket.findUniqueOrThrow({ where: { id: printerC } });
-        await transitionITTicketStatus(operator, {
+        await moveITTicketStatus(operator, {
             ticketId: printerC, targetStatus: ITTicketStatus.CANCELLED, expectedVersion: version,
         });
 
@@ -1255,6 +1269,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
 
     it("reopens and closes resolved Tickets while preserving atomic status history", async () => {
         const fixture = await createFixture("status-flow");
+        await grantOperatorMessages(fixture.operator);
         const created = await createTicket(fixture.requester);
         const transitions = [
             { from: ITTicketStatus.OPEN, to: ITTicketStatus.IN_PROGRESS },
@@ -1280,7 +1295,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         let expectedVersion = 1;
         let resolvedAt: Date | null = null;
         for (const transition of transitions) {
-            const changed = await transitionITTicketStatus(fixture.operator.context, {
+            const changed = await moveITTicketStatus(fixture.operator.context, {
                 ticketId: created.ticket.id,
                 targetStatus: transition.to,
                 expectedVersion,
@@ -1308,7 +1323,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
                 })).rejects.toBeInstanceOf(ITTicketInvalidTransitionError);
             } else if (transition.from === ITTicketStatus.IN_PROGRESS
                 && transition.to === ITTicketStatus.RESOLVED) {
-                await expect(transitionITTicketStatus(fixture.operator.context, {
+                await expect(moveITTicketStatus(fixture.operator.context, {
                     ticketId: created.ticket.id,
                     targetStatus: ITTicketStatus.CANCELLED,
                     expectedVersion,
@@ -1396,7 +1411,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             targetStatus: ITTicketStatus.IN_PROGRESS,
             expectedVersion: expectedVersion,
         })).rejects.toBeInstanceOf(ITTicketInvalidTransitionError);
-        await expect(transitionITTicketStatus(fixture.operator.context, {
+        await expect(moveITTicketStatus(fixture.operator.context, {
             ticketId: ticket.id,
             targetStatus: ITTicketStatus.CANCELLED,
             expectedVersion: expectedVersion,
@@ -1410,6 +1425,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
 
     it("cancels OPEN, IN_PROGRESS, or WAITING_REQUESTER Tickets without resolving them", async () => {
         const fixture = await createFixture("status-cancel");
+        await grantOperatorMessages(fixture.operator);
         const cancellationPaths = [
             { beforeCancel: ITTicketStatus.OPEN, targets: [] },
             { beforeCancel: ITTicketStatus.IN_PROGRESS, targets: [ITTicketStatus.IN_PROGRESS] },
@@ -1424,7 +1440,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             let expectedVersion = 1;
             let currentStatus: ITTicketStatus = ITTicketStatus.OPEN;
             for (const targetStatus of path.targets) {
-                const result = await transitionITTicketStatus(fixture.operator.context, {
+                const result = await moveITTicketStatus(fixture.operator.context, {
                     ticketId: created.ticket.id,
                     targetStatus,
                     expectedVersion,
@@ -1435,7 +1451,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             }
             expect(currentStatus).toBe(path.beforeCancel);
 
-            const cancelled = await transitionITTicketStatus(fixture.operator.context, {
+            const cancelled = await moveITTicketStatus(fixture.operator.context, {
                 ticketId: created.ticket.id,
                 targetStatus: ITTicketStatus.CANCELLED,
                 expectedVersion,
@@ -1830,8 +1846,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
 
     it("claims every active status for the actor and only starts OPEN work", async () => {
         const fixture = await createFixture("claim-status");
-        await grant(fixture.operator.userId, "it.ticket.read");
-        await grant(fixture.operator.userId, "it.ticket.comment");
+        await grantOperatorMessages(fixture.operator);
 
         for (const status of ["OPEN", "IN_PROGRESS", "WAITING_REQUESTER"] as const) {
             const { ticket } = await createTicket(fixture.requester);
@@ -1858,10 +1873,8 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         const fixture = await createFixture("claim-race");
         const rival = await createWorkforceUser("claim-race-rival", fixture.departmentId);
         await grant(rival.userId, "it.ticket.manage");
-        for (const { userId } of [fixture.operator, rival]) {
-            await grant(userId, "it.ticket.read");
-            await grant(userId, "it.ticket.comment");
-        }
+        await grantOperatorMessages(fixture.operator);
+        await grantOperatorMessages(rival);
         const { ticket } = await createTicket(fixture.requester);
 
         const operators = [fixture.operator, rival];

@@ -11,6 +11,8 @@ export interface CanonicalITTicketCommentInput {
         readonly originalName: string;
         readonly contentSha256: string;
     }[];
+    /** Hashed only when true, so requests without it keep their existing hash. */
+    readonly waitForRequester?: boolean;
 }
 
 export function isITTicketCommentableStatus(status: ITTicketStatus): boolean {
@@ -20,6 +22,7 @@ export function isITTicketCommentableStatus(status: ITTicketStatus): boolean {
 export function createITTicketCommentRequestHash(
     input: CanonicalITTicketCommentInput,
 ): string {
+    const waiting = input.waitForRequester ? { waitForRequester: true } : {};
     const canonicalPayload = input.attachments?.length
         ? JSON.stringify({
             version: 2,
@@ -31,11 +34,13 @@ export function createITTicketCommentRequestHash(
                 originalName: attachment.originalName,
                 contentSha256: attachment.contentSha256,
             })),
+            ...waiting,
         })
         : JSON.stringify({
             ticketId: input.ticketId,
             authorSide: input.authorSide,
             body: input.body,
+            ...waiting,
         });
     return createHash("sha256").update(canonicalPayload).digest("hex");
 }

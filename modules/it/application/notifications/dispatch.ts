@@ -133,6 +133,9 @@ function assertSourceMatchesPayload(
                     : payload.event === "RESOLVED"
                         ? fact.kind === "STATUS_CHANGED"
                             && fact.toStatus === "RESOLVED"
+                    : payload.event === "CANCELLED"
+                        ? fact.kind === "STATUS_CHANGED"
+                            && fact.toStatus === "CANCELLED"
                             : payload.event === "PRIORITY_ESCALATED"
                                 ? fact.kind === "PRIORITY_CHANGED"
                                     && fact.fromPriority !== null

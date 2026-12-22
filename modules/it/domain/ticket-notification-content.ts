@@ -7,6 +7,7 @@ const TICKET_COPY = {
     REQUESTER_COMMENTED: { title: "ผู้ขอส่งข้อความใหม่ใน Ticket IT", summary: "มีข้อความใหม่จากผู้ขอ" },
     WAITING_REQUESTER: { title: "Ticket IT รอข้อมูลเพิ่มเติมจากคุณ", summary: "กรุณาให้ข้อมูลเพิ่มเติมเพื่อให้ IT ดำเนินการต่อ" },
     RESOLVED: { title: "Ticket IT ได้รับการแก้ไขแล้ว", summary: "ตรวจสอบผลการแก้ไขได้ในรายละเอียด Ticket" },
+    CANCELLED: { title: "Ticket IT ถูกยกเลิก", summary: "IT ยกเลิกคำขอนี้ ดูเหตุผลได้ในรายละเอียด Ticket" },
     PRIORITY_ESCALATED: { title: "Ticket IT ถูกยกระดับความสำคัญ", summary: "Priority เพิ่มขึ้น" },
 } as const;
 

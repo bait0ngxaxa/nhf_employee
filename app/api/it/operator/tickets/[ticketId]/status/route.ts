@@ -21,8 +21,8 @@ export const PATCH = withTrustedMutation(async (
         transitionITTicketStatus,
         {
             shouldWakeOutbox: (input) => "targetStatus" in input
-                && (input.targetStatus === "WAITING_REQUESTER"
-                    || input.targetStatus === "RESOLVED"),
+                && (input.targetStatus === "RESOLVED"
+                    || input.targetStatus === "CANCELLED"),
         },
     );
 });

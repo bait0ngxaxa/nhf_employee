@@ -428,19 +428,20 @@ describe("IT operator API adapters", () => {
         }));
     });
 
-    it("does not wake requester notification delivery for cancel, reopen, or close actions", async () => {
+    it("wakes requester notification delivery for cancel, but not for reopen or close actions", async () => {
         for (const targetStatus of ["CANCELLED", "IN_PROGRESS", "CLOSED"] as const) {
             const response = await patchStatus(
                 patchRequest("http://localhost/api/it/operator/tickets/19/status", {
                     targetStatus,
+                    ...(targetStatus === "CANCELLED" ? { message: "แจ้งซ้ำ" } : {}),
                     expectedVersion: 5,
                 }),
                 ticketParams("19"),
             );
             expect(response.status).toBe(200);
+            expect(mocks.wakeOutbox).toHaveBeenCalledTimes(1);
         }
 
-        expect(mocks.wakeOutbox).not.toHaveBeenCalled();
     });
 
     it("maps missing, inactive, and ineligible reference outcomes consistently", async () => {

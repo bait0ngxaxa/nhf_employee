@@ -157,7 +157,9 @@ export function prepareITTicketStatus(
     }
 
     const requesterEvent = ticket.requesterUserId !== context.authorizationActor.userId
-        && (targetStatus === "WAITING_REQUESTER" || targetStatus === "RESOLVED")
+        && (targetStatus === "WAITING_REQUESTER"
+            || targetStatus === "RESOLVED"
+            || targetStatus === "CANCELLED")
         ? targetStatus
         : null;
     return {

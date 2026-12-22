@@ -444,6 +444,29 @@ describe("LIFF IT Ticket API routes", () => {
         expect(mocks.wakeOutbox).toHaveBeenCalledTimes(1);
     });
 
+    it("rejects the operator-only wait flag from LIFF", async () => {
+        const form = new FormData();
+        form.append("body", "ข้อความ");
+        form.append("waitForRequester", "true");
+        const requests = [
+            jsonRequest(
+                "http://localhost/api/line/it/tickets/19/comments",
+                "POST",
+                { body: "ข้อความ", waitForRequester: true },
+                { "Idempotency-Key": "wait-key" },
+            ),
+            trustedNextRequest("http://localhost/api/line/it/tickets/19/comments", {
+                method: "POST",
+                headers: { "Idempotency-Key": "wait-key" },
+                body: form,
+            }),
+        ];
+        for (const request of requests) {
+            expect((await postComment(request, ticketParams("19"))).status).toBe(400);
+        }
+        expect(mocks.postComment).not.toHaveBeenCalled();
+    });
+
     it("applies the shared attachment limiter to multipart comments and none to JSON comments", async () => {
         await postComment(jsonRequest(
             "http://localhost/api/line/it/tickets/19/comments",

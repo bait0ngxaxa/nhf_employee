@@ -166,16 +166,25 @@ describe("IT operator mutation outbox wakeup", () => {
     });
 
     describe("existing status and assignment behavior", () => {
-        it("wakes only for WAITING_REQUESTER and RESOLVED transitions", async () => {
+        it("wakes only for RESOLVED and CANCELLED transitions", async () => {
             mocks.transitionStatus.mockResolvedValue({ ticket, changed: true });
 
-            await call(patchStatus, "status", { targetStatus: "WAITING_REQUESTER", expectedVersion: 2 });
+            await call(patchStatus, "status", {
+                targetStatus: "CANCELLED", message: "แจ้งซ้ำ", expectedVersion: 2,
+            });
             await call(patchStatus, "status", { targetStatus: "RESOLVED", expectedVersion: 2 });
             expect(mocks.wakeOutbox).toHaveBeenCalledTimes(2);
 
             mocks.wakeOutbox.mockClear();
             await call(patchStatus, "status", { targetStatus: "IN_PROGRESS", expectedVersion: 2 });
-            await call(patchStatus, "status", { targetStatus: "CANCELLED", expectedVersion: 2 });
+            mocks.transitionStatus.mockClear();
+            expect((await call(patchStatus, "status", {
+                targetStatus: "WAITING_REQUESTER", expectedVersion: 2,
+            })).status).toBe(400);
+            expect((await call(patchStatus, "status", {
+                targetStatus: "CANCELLED", expectedVersion: 2,
+            })).status).toBe(400);
+            expect(mocks.transitionStatus).not.toHaveBeenCalled();
             expect(mocks.wakeOutbox).not.toHaveBeenCalled();
         });
 
