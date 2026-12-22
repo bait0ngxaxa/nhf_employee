@@ -148,18 +148,18 @@ function QueueSkeleton(): ReactElement {
 
 function QueueViewSwitcher({
     status,
-    awaitingClosureCount,
+    awaitingClosure,
     onSelect,
 }: {
     readonly status: ITOperatorQueueStatusFilter;
-    readonly awaitingClosureCount: number | null;
+    readonly awaitingClosure: number | null;
     readonly onSelect: (status: ITOperatorQueueStatusFilter) => void;
 }): ReactElement {
     return (
         <div role="group" aria-label="มุมมองคิว Ticket" className="flex flex-wrap gap-2">
             {QUEUE_VIEWS.map((view) => {
                 const selected = view.status === status;
-                const count = view.status === "RESOLVED" ? awaitingClosureCount : null;
+                const count = view.status === "RESOLVED" ? awaitingClosure : null;
                 return (
                     <Button
                         key={view.status}
@@ -507,7 +507,7 @@ export function ITTicketOperatorQueue({
                         tickets: [...merged.tickets],
                         nextCursor: nextPage.nextCursor,
                         limit: nextPage.limit,
-                        awaitingClosureCount: nextPage.awaitingClosureCount,
+                        viewCounts: nextPage.viewCounts,
                     },
                     loadingMore: false,
                     loadMoreError: null,
@@ -539,8 +539,8 @@ export function ITTicketOperatorQueue({
     };
     const reordered = currentQueueState?.kind === "loaded" && currentQueueState.reordered;
     // Keep the last known count visible while a different view is loading.
-    const lastAwaitingClosureCount = queueState?.kind === "loaded"
-        ? queueState.list.awaitingClosureCount
+    const lastAwaitingClosure = queueState?.kind === "loaded"
+        ? queueState.list.viewCounts.awaitingClosure
         : null;
 
     return (
@@ -570,7 +570,7 @@ export function ITTicketOperatorQueue({
 
                 <QueueViewSwitcher
                     status={filters.status}
-                    awaitingClosureCount={lastAwaitingClosureCount}
+                    awaitingClosure={lastAwaitingClosure}
                     onSelect={selectView}
                 />
 

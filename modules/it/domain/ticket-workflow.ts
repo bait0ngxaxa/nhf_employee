@@ -39,6 +39,12 @@ export const IT_TICKET_ACTIVE_WORK_STATUSES = Object.freeze([
     "WAITING_REQUESTER",
 ] as const satisfies readonly ITTicketStatus[]);
 
+/** Active work whose next step belongs to IT, not to the requester. */
+export const IT_TICKET_ACTIONABLE_STATUSES = Object.freeze([
+    "OPEN",
+    "IN_PROGRESS",
+] as const satisfies readonly ITTicketStatus[]);
+
 export function isActiveWorkITTicketStatus(status: ITTicketStatus): boolean {
     return (IT_TICKET_ACTIVE_WORK_STATUSES as readonly ITTicketStatus[]).includes(status);
 }

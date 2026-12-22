@@ -10,6 +10,7 @@ import {
     type ITTicketConversationItem,
     type ITTicketConversationPage,
     type ITAssignableOperator,
+    type ITOperatorQueueViewCounts,
     type ITOperatorReferenceData,
     type ITOperatorTicket,
     type ITOperatorTicketList,
@@ -228,17 +229,38 @@ export function parseITOperatorTicketDetail(value: unknown): ITOperatorTicketDet
     };
 }
 
+function isNonNegativeSafeInteger(value: unknown): value is number {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function parseITOperatorQueueViewCounts(value: unknown): ITOperatorQueueViewCounts | null {
+    if (!isITTicketResponseRecord(value)
+        || !isNonNegativeSafeInteger(value.unclaimed)
+        || !isNonNegativeSafeInteger(value.mine)
+        || !isNonNegativeSafeInteger(value.waitingRequester)
+        || !isNonNegativeSafeInteger(value.awaitingClosure)
+        || !isNonNegativeSafeInteger(value.active)) {
+        return null;
+    }
+    return {
+        unclaimed: value.unclaimed,
+        mine: value.mine,
+        waitingRequester: value.waitingRequester,
+        awaitingClosure: value.awaitingClosure,
+        active: value.active,
+    };
+}
+
 export function parseITOperatorTicketList(value: unknown): ITOperatorTicketList | null {
     if (!isITTicketResponseRecord(value)
         || value.success !== true
         || !Array.isArray(value.tickets)
         || (value.nextCursor !== null && typeof value.nextCursor !== "string")
-        || !isPositiveSafeInteger(value.limit)
-        || typeof value.awaitingClosureCount !== "number"
-        || !Number.isSafeInteger(value.awaitingClosureCount)
-        || value.awaitingClosureCount < 0) {
+        || !isPositiveSafeInteger(value.limit)) {
         return null;
     }
+    const viewCounts = parseITOperatorQueueViewCounts(value.viewCounts);
+    if (viewCounts === null) return null;
     if (value.limit > IT_OPERATOR_QUEUE_MAX_LIMIT || value.tickets.length > value.limit) {
         return null;
     }
@@ -250,7 +272,7 @@ export function parseITOperatorTicketList(value: unknown): ITOperatorTicketList 
         tickets: tickets.filter((ticket): ticket is ITOperatorTicket => ticket !== null),
         nextCursor: value.nextCursor,
         limit: value.limit,
-        awaitingClosureCount: value.awaitingClosureCount,
+        viewCounts,
     };
 }
 

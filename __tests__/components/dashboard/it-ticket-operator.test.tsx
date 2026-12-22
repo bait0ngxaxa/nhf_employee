@@ -84,9 +84,15 @@ function apiResponse(body: unknown, status = 200): Response {
 function queueResponse(
     tickets: readonly ITOperatorTicket[] = [],
     nextCursor: string | null = null,
-    awaitingClosureCount = 0,
+    awaitingClosure = 0,
 ): Response {
-    return apiResponse({ success: true, tickets, nextCursor, limit: 25, awaitingClosureCount });
+    return apiResponse({ success: true, tickets, nextCursor, limit: 25, viewCounts: {
+        unclaimed: 0,
+        mine: 0,
+        waitingRequester: 0,
+        awaitingClosure,
+        active: 0,
+    } });
 }
 
 function detailResponse(

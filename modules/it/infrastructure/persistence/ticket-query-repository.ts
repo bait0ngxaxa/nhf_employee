@@ -1,5 +1,11 @@
 import type { ITTicketPriority, ITTicketStatus, ITTicketType, Prisma } from "@prisma/client";
 
+import type { ITOperatorQueueViewCounts } from "../../contracts";
+import {
+    IT_TICKET_ACTIONABLE_STATUSES,
+    IT_TICKET_ACTIVE_WORK_STATUSES,
+} from "../../domain/ticket-workflow";
+
 export type ITTicketReadPersistenceContext = Pick<
     Prisma.TransactionClient,
     "iTTicket" | "iTTicketCategory"
@@ -183,11 +189,30 @@ export async function findOperatorITTickets(
     });
 }
 
-/** Counts the awaiting-closure (`RESOLVED`) view without other filters. */
-export async function countOperatorITTicketsAwaitingClosure(
+/** Counts every queue view without other filters. Call only after read ALL is established. */
+export async function countOperatorITTicketQueueViews(
     tx: ITTicketReadPersistenceContext,
-): Promise<number> {
-    return tx.iTTicket.count({ where: { status: "RESOLVED" } });
+    operatorUserId: number,
+): Promise<ITOperatorQueueViewCounts> {
+    const statusGroups = await tx.iTTicket.groupBy({
+        by: ["status"],
+        where: { status: { in: [...IT_TICKET_ACTIVE_WORK_STATUSES, "RESOLVED"] } },
+        _count: { _all: true },
+    });
+    const countByStatus = new Map(statusGroups.map((group) => [group.status, group._count._all]));
+    const countStatus = (status: ITTicketStatus): number => countByStatus.get(status) ?? 0;
+    const countActionable = (assignedToUserId: number | null): Promise<number> =>
+        tx.iTTicket.count({
+            where: { status: { in: [...IT_TICKET_ACTIONABLE_STATUSES] }, assignedToUserId },
+        });
+
+    return {
+        unclaimed: await countActionable(null),
+        mine: await countActionable(operatorUserId),
+        waitingRequester: countStatus("WAITING_REQUESTER"),
+        awaitingClosure: countStatus("RESOLVED"),
+        active: IT_TICKET_ACTIVE_WORK_STATUSES.reduce((total, status) => total + countStatus(status), 0),
+    };
 }
 
 /** Reads only the immutable/mutable sort keys of a queue cursor anchor. */

@@ -5,7 +5,10 @@ import type {
     ITTicketType,
 } from "@prisma/client";
 
-import { IT_TICKET_ACTIVE_WORK_STATUSES } from "./domain/ticket-workflow";
+import {
+    IT_TICKET_ACTIONABLE_STATUSES,
+    IT_TICKET_ACTIVE_WORK_STATUSES,
+} from "./domain/ticket-workflow";
 
 export const IT_TICKET_TITLE_MAX_LENGTH = 200;
 export const IT_TICKET_DESCRIPTION_MAX_LENGTH = 10_000;
@@ -34,17 +37,39 @@ export function isValidITTicketId(value: number): boolean {
 export const IT_OPERATOR_QUEUE_DEFAULT_LIMIT = 25;
 
 /**
- * Named operator queue views. `ACTIVE` is the default work queue; `RESOLVED`
- * (an exact status) is the awaiting-closure view; `HISTORY` holds the
- * terminal outcomes. `ALL` removes the status predicate.
+ * Named operator queue status groups. `ACTIVE` is the default work queue;
+ * `ACTIONABLE` is the part of it waiting on IT; `RESOLVED` (an exact status) is
+ * the awaiting-closure view; `HISTORY` holds the terminal outcomes. `ALL`
+ * removes the status predicate.
  */
 export const IT_OPERATOR_QUEUE_STATUS_GROUPS = Object.freeze({
+    ACTIONABLE: IT_TICKET_ACTIONABLE_STATUSES,
     ACTIVE: IT_TICKET_ACTIVE_WORK_STATUSES,
     HISTORY: Object.freeze(["CLOSED", "CANCELLED"] as const satisfies readonly ITTicketStatus[]),
 });
 export type ITOperatorQueueStatusGroup = keyof typeof IT_OPERATOR_QUEUE_STATUS_GROUPS;
 export type ITOperatorQueueStatusFilter = ITOperatorQueueStatusGroup | "ALL" | ITTicketStatus;
 export const IT_OPERATOR_QUEUE_MAX_LIMIT = 100;
+
+/** Queue assignee filter value that the server resolves to the signed-in operator. */
+export const IT_OPERATOR_QUEUE_ASSIGNEE_ME = "me" as const;
+export type ITOperatorQueueAssigneeFilter = number | typeof IT_OPERATOR_QUEUE_ASSIGNEE_ME;
+
+export const IT_OPERATOR_QUEUE_SEARCH_MAX_LENGTH = 100;
+export const IT_OPERATOR_QUEUE_SEARCH_MAX_TERMS = 5;
+
+export function splitITOperatorQueueSearchTerms(search: string): string[] {
+    return search.split(/\s+/).filter((term) => term.length > 0);
+}
+
+/** Trims a queue search; `null` when it is empty or over the length or term limit. */
+export function normalizeITOperatorQueueSearch(value: string): string | null {
+    const search = value.trim();
+    if (search.length === 0 || search.length > IT_OPERATOR_QUEUE_SEARCH_MAX_LENGTH) return null;
+    return splitITOperatorQueueSearchTerms(search).length <= IT_OPERATOR_QUEUE_SEARCH_MAX_TERMS
+        ? search
+        : null;
+}
 export const IT_TICKET_ATTACHMENT_MAX_FILES = 3;
 export const IT_TICKET_ATTACHMENT_MAX_BYTES = 8 * 1024 * 1024;
 export const IT_TICKET_ATTACHMENT_MAX_TOTAL_BYTES = 20 * 1024 * 1024;
@@ -279,12 +304,25 @@ export interface ITOperatorTicketDetail extends ITOperatorTicket {
     readonly initialAttachments: readonly ITTicketAttachmentSummary[];
 }
 
+/** Sizes of the unfiltered queue views, independent of the requested filters. */
+export interface ITOperatorQueueViewCounts {
+    /** `ACTIONABLE` without an assignee. */
+    readonly unclaimed: number;
+    /** `ACTIONABLE` assigned to the signed-in operator. */
+    readonly mine: number;
+    /** `WAITING_REQUESTER`. */
+    readonly waitingRequester: number;
+    /** `RESOLVED`. */
+    readonly awaitingClosure: number;
+    /** `ACTIVE`. */
+    readonly active: number;
+}
+
 export interface ITOperatorTicketList {
     readonly tickets: readonly ITOperatorTicket[];
     readonly nextCursor: string | null;
     readonly limit: number;
-    /** All current `RESOLVED` Tickets, independent of the requested filters. */
-    readonly awaitingClosureCount: number;
+    readonly viewCounts: ITOperatorQueueViewCounts;
 }
 
 export interface ITOperatorTicketMutationSnapshot {

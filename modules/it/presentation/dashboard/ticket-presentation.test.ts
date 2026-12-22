@@ -135,39 +135,51 @@ describe("IT operator presentation contracts", () => {
     });
 
     it("parses a bounded cursor list and rejects an unbounded or malformed response", () => {
+        const viewCounts = { unclaimed: 0, mine: 1, waitingRequester: 2, awaitingClosure: 3, active: 4 };
         expect(parseITOperatorTicketList({
             success: true,
             tickets: [operatorTicket],
             nextCursor: "eyJpZCI6MTl9",
             limit: 25,
-            awaitingClosureCount: 3,
-        })).toMatchObject({ nextCursor: "eyJpZCI6MTl9", limit: 25, awaitingClosureCount: 3 });
-        for (const awaitingClosureCount of [undefined, -1, 1.5, "3"]) {
-            expect(parseITOperatorTicketList({
-                success: true,
-                tickets: [operatorTicket],
-                nextCursor: null,
-                limit: 25,
-                awaitingClosureCount,
-            })).toBeNull();
+            viewCounts,
+        })).toMatchObject({ nextCursor: "eyJpZCI6MTl9", limit: 25, viewCounts });
+        for (const key of Object.keys(viewCounts)) {
+            for (const invalid of [undefined, null, -1, 1.5, "3", Number.MAX_SAFE_INTEGER + 1]) {
+                expect(parseITOperatorTicketList({
+                    success: true,
+                    tickets: [operatorTicket],
+                    nextCursor: null,
+                    limit: 25,
+                    viewCounts: { ...viewCounts, [key]: invalid },
+                })).toBeNull();
+            }
         }
         expect(parseITOperatorTicketList({
             success: true,
             tickets: [operatorTicket],
             nextCursor: null,
+            limit: 25,
+        })).toBeNull();
+        expect(parseITOperatorTicketList({
+            success: true,
+            tickets: [operatorTicket],
+            nextCursor: null,
             limit: 0,
+            viewCounts,
         })).toBeNull();
         expect(parseITOperatorTicketList({
             success: true,
             tickets: [operatorTicket],
             nextCursor: null,
             limit: 101,
+            viewCounts,
         })).toBeNull();
         expect(parseITOperatorTicketList({
             success: true,
             tickets: [operatorTicket, operatorTicket],
             nextCursor: null,
             limit: 1,
+            viewCounts,
         })).toBeNull();
     });
 
