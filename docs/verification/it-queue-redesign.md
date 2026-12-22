@@ -14,6 +14,12 @@ Branch: `feat/it-queue-redesign` · PR: [#55](https://github.com/bait0ngxaxa/nhf
 | 3. `b92f76a6` `feat(it): keep queue filters in the URL` | `operator-queue-url.ts`, `operator-queue-views.ts`, `useITOperatorQueue.ts`, `ITOperatorQueueSearch.tsx`, `ITWorkspace.tsx`, ลิงก์กลับใน `ITTicketOperatorDetail.tsx` |
 | 4. `72c910a6` `feat(it): redesign the operator queue` | `ITTicketOperatorQueue.tsx`, `ITOperatorQueueViews.tsx`, `ITOperatorQueueToolbar.tsx`, `ITOperatorQueueList.tsx`, `operator-queue-filter-chips.ts` |
 | 5. `docs: record the IT queue redesign` | เอกสารและภาพใน `docs/verification/it-queue-redesign/` |
+| 6. `4aabe9ab` `fix(it): switch queue views without a server navigation` | `ITWorkspace.tsx` และ test |
+| 7. `d30e7ab0` `fix(it): label times in mixed-status queue results` | `ITOperatorQueueList.tsx` และ test ใน `ITTicketOperatorQueue.test.tsx` |
+| 8. `a8d71bee` `chore(it): update the workspace fixture queue payload` | `scripts/fixtures/workspace-header-responses.mjs` |
+| 9. `docs: record the PR 55 review fixes` | เอกสารสองไฟล์ |
+
+Commit 6–8 แก้ตามผล review ของ PR #55 ดู[หัวข้อท้ายเอกสาร](#การแก้ตามผล-review) ส่วนที่อยู่ก่อนหัวข้อนั้นบันทึกการตรวจของ commit 1–5
 
 ไม่มีไฟล์ใต้ `prisma/`
 
@@ -99,5 +105,68 @@ commit 5 เปลี่ยนเฉพาะเอกสาร ผล CI ขอ
 
 ### ยังไม่ได้ตรวจ
 
-- แอปจริงกับ router ของ Next, session และฐานข้อมูลจริง
+- แอปจริงกับ session และฐานข้อมูลจริง (router จริงของ Next ตรวจแล้วใน[หัวข้อถัดไป](#การแก้ตามผล-review))
 - อุปกรณ์จริง, screen reader จริง และ IME จริง (การ composition ตรวจด้วย unit test)
+
+## การแก้ตามผล review
+
+### คำสั่งที่รันจริงและผลลัพธ์ (local, Windows)
+
+| คำสั่ง | ผลลัพธ์ |
+| --- | --- |
+| `npx vitest run modules/it/presentation/dashboard/ITWorkspace.test.tsx modules/it/presentation/dashboard/ITTicketOperatorQueue.test.tsx` | 2 files, 44 tests ผ่าน |
+| `npm run lint:strict` | ผ่าน |
+| `npm run typecheck` | ผ่าน |
+| `npm run architecture:check` | ผ่าน |
+| `git grep -n "awaitingClosureCount" -- . ':!docs'` | ไม่พบ |
+| ค้นหา U+FFFD ใน diff ก่อนแต่ละ commit | ไม่พบ |
+
+ไม่ได้รัน `check-workspace-headers.mjs` หลังแก้ fixture
+
+### GitHub CI
+
+Run: [51018778659](https://github.com/bait0ngxaxa/nhf_employee/actions/runs/51018778659) · SHA ที่ทดสอบ: `a8d71beea488f958b679a41cce40baf0eb5da1cb` (commit 8; commit โค้ดสุดท้าย)
+
+| Job | ผลลัพธ์ |
+| --- | --- |
+| Code Quality (รวม architecture checker) | success |
+| Unit Tests | success — 511 files, 6122 tests ผ่าน |
+| Full MySQL Integration | success — 30 files, 273 tests ผ่าน; cleanup ยืนยันแล้ว |
+| Production Build | success |
+
+commit 9 เปลี่ยนเฉพาะเอกสาร ผล CI ของ HEAD สุดท้ายตรวจบน PR #55
+
+### Router จริงของ Next
+
+**ไม่ได้รันแอปจริงที่มี session และฐานข้อมูล** ใช้แอปชั่วคราวนอก repository ที่ build แบบ production ด้วย Next.js 16.4.5 ตัวเดียวกับโครงการ และใช้ `ITWorkspace`, `ITTicketOperatorDetail`, `DashboardLayoutClient` จริงกับ router, `Link` และ `useSearchParams` จริง หน้า `/dashboard/it` เป็น dynamic server component ที่หน่วง 600ms และ API ตอบข้อมูลสมมติหลัง 300ms ตรวจด้วย Chrome headless
+
+กดมุมมอง "รอปิดงาน":
+
+| | ก่อนแก้ (`5e565d84`) | หลังแก้ |
+| --- | --- | --- |
+| ปุ่มแสดงว่าเลือก และ skeleton ปรากฏ | 641ms | 22ms |
+| แถวใหม่ปรากฏ | 953ms | 329ms |
+| คำขอ `_rsc` ของหน้าคิว | 1 | 0 |
+| คำขอรายการ | 1 | 1 |
+
+หลังแก้ยังมีคำขอ `_rsc` ของ `/dashboard/it/queue/{id}` เมื่อแถวใหม่ปรากฏ เป็นการ prefetch ของ `Link` ในแถว ไม่ใช่การโหลดหน้าคิว และมีก่อนแก้เช่นกัน
+
+- Back และ Forward คืนมุมมองและตัวกรองโดยไม่มีคำขอ `_rsc` ของหน้าคิว
+- การพิมพ์ค้นหาไม่เพิ่มรายการใน history ส่งคำขอรายการครั้งเดียว และไม่เสีย focus
+- เปิด Ticket แล้วกลับ ทั้งปุ่ม Back และลิงก์กลับ คืนมุมมอง ตัวกรอง Priority และคำค้น
+- แท็บรายงานยังเปลี่ยนผ่าน router และ Back กลับมาที่คิวพร้อมตัวกรองเดิม
+
+### คอลัมน์เวลาเมื่อไม่มีมุมมอง
+
+วัดที่ `queueStatus=ALL` ด้วยข้อมูลกรณีแย่สุดเดิม และแทนค่าหนึ่งแถวด้วยวันที่ยาว `30 พ.ย. 2569`
+
+| container | รูปแบบ | min-content | เลื่อนแนวนอน | ตัดภายในคำนำหรือค่า |
+| --- | --- | --- | --- | --- |
+| 1039px (จอ 1440) | ตาราง | 614px | ไม่มี | ไม่มี |
+| บังคับ 768px | ตาราง | 614px | ไม่มี | ไม่มี |
+| 309px (จอ 375) | การ์ด | – | ไม่มี | ไม่มี |
+
+### เจ้าของต้องตรวจในแอปจริง
+
+- กดมุมมองแล้วปุ่มและ skeleton ตอบสนองทันที และแท็บ Network ไม่มีคำขอ `_rsc` ของ `/dashboard/it`
+- Back, Forward และการเปิด Ticket แล้วกลับ คืนมุมมองและตัวกรอง
