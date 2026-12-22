@@ -29,6 +29,7 @@ function groupByPriority(tickets: readonly ITOperatorTicket[]): readonly TicketG
 }
 
 function getTimeHeading(viewId: ITOperatorQueueViewId | null): string {
+    if (viewId === null) return "เวลา";
     if (viewId === "awaitingClosure") return "แก้ไขมาแล้ว";
     return viewId === "history" ? "อัปเดตล่าสุด" : "ค้างมา";
 }
@@ -45,9 +46,12 @@ function TicketTime({ ticket, viewId, nowMs }: TicketTimeProps): ReactElement {
         : viewId !== "history" && isActiveWorkITTicketStatus(ticket.status) ? ticket.createdAt : null;
     const value = elapsedSince ?? ticket.updatedAt;
     const text = elapsedSince === null ? formatITTicketDay(value) : formatITTicketElapsed(value, nowMs);
-    return Number.isNaN(Date.parse(value))
-        ? <span>{text}</span>
-        : <time dateTime={value} title={formatITTicketDate(value)}>{text}</time>;
+    const time = Number.isNaN(Date.parse(value))
+        ? <span className="whitespace-nowrap">{text}</span>
+        : <time dateTime={value} title={formatITTicketDate(value)} className="whitespace-nowrap">{text}</time>;
+    if (viewId !== null) return time;
+    // Mixed statuses share one column, so each value says what it measures.
+    return <><span className="whitespace-nowrap">{elapsedSince === null ? "อัปเดต" : "ค้างมา"}</span> {time}</>;
 }
 
 function TicketAssignee({ ticket }: { readonly ticket: ITOperatorTicket }): ReactElement {
@@ -130,7 +134,7 @@ export function ITOperatorQueueList({ tickets, filters, nowMs }: {
                                             <UntriagedNotice ticket={ticket} />
                                         </td>
                                         <td className="min-w-36 break-words px-3 py-2 text-content-body"><TicketAssignee ticket={ticket} /></td>
-                                        <td className="whitespace-nowrap px-3 py-2 pr-4 tabular-nums text-content-body">
+                                        <td className="px-3 py-2 pr-4 tabular-nums text-content-body">
                                             <TicketTime ticket={ticket} viewId={viewId} nowMs={nowMs} />
                                         </td>
                                     </tr>

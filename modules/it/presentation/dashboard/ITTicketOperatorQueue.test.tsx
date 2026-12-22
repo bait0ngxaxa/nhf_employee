@@ -611,7 +611,7 @@ describe("IT operator queue rows", () => {
         await renderQueue({ status: "ALL" });
         const table = screen.getByRole("table");
         expect(within(table).getAllByRole("columnheader").map(({ textContent }) => textContent))
-            .toEqual(["Ticket", "สถานะ", "ผู้รับผิดชอบ", "ค้างมา"]);
+            .toEqual(["Ticket", "สถานะ", "ผู้รับผิดชอบ", "เวลา"]);
         const headers = within(table).getAllByRole("rowheader");
         expect(headers.map(({ textContent }) => textContent)).toEqual(["P0 — วิกฤต", "P2 — ปกติ"]);
         for (const header of headers) {
@@ -657,10 +657,16 @@ describe("IT operator queue rows", () => {
     it("shows the time that matters in each view", async () => {
         await renderQueue({ status: "ALL" });
         const header = (): string | null => screen.getAllByRole("columnheader")[3].textContent;
-        expect(timeCell(1)).toHaveTextContent(/^2 วัน$/);
+        expect(header()).toBe("เวลา");
+        expect(timeCell(1)).toHaveTextContent(/^ค้างมา 2 วัน$/);
+        expect(timeCell(1).querySelector("time")).toHaveTextContent(/^2 วัน$/);
         expect(timeCell(1).querySelector("time")).toHaveAttribute("datetime", tickets[0].createdAt);
         expect(timeCell(1).querySelector("time")).toHaveAttribute("title", expect.stringContaining("2569"));
-        expect(timeCell(3)).toHaveTextContent(/^21 ธ\.ค\. 2569$/);
+        expect(timeCell(3)).toHaveTextContent(/^อัปเดต 21 ธ\.ค\. 2569$/);
+        expect(timeCell(3).querySelector("time")).toHaveTextContent(/^21 ธ\.ค\. 2569$/);
+        expect(timeCell(3).querySelector("time")).toHaveAttribute("datetime", tickets[2].updatedAt);
+        expect(card(1)).toHaveTextContent("เวลาค้างมา 2 วัน");
+        expect(card(3)).toHaveTextContent("เวลาอัปเดต 21 ธ.ค. 2569");
 
         act(() => setExternalFilters({ status: "RESOLVED" }));
         await flush();
