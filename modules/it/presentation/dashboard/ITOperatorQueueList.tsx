@@ -1,11 +1,13 @@
 import { useId, type ReactElement } from "react";
 import Link from "next/link";
-import type { ITTicketPriority } from "@prisma/client";
+import type { ITTicketPriority, ITTicketStatus } from "@prisma/client";
+import { Loader2 } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
 import { IT_TICKET_TYPE_LABELS, type ITOperatorTicket } from "../../contracts";
-import { isActiveWorkITTicketStatus } from "../../domain/ticket-workflow";
+import { IT_TICKET_ACTIONABLE_STATUSES, isActiveWorkITTicketStatus } from "../../domain/ticket-workflow";
 import { ITTicketPriorityBadge, ITTicketStatusBadge } from "../ITTicketBadges";
 import { WordSafeName } from "../WordSafeName";
 import { buildITOperatorQueueTicketHref, type ITOperatorQueueFilters } from "./operator-queue-url";
@@ -84,14 +86,50 @@ function TicketRequester({ ticket }: { readonly ticket: ITOperatorTicket }): Rea
     );
 }
 
+export interface ITOperatorQueueClaim {
+    readonly claimingTicketId: number | null;
+    readonly disabled: boolean;
+    readonly onClaim: (ticket: ITOperatorTicket) => void;
+}
+
+function isClaimable(ticket: ITOperatorTicket): boolean {
+    return ticket.assignee === null
+        && (IT_TICKET_ACTIONABLE_STATUSES as readonly ITTicketStatus[]).includes(ticket.status);
+}
+
+/** `relative` keeps the button above the title link's pseudo-element in a card. */
+function ClaimButton({ ticket, claim, className }: {
+    readonly ticket: ITOperatorTicket;
+    readonly claim: ITOperatorQueueClaim;
+    readonly className?: string;
+}): ReactElement {
+    const pending = claim.claimingTicketId === ticket.id;
+    return (
+        <Button
+            type="button"
+            variant="outline"
+            aria-label={`รับงาน #${ticket.id} ${ticket.title}`}
+            aria-busy={pending}
+            disabled={claim.disabled}
+            onClick={() => claim.onClaim(ticket)}
+            className={`relative min-h-11 ${className ?? ""}`}
+        >
+            {pending ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
+            รับงาน
+        </Button>
+    );
+}
+
 /** The pseudo-element extends the target over the whole cell or card. */
 const TITLE_LINK_CLASS = "block font-semibold text-content-heading underline-offset-4 outline-none [overflow-wrap:anywhere] after:absolute after:inset-0 hover:underline focus-visible:after:rounded-md focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring";
 
-export function ITOperatorQueueList({ tickets, filters, nowMs }: {
+export function ITOperatorQueueList({ tickets, filters, nowMs, claim }: {
     readonly tickets: readonly ITOperatorTicket[];
     /** The filters these Tickets were loaded with. */
     readonly filters: ITOperatorQueueFilters;
     readonly nowMs: number;
+    /** Present only for an operator who can manage Tickets. */
+    readonly claim?: ITOperatorQueueClaim;
 }): ReactElement {
     const headingId = useId();
     const groups = groupByPriority(tickets);
@@ -109,19 +147,20 @@ export function ITOperatorQueueList({ tickets, filters, nowMs }: {
                                 <th scope="col" className="whitespace-nowrap px-3 py-1.5 font-semibold">สถานะ</th>
                                 <th scope="col" className="whitespace-nowrap px-3 py-1.5 font-semibold">ผู้รับผิดชอบ</th>
                                 <th scope="col" className="whitespace-nowrap px-3 py-1.5 pr-4 font-semibold">{timeHeading}</th>
+                                {claim ? <th scope="col" className="whitespace-nowrap px-3 py-1.5 pr-4 font-semibold">ทำต่อ</th> : null}
                             </tr>
                         </thead>
                         {groups.map((group) => (
                             <tbody key={group.priority} className="border-b border-border-neutral-default last:border-b-0">
                                 <tr className="bg-surface-subtle">
-                                    <th scope="rowgroup" colSpan={4} className="px-4 py-1 font-normal">
+                                    <th scope="rowgroup" colSpan={claim ? 5 : 4} className="px-4 py-1 font-normal">
                                         <ITTicketPriorityBadge priority={group.priority} />
                                     </th>
                                 </tr>
                                 {group.tickets.map((ticket) => (
                                     <tr key={ticket.id} className="border-t border-border-neutral-default align-top hover:bg-surface-subtle">
                                         <td className="relative break-words px-4 py-2">
-                                            <Link href={buildITOperatorQueueTicketHref(ticket.id, filters)} className={`${TITLE_LINK_CLASS} min-w-48 leading-5`}>
+                                            <Link href={buildITOperatorQueueTicketHref(ticket.id, filters)} prefetch={false} className={`${TITLE_LINK_CLASS} min-w-48 leading-5`}>
                                                 {ticket.title}
                                             </Link>
                                             <p className="text-xs leading-5 text-content-secondary">
@@ -137,6 +176,11 @@ export function ITOperatorQueueList({ tickets, filters, nowMs }: {
                                         <td className="px-3 py-2 pr-4 tabular-nums text-content-body">
                                             <TicketTime ticket={ticket} viewId={viewId} nowMs={nowMs} />
                                         </td>
+                                        {claim ? (
+                                            <td className="px-3 py-2 pr-4">
+                                                {isClaimable(ticket) ? <ClaimButton ticket={ticket} claim={claim} /> : null}
+                                            </td>
+                                        ) : null}
                                     </tr>
                                 ))}
                             </tbody>
@@ -152,7 +196,7 @@ export function ITOperatorQueueList({ tickets, filters, nowMs }: {
                         <ul className="mt-2 space-y-3">
                             {group.tickets.map((ticket) => (
                                 <li key={ticket.id} className="relative rounded-xl border border-border-neutral-default bg-surface-raised p-4 hover:bg-surface-subtle">
-                                    <Link href={buildITOperatorQueueTicketHref(ticket.id, filters)} className={`${TITLE_LINK_CLASS} leading-6`}>
+                                    <Link href={buildITOperatorQueueTicketHref(ticket.id, filters)} prefetch={false} className={`${TITLE_LINK_CLASS} leading-6`}>
                                         {ticket.title}
                                     </Link>
                                     <p className="mt-0.5 text-sm leading-6 text-content-secondary"><TicketRequester ticket={ticket} /></p>
@@ -176,6 +220,9 @@ export function ITOperatorQueueList({ tickets, filters, nowMs }: {
                                             </dd>
                                         </div>
                                     </dl>
+                                    {claim && isClaimable(ticket)
+                                        ? <ClaimButton ticket={ticket} claim={claim} className="mt-3 w-full" />
+                                        : null}
                                 </li>
                             ))}
                         </ul>
