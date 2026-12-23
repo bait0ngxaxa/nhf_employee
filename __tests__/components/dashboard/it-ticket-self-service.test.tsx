@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { allowDashboardNavigation } from "@/lib/ui/dashboard-navigation-guard";
 import { ITTicketDetail, ITTicketSelfService } from "@/modules/it/client";
 import type { ITPresentationCapabilities, ITRequesterTicket } from "@/modules/it/client";
 
@@ -592,6 +593,36 @@ describe("IT Ticket requester detail", () => {
             expect(countRequests("/api/it/tickets/19")).toBe(1);
             expect(countRequests("/api/it/tickets/19/activity")).toBe(1);
         });
+    });
+
+    it.each(["TICKET_NOT_COMMENTABLE", "INVALID_TRANSITION"])("does not lock a message refused with %s", async (code) => {
+        let status = "IN_PROGRESS";
+        mockApiImplementation(async (input, init) => {
+            if (init?.method === "POST") {
+                status = "CANCELLED";
+                return apiResponse({ success: false, error: "ปฏิเสธ", code }, 409);
+            }
+            return String(input).includes("/activity")
+                ? activityResponse()
+                : apiResponse({ success: true, ticket: { ...ticketDetail, status } });
+        });
+        const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+        render(<ITTicketDetail ticketId={19} canCommentOwnTickets />);
+        fireEvent.change(await screen.findByLabelText("ตอบกลับ"), { target: { value: "ยังรออยู่ค่ะ" } });
+        const submit = screen.getByRole("button", { name: "ส่งข้อความ" });
+        submit.focus();
+        fireEvent.click(submit);
+
+        const unsent = await screen.findByLabelText("ข้อความนี้ยังไม่ได้ส่ง");
+        expect(unsent).toHaveValue("ยังรออยู่ค่ะ");
+        expect(unsent).toHaveAttribute("readonly");
+        const alert = screen.getByRole("alert");
+        expect(alert).toHaveTextContent("สถานะคำขอเปลี่ยนไปแล้ว ข้อความนี้ยังไม่ได้ส่ง");
+        expect(alert.parentElement).toHaveFocus();
+        expect(screen.queryByRole("button", { name: "ส่งข้อความเดิมอีกครั้ง" })).not.toBeInTheDocument();
+        expect(allowDashboardNavigation()).toBe(false);
+        expect(confirm).toHaveBeenCalledOnce();
+        confirm.mockRestore();
     });
 
     it("keeps the original body and idempotency key when the draft changes after uncertainty", async () => {

@@ -29,12 +29,14 @@ import {
     validateITTicketAttachmentSelection,
     type SelectedITTicketAttachment,
 } from "./ticket-attachment-client";
-import { isKeyboardFocusLost } from "./focus-recovery";
+import { isKeyboardFocusLost, useHiddenFormFocusRecovery } from "./focus-recovery";
+import { ITTicketUnsentMessage } from "../ITTicketUnsentMessage";
 import {
     formatITTicketDate,
+    IT_TICKET_MESSAGE_REFUSED_MESSAGE,
     IT_TICKET_REPLY_RESUMED_MESSAGE,
     IT_TICKET_REPLY_RESUMES_HINT,
-    isITTicketResponseRecord,
+    isITTicketMessageRefusal,
     mergeITTicketConversationItems,
     parseITTicketCommentSubmission,
     parseITTicketConversationPage,
@@ -186,12 +188,19 @@ export function ITTicketConversation({
     const canPost = canComment && commentable && !postingDenied;
     const canAskAndWait = operator && canManage && isAllowedITTicketTransition(status, "WAITING_REQUESTER");
     const headingRef = useRef<HTMLHeadingElement>(null);
+    const outcomeRef = useRef<HTMLDivElement>(null);
     const submitRef = useRef<HTMLButtonElement>(null);
     const wasPostingRef = useRef(false);
     const postInFlight = useRef(false);
     const olderInFlight = useRef(false);
     const selectedAttachmentsRef = useRef<SelectedITTicketAttachment[]>([]);
     const idempotencyAttempt = useRef<ITTicketCommentAttempt | null>(null);
+
+    const formFocus = useHiddenFormFocusRecovery(canPost, outcomeRef, headingRef);
+    // An unconfirmed message may have been sent, so it is not offered as unsent text.
+    const hasUnsentMessage = !unresolvedPost && draft.trim().length > 0;
+    const hasUnsavedWork = (draft.length > 0 || selectedAttachments.length > 0)
+        && (canPost || !unresolvedPost);
 
     const updateSelectedAttachments = (next: SelectedITTicketAttachment[]): void => {
         selectedAttachmentsRef.current = next;
@@ -393,16 +402,16 @@ export function ITTicketConversation({
             }));
             const payload: unknown = await response.json().catch(() => null);
             if (!response.ok) {
-                const transitionRejected = response.status === 409
-                    && isITTicketResponseRecord(payload)
-                    && payload.code === "INVALID_TRANSITION";
-                if (response.status < 500 && (response.status !== 409 || transitionRejected)) {
+                const refused = response.status === 409 && isITTicketMessageRefusal(payload);
+                if (response.status < 500 && (response.status !== 409 || refused)) {
                     setUnresolvedPost(false);
                 }
-                // The whole command rolled back; the text stays for the status the Ticket has now.
-                if (transitionRejected) onTicketOutdated?.();
+                // Nothing was saved; the text stays for the status the Ticket has now.
+                if (refused) onTicketOutdated?.();
                 if (response.status === 401 || response.status === 403) setPostingDenied(true);
-                throw new Error(readITTicketReadError(payload, response.status, operator, "comment"));
+                throw new Error(refused && !operator
+                    ? IT_TICKET_MESSAGE_REFUSED_MESSAGE
+                    : readITTicketReadError(payload, response.status, operator, "comment"));
             }
             const result = parseITTicketCommentSubmission(payload);
             if (result === null) throw new Error("ระบบยืนยันผลการส่งข้อความไม่ได้ กรุณาลองส่งซ้ำ");
@@ -447,7 +456,7 @@ export function ITTicketConversation({
     };
 
     return (
-        <section data-navigation-submitting={posting} data-navigation-unresolved={unresolvedPost && !recoveryExitAcknowledged} data-navigation-recovery="ยังยืนยันผลการส่งข้อความไม่ได้ กรุณาส่งข้อความเดิมซ้ำ หรือรับทราบความเสี่ยงหากไม่สามารถตอบกลับได้แล้ว" aria-labelledby="it-ticket-conversation-heading" className="space-y-5 rounded-xl border border-border-neutral bg-surface-raised p-4 md:p-6">
+        <section data-navigation-submitting={posting} data-navigation-dirty={hasUnsavedWork} data-navigation-unresolved={unresolvedPost && !recoveryExitAcknowledged} data-navigation-recovery="ยังยืนยันผลการส่งข้อความไม่ได้ กรุณาส่งข้อความเดิมซ้ำ หรือรับทราบความเสี่ยงหากไม่สามารถตอบกลับได้แล้ว" aria-labelledby="it-ticket-conversation-heading" className="space-y-5 rounded-xl border border-border-neutral bg-surface-raised p-4 md:p-6">
             <header className="flex items-start gap-3">
                 <MessageSquareText aria-hidden="true" className="mt-1 size-5 shrink-0 text-brand-foreground" />
                 <div className="min-w-0 space-y-1">
@@ -517,7 +526,7 @@ export function ITTicketConversation({
                 )
             ) : null}
             {canPost ? (
-                <form data-navigation-dirty={draft.length > 0 || selectedAttachments.length > 0} className="space-y-3 border-t border-border-neutral pt-5" onSubmit={(event: FormEvent<HTMLFormElement>) => {
+                <form {...formFocus} className="space-y-3 border-t border-border-neutral pt-5" onSubmit={(event: FormEvent<HTMLFormElement>) => {
                     event.preventDefault();
                     void submitMessage(canAskAndWait);
                 }}>
@@ -614,8 +623,6 @@ export function ITTicketConversation({
                             {IT_TICKET_REPLY_RESUMES_HINT}
                         </p>
                     )}
-                    {postError ? <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{postError}</p> : null}
-                    {postMessage ? <p role="status" className="text-sm font-medium text-emerald-700 dark:text-emerald-300">{postMessage}</p> : null}
                 </form>
             ) : (
                 <p className="border-t border-border-neutral pt-4 text-sm leading-6 text-content-secondary">
@@ -626,6 +633,12 @@ export function ITTicketConversation({
                             : "บัญชีนี้ไม่มีสิทธิ์ตอบกลับ Ticket นี้"}
                 </p>
             )}
+            {/* Outside the form, which may not exist for the status the Ticket has after sending. */}
+            <div ref={outcomeRef} tabIndex={-1} className="space-y-3 rounded-sm outline-none empty:hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                {postError ? <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{postError}</p> : null}
+                {postMessage ? <p role="status" className="text-sm font-medium text-emerald-700 dark:text-emerald-300">{postMessage}</p> : null}
+                {!canPost && hasUnsentMessage ? <ITTicketUnsentMessage body={draft} /> : null}
+            </div>
         </section>
     );
 }

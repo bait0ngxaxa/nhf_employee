@@ -466,6 +466,41 @@ describe("LiffITConversation", () => {
         expect(await screen.findByRole("textbox", { name: "ตอบกลับ" })).toBeInTheDocument();
     });
 
+    it.each(["TICKET_NOT_COMMENTABLE", "INVALID_TRANSITION"])("refreshes after %s and keeps the unsent text readable", async (code) => {
+        const onTicketRefresh = vi.fn();
+        mocks.postComment.mockRejectedValueOnce(new LiffApiError("คำขอมีการเปลี่ยนแปลง", 409, { success: false, code }));
+        const view = renderConversation("IN_PROGRESS", 0, onTicketRefresh);
+        fireEvent.change(await screen.findByRole("textbox", { name: "ตอบกลับ" }), { target: { value: "ขออัปเดต" } });
+        const submit = screen.getByRole("button", { name: "ส่งข้อความ" });
+        submit.focus();
+        fireEvent.click(submit);
+        await waitFor(() => expect(onTicketRefresh).toHaveBeenCalledOnce());
+
+        const refreshed = (status: ITTicketStatus, ticketRefreshing: boolean) => view.rerender(
+            <LiffITConversation ticketId={42} status={status} refreshVersion={1} ticketRefreshing={ticketRefreshing} onTicketRefresh={onTicketRefresh} />,
+        );
+        refreshed("IN_PROGRESS", true);
+        expect(screen.getByRole("alert").parentElement).toHaveFocus();
+        refreshed("CANCELLED", false);
+        expect(screen.getByRole("alert")).toHaveTextContent("สถานะคำขอเปลี่ยนไปแล้ว ข้อความนี้ยังไม่ได้ส่ง");
+        const unsent = screen.getByRole("textbox", { name: "ข้อความนี้ยังไม่ได้ส่ง" });
+        expect(unsent).toHaveValue("ขออัปเดต");
+        expect(unsent).toHaveAttribute("readonly");
+        expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    });
+
+    it("does not claim that an unconfirmed message was not sent", async () => {
+        mocks.postComment.mockRejectedValueOnce(new LiffApiError("เชื่อมต่อไม่ได้", undefined));
+        const view = renderConversation("IN_PROGRESS");
+        fireEvent.change(await screen.findByRole("textbox", { name: "ตอบกลับ" }), { target: { value: "ขออัปเดต" } });
+        fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
+        await screen.findByRole("alert");
+        view.rerender(
+            <LiffITConversation ticketId={42} status="CLOSED" refreshVersion={1} ticketRefreshing={false} onTicketRefresh={vi.fn()} />,
+        );
+        expect(screen.queryByText("ข้อความนี้ยังไม่ได้ส่ง")).not.toBeInTheDocument();
+    });
+
     it("does not update local state or revoke an attachment twice after a comment finishes post-unmount", async () => {
         const pending = deferred<{ comment: typeof COMMENT; replayed: false }>();
         mocks.postComment.mockReturnValueOnce(pending.promise);

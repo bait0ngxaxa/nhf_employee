@@ -347,6 +347,84 @@ describe("operator reply composer", () => {
         await screen.findByRole("button", { name: "ส่งข้อความอย่างเดียว" });
     });
 
+    it("keeps the Ticket, the confirmation, and the next message when only the refresh fails", async () => {
+        await renderDetail(buildTicket());
+        fireEvent.change(field("หมวดหมู่"), { target: { value: "4" } });
+        type("ตอบกลับ", "กำลังตรวจสอบ");
+        answer = sent("กำลังตรวจสอบ");
+        const respond = fetchMock.getMockImplementation();
+        let failure: (() => Response) | null = () => json({}, 503);
+        fetchMock.mockImplementation(async (input, init) => (
+            failure && !init?.method && String(input).endsWith("/tickets/19") ? failure() : respond?.(input, init)
+        ) ?? json({}, 500));
+        fireEvent.click(button("ส่งข้อความอย่างเดียว"));
+
+        const alert = await screen.findByRole("alert");
+        expect(alert).toHaveTextContent("ยังโหลดข้อมูลล่าสุดไม่ได้");
+        expect(screen.getByRole("heading", { level: 1, name: "จอไม่ติด" })).toBeInTheDocument();
+        expect(screen.getByText("ส่งข้อความเรียบร้อยแล้ว")).toBeInTheDocument();
+        for (const name of ["ทำเครื่องหมายว่าแก้ไขแล้ว", "ถามผู้แจ้ง", "ยกเลิก Ticket", "บันทึก"]) {
+            expect(button(name)).toBeDisabled();
+        }
+        type("ตอบกลับ", "ข้อความถัดไป");
+        expect(button("ส่งข้อความอย่างเดียว")).toBeEnabled();
+
+        failure = null;
+        const retry = within(alert).getByRole("button", { name: "โหลดอีกครั้ง" });
+        retry.focus();
+        fireEvent.click(retry);
+        await waitFor(() => expect(button("บันทึก")).toBeEnabled());
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+        expect(field("ตอบกลับ")).toHaveValue("ข้อความถัดไป");
+        expect(field("หมวดหมู่")).toHaveValue("4");
+        expect(screen.getByRole("heading", { name: "ขั้นต่อไป" })).toHaveFocus();
+    });
+
+    it("keeps the page when the refreshed Ticket is older than the saved change", async () => {
+        await renderDetail(buildTicket());
+        const older = ticket;
+        const save = saved({ category: { ...REFERENCE.categories[0], isActive: true } });
+        answer = () => {
+            const response = save();
+            ticket = older;
+            return response;
+        };
+        fireEvent.change(field("หมวดหมู่"), { target: { value: "4" } });
+        fireEvent.click(button("บันทึก"));
+        expect(await screen.findByRole("alert")).toHaveTextContent("ยังไม่ตรงกับผลการบันทึกล่าสุด");
+        expect(screen.getByRole("heading", { level: 1, name: "จอไม่ติด" })).toBeInTheDocument();
+        expect(button("บันทึก")).toBeDisabled();
+    });
+
+    it.each([401, 403, 404])("replaces the page when a refresh answers %s", async (status) => {
+        await renderDetail(buildTicket());
+        type("ตอบกลับ", "กำลังตรวจสอบ");
+        answer = sent("กำลังตรวจสอบ");
+        const respond = fetchMock.getMockImplementation();
+        fetchMock.mockImplementation(async (input, init) => (
+            !init?.method && String(input).endsWith("/tickets/19") ? json({}, status) : respond?.(input, init)
+        ) ?? json({}, 500));
+        fireEvent.click(button("ส่งข้อความอย่างเดียว"));
+        expect(await screen.findByRole("alert")).toBeInTheDocument();
+        expect(screen.queryByRole("heading", { level: 1 })).not.toBeInTheDocument();
+        expect(screen.queryByLabelText("ตอบกลับ")).not.toBeInTheDocument();
+    });
+
+    it("offers a refused message for copying once the Ticket has ended", async () => {
+        await renderDetail(buildTicket());
+        type("ตอบกลับ", "ขอหมายเลขเครื่อง");
+        answer = () => {
+            ticket = { ...ticket, status: "CANCELLED", version: 5 };
+            return json({ success: false, code: "TICKET_NOT_COMMENTABLE", error: "สถานะปัจจุบันไม่อนุญาตให้ตอบกลับ" }, 409);
+        };
+        fireEvent.click(button("ส่งข้อความอย่างเดียว"));
+        const unsent = await screen.findByLabelText("ข้อความนี้ยังไม่ได้ส่ง");
+        expect(unsent).toHaveValue("ขอหมายเลขเครื่อง");
+        expect(unsent).toHaveAttribute("readonly");
+        expect(screen.queryByLabelText("ตอบกลับ")).not.toBeInTheDocument();
+        expect(document.querySelector('[data-navigation-unresolved="true"]')).not.toBeInTheDocument();
+    });
+
     it("keeps text and images when the status no longer allows waiting", async () => {
         await renderDetail(buildTicket());
         type("ตอบกลับ", "ขอหมายเลขเครื่อง");

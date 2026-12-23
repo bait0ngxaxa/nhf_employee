@@ -41,10 +41,14 @@ import {
 } from "../dashboard/ticket-attachment-client";
 import {
     formatITTicketDate,
+    IT_TICKET_MESSAGE_REFUSED_MESSAGE,
     IT_TICKET_REPLY_RESUMED_MESSAGE,
     IT_TICKET_REPLY_RESUMES_HINT,
+    isITTicketMessageRefusal,
     mergeITTicketConversationItems,
 } from "../dashboard/ticket-presentation";
+import { useHiddenFormFocusRecovery } from "../dashboard/focus-recovery";
+import { ITTicketUnsentMessage } from "../ITTicketUnsentMessage";
 import {
     fetchLiffITAttachment,
     fetchLiffITTicketConversation,
@@ -217,9 +221,12 @@ export function LiffITConversation({
     const [selectedAttachments, setSelectedAttachments] = useState<SelectedITTicketAttachment[]>([]);
     const [attachmentError, setAttachmentError] = useState<string | null>(null);
     const [postErrorState, setPostErrorState] = useState<{
-        readonly refreshVersion: number;
+        /** The refresh that makes the error obsolete; a refusal outlives its own refresh. */
+        readonly refreshVersion: number | null;
         readonly message: string;
     } | null>(null);
+    /** The last attempt may have been saved, so its text is not offered as unsent. */
+    const [postUnconfirmed, setPostUnconfirmed] = useState(false);
     const [postMessage, setPostMessage] = useState<string | null>(null);
     const [posting, setPosting] = useState(false);
     const [postingDeniedAt, setPostingDeniedAt] = useState<number | null>(null);
@@ -230,6 +237,7 @@ export function LiffITConversation({
     const olderControllerRef = useRef<AbortController | null>(null);
     const commentAttemptRef = useRef<{ readonly signature: string; readonly key: string } | null>(null);
     const mountedRef = useRef(false);
+    const outcomeRef = useRef<HTMLDivElement>(null);
 
     const requestKey = `${ticketId}:${refreshVersion}:${retry}`;
     const ticketConversationState = conversationState?.ticketId === ticketId ? conversationState : null;
@@ -244,7 +252,8 @@ export function LiffITConversation({
         && ticketConversationState.requiresTicketRefresh;
     const conversationRequestCurrent = ticketConversationState?.key === requestKey;
     const olderError = olderErrorState?.key === requestKey ? olderErrorState.message : null;
-    const postError = postErrorState?.refreshVersion === refreshVersion
+    const postError = postErrorState !== null
+        && (postErrorState.refreshVersion === null || postErrorState.refreshVersion === refreshVersion)
         ? postErrorState.message
         : null;
     const loading = conversation === null && conversationError === null && !ticketRefreshing;
@@ -256,6 +265,7 @@ export function LiffITConversation({
         && postingDeniedAt !== refreshVersion
         && !ticketRefreshing
         && !requiresTicketRefresh;
+    const formFocus = useHiddenFormFocusRecovery(canReply, outcomeRef);
 
     const updateSelectedAttachments = (next: SelectedITTicketAttachment[]): void => {
         selectedAttachmentsRef.current = next;
@@ -390,6 +400,7 @@ export function LiffITConversation({
     const handleDraftChange = (nextDraft: string): void => {
         if (nextDraft.trim() !== draft.trim()) commentAttemptRef.current = null;
         setDraft(nextDraft);
+        setPostUnconfirmed(false);
         setPostErrorState(null);
         setPostMessage(null);
     };
@@ -440,6 +451,7 @@ export function LiffITConversation({
             }
 
             setDraft("");
+            setPostUnconfirmed(false);
             for (const attachment of selectedAttachmentsRef.current) {
                 URL.revokeObjectURL(attachment.previewUrl);
             }
@@ -453,9 +465,20 @@ export function LiffITConversation({
             if (endedWait) onTicketRefresh();
         } catch (error) {
             if (!mountedRef.current) return;
-            if (error instanceof LiffApiError && [403, 404, 409].includes(error.status ?? 0)) {
+            const status = error instanceof LiffApiError ? error.status : undefined;
+            const refused = status === 409
+                && error instanceof LiffApiError
+                && isITTicketMessageRefusal(error.details);
+            setPostUnconfirmed(status === undefined || status >= 500 || (status === 409 && !refused));
+            if (refused) {
+                // Nothing was saved; the text stays for the status the Ticket has now.
+                setPostErrorState({ refreshVersion: null, message: IT_TICKET_MESSAGE_REFUSED_MESSAGE });
+                onTicketRefresh();
+                return;
+            }
+            if (status === 403 || status === 404 || status === 409) {
                 setPostingDeniedAt(refreshVersion);
-                setRefreshAfterConflictAt(error.status === 409 ? refreshVersion : null);
+                setRefreshAfterConflictAt(status === 409 ? refreshVersion : null);
             }
             setPostErrorState({
                 refreshVersion,
@@ -531,19 +554,8 @@ export function LiffITConversation({
                     {IT_TICKET_REPLY_RESUMES_HINT}
                 </p>
             ) : null}
-            {postError && !canReply ? (
-                <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm leading-6 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100">
-                    <p className="flex items-start gap-2"><CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />{postError}</p>
-                    {refreshAfterConflictAt === refreshVersion ? (
-                        <Button type="button" variant="outline" className="min-h-11 w-full" onClick={onTicketRefresh} disabled={ticketRefreshing} aria-busy={ticketRefreshing}>
-                            <RefreshCw aria-hidden="true" className="size-4" />
-                            {ticketRefreshing ? "กำลังโหลดสถานะคำขอ…" : "โหลดสถานะคำขอล่าสุด"}
-                        </Button>
-                    ) : null}
-                </div>
-            ) : null}
             {canReply ? (
-                <form onSubmit={(event) => void handleSubmit(event)} className="space-y-3 rounded-xl border border-border-neutral bg-surface-raised p-4">
+                <form {...formFocus} onSubmit={(event) => void handleSubmit(event)} className="space-y-3 rounded-xl border border-border-neutral bg-surface-raised p-4">
                     <label htmlFor={`liff-it-comment-${ticketId}`} className="block text-sm font-semibold text-content-heading">ตอบกลับ</label>
                     <Textarea
                         id={`liff-it-comment-${ticketId}`}
@@ -617,7 +629,21 @@ export function LiffITConversation({
                 </form>
             ) : null}
             {/* Outside the form, which is hidden while the Ticket refreshes and after a failed refresh. */}
-            {postMessage ? <p role="status" className="text-sm font-medium leading-6 text-emerald-800 dark:text-emerald-200">{postMessage}</p> : null}
+            <div ref={outcomeRef} tabIndex={-1} className="space-y-4 rounded-xl outline-none empty:hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                {postError && !canReply ? (
+                    <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm leading-6 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100">
+                        <p className="flex items-start gap-2"><CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />{postError}</p>
+                        {refreshAfterConflictAt === refreshVersion ? (
+                            <Button type="button" variant="outline" className="min-h-11 w-full" onClick={onTicketRefresh} disabled={ticketRefreshing} aria-busy={ticketRefreshing}>
+                                <RefreshCw aria-hidden="true" className="size-4" />
+                                {ticketRefreshing ? "กำลังโหลดสถานะคำขอ…" : "โหลดสถานะคำขอล่าสุด"}
+                            </Button>
+                        ) : null}
+                    </div>
+                ) : null}
+                {postMessage ? <p role="status" className="text-sm font-medium leading-6 text-emerald-800 dark:text-emerald-200">{postMessage}</p> : null}
+                {!canReply && !postUnconfirmed && draft.trim().length > 0 ? <ITTicketUnsentMessage body={draft} /> : null}
+            </div>
         </div>
     );
 }

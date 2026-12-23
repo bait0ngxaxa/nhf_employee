@@ -49,6 +49,17 @@ export const IT_TICKET_REPLY_RESUMES_HINT =
 export const IT_TICKET_REPLY_RESUMED_MESSAGE =
     `ส่งข้อความแล้ว คำขอกลับไปเป็น “${IT_TICKET_STATUS_LABELS.IN_PROGRESS}”`;
 
+/** Marks text that is still on screen although its form is gone. */
+export const IT_TICKET_UNSENT_MESSAGE_LABEL = "ข้อความนี้ยังไม่ได้ส่ง";
+export const IT_TICKET_MESSAGE_REFUSED_MESSAGE =
+    `สถานะคำขอเปลี่ยนไปแล้ว ${IT_TICKET_UNSENT_MESSAGE_LABEL}`;
+
+/** The Ticket's current status refused the message: the whole command rolled back. */
+export function isITTicketMessageRefusal(payload: unknown): boolean {
+    return isITTicketResponseRecord(payload)
+        && (payload.code === "INVALID_TRANSITION" || payload.code === "TICKET_NOT_COMMENTABLE");
+}
+
 /** Tells an operator that the requester wrote last. */
 export function getITTicketRequesterMessageLabel(
     { isReply }: NonNullable<ITOperatorTicket["latestRequesterMessage"]>,
