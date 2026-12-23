@@ -10,7 +10,6 @@ vi.mock("@/lib/line/app-notification", () => ({
 
 import { prisma } from "@/lib/db/prisma";
 import {
-    assignITTicket,
     buildITAuthorizationContext,
     createITTicket,
     dispatchITTicketNotificationOutbox,
@@ -18,8 +17,8 @@ import {
     ITCapabilityDeniedError,
     postITOperatorTicketComment,
     postITRequesterTicketComment,
-    setITTicketPriority,
     transitionITTicketStatus,
+    triageITTicket,
     type ITAuthorizationContext,
 } from "@/modules/it";
 import {
@@ -419,33 +418,33 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
 
         let ticket = created.ticket;
         for (const assignee of [operatorA, operatorB, operatorA]) {
-            const result = await assignITTicket(manager.context, {
+            const result = await triageITTicket(manager.context, {
                 ticketId: ticket.id,
                 expectedVersion: ticket.version,
                 assigneeUserId: assignee.userId,
             });
             ticket = result.ticket;
         }
-        const unassigned = await assignITTicket(manager.context, {
+        const unassigned = await triageITTicket(manager.context, {
             ticketId: ticket.id,
             expectedVersion: ticket.version,
             assigneeUserId: null,
         });
         ticket = unassigned.ticket;
         expect(unassigned.changed).toBe(true);
-        const repeatedUnassign = await assignITTicket(manager.context, {
+        const repeatedUnassign = await triageITTicket(manager.context, {
             ticketId: ticket.id,
             expectedVersion: ticket.version,
             assigneeUserId: null,
         });
         expect(repeatedUnassign.changed).toBe(false);
-        const selfAssignment = await assignITTicket(operatorA.context, {
+        const selfAssignment = await triageITTicket(operatorA.context, {
             ticketId: ticket.id,
             expectedVersion: ticket.version,
             assigneeUserId: operatorA.userId,
         });
         expect(selfAssignment.changed).toBe(true);
-        const repeatedSelfAssignment = await assignITTicket(operatorA.context, {
+        const repeatedSelfAssignment = await triageITTicket(operatorA.context, {
             ticketId: selfAssignment.ticket.id,
             expectedVersion: selfAssignment.ticket.version,
             assigneeUserId: operatorA.userId,
@@ -480,7 +479,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         const operatorB = await createOperator(fixture, "comments-b");
         const manager = await createOperator(fixture, "comments-manager");
         const created = await createTicket(fixture.requester, "comments");
-        const assigned = await assignITTicket(manager.context, {
+        const assigned = await triageITTicket(manager.context, {
             ticketId: created.ticket.id,
             expectedVersion: created.ticket.version,
             assigneeUserId: operatorA.userId,
@@ -605,12 +604,12 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         const peer = await createOperator(fixture, "priority-peer");
         const outsider = await createWorkforceUser("priority-outsider", fixture.departmentId);
         const created = await createTicket(fixture.requester, "priority-escalations");
-        const assigned = await assignITTicket(actor.context, {
+        const assigned = await triageITTicket(actor.context, {
             ticketId: created.ticket.id,
             expectedVersion: created.ticket.version,
             assigneeUserId: assignee.userId,
         });
-        const triaged = await setITTicketPriority(actor.context, {
+        const triaged = await triageITTicket(actor.context, {
             ticketId: created.ticket.id,
             priority: "P2",
             expectedVersion: assigned.ticket.version,
@@ -620,7 +619,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
             rows.filter(({ payload }) => payload.event === "PRIORITY_ESCALATED"),
         )).toHaveLength(0);
 
-        const p1 = await setITTicketPriority(actor.context, {
+        const p1 = await triageITTicket(actor.context, {
             ticketId: created.ticket.id,
             priority: "P1",
             reason: "กระทบบริการสำคัญหลายคน",
@@ -641,7 +640,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
             where: { userId: assignee.userId, dedupeKey: p1InApp.row.eventKey },
         })).toBe(1);
 
-        const p0 = await setITTicketPriority(actor.context, {
+        const p0 = await triageITTicket(actor.context, {
             ticketId: created.ticket.id,
             priority: "P0",
             reason: "เกิดเหตุขัดข้องระดับองค์กร",
@@ -657,18 +656,18 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         expect(p0Rows.some(({ payload }) => payload.recipientUserId === actor.userId
             || payload.recipientUserId === outsider.userId)).toBe(false);
 
-        const noOpP0 = await setITTicketPriority(actor.context, {
+        const noOpP0 = await triageITTicket(actor.context, {
             ticketId: created.ticket.id,
             priority: "P0",
             expectedVersion: p0.ticket.version,
         });
-        const downgrade = await setITTicketPriority(actor.context, {
+        const downgrade = await triageITTicket(actor.context, {
             ticketId: created.ticket.id,
             priority: "P1",
             reason: "ลด Priority หลังสถานการณ์คลี่คลาย",
             expectedVersion: noOpP0.ticket.version,
         });
-        const noOpP1 = await setITTicketPriority(actor.context, {
+        const noOpP1 = await triageITTicket(actor.context, {
             ticketId: created.ticket.id,
             priority: "P1",
             expectedVersion: downgrade.ticket.version,
@@ -706,7 +705,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
             fixture.requester,
             "priority-p1-unassigned",
         );
-        await setITTicketPriority(actor.context, {
+        await triageITTicket(actor.context, {
             ticketId: unassignedTicket.ticket.id,
             priority: "P1",
             reason: "มีผลกระทบหลายผู้ใช้และยังไม่มีผู้รับผิดชอบ",
@@ -809,7 +808,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
             targetStatus: "IN_PROGRESS",
         });
         const ready = assigned
-            ? await assignITTicket(operator.context, {
+            ? await triageITTicket(operator.context, {
                 ticketId: created.ticket.id,
                 expectedVersion: started.ticket.version,
                 assigneeUserId: operator.userId,
@@ -999,7 +998,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         );
         expect(operatorInbox[0]?.dedupeKey).toBe(rowForA?.row.eventKey);
 
-        const assignment = await assignITTicket(manager.context, {
+        const assignment = await triageITTicket(manager.context, {
             ticketId: created.ticket.id,
             expectedVersion: created.ticket.version,
             assigneeUserId: operatorA.userId,
@@ -1007,7 +1006,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         const assignmentRow = (await getOutboxRows(created.ticket.id)).find(
             ({ payload }) => payload.event === "ASSIGNED",
         );
-        const reassignment = await assignITTicket(manager.context, {
+        const reassignment = await triageITTicket(manager.context, {
             ticketId: created.ticket.id,
             expectedVersion: assignment.ticket.version,
             assigneeUserId: operatorB.userId,
@@ -1057,7 +1056,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         const manager = await createOperator(fixture, "assignment-generation-manager");
         const created = await createTicket(fixture.requester, "assignment-generations");
 
-        const firstAssignment = await assignITTicket(manager.context, {
+        const firstAssignment = await triageITTicket(manager.context, {
             ticketId: created.ticket.id,
             expectedVersion: created.ticket.version,
             assigneeUserId: operatorA.userId,
@@ -1068,12 +1067,12 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         );
         expect(firstARow).toBeDefined();
 
-        const assignmentB = await assignITTicket(manager.context, {
+        const assignmentB = await triageITTicket(manager.context, {
             ticketId: created.ticket.id,
             expectedVersion: firstAssignment.ticket.version,
             assigneeUserId: operatorB.userId,
         });
-        const latestAssignmentA = await assignITTicket(manager.context, {
+        const latestAssignmentA = await triageITTicket(manager.context, {
             ticketId: created.ticket.id,
             expectedVersion: assignmentB.ticket.version,
             assigneeUserId: operatorA.userId,
@@ -1202,7 +1201,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         );
         await createOutboxFailureTrigger();
         try {
-            await expect(assignITTicket(operator.context, {
+            await expect(triageITTicket(operator.context, {
                 ticketId: created.ticket.id,
                 expectedVersion: created.ticket.version,
                 assigneeUserId: assignee.userId,
@@ -1266,7 +1265,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
 
         await createOutboxFailureTrigger();
         try {
-            await expect(setITTicketPriority(operator.context, {
+            await expect(triageITTicket(operator.context, {
                 ticketId: created.ticket.id,
                 priority: "P1",
                 reason: "ต้อง rollback เมื่อ outbox เขียนไม่ได้",
@@ -1302,13 +1301,13 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         const peer = await createOperator(fixture, "fallback-peer");
 
         const inactiveTicket = await createTicket(fixture.requester, "fallback-inactive");
-        const assignedInactive = await assignITTicket(actor.context, {
+        const assignedInactive = await triageITTicket(actor.context, {
             ticketId: inactiveTicket.ticket.id,
             expectedVersion: inactiveTicket.ticket.version,
             assigneeUserId: inactiveAssignee.userId,
         });
         const revokedTicket = await createTicket(fixture.requester, "fallback-revoked");
-        const assignedRevoked = await assignITTicket(actor.context, {
+        const assignedRevoked = await triageITTicket(actor.context, {
             ticketId: revokedTicket.ticket.id,
             expectedVersion: revokedTicket.ticket.version,
             assigneeUserId: revokedAssignee.userId,
@@ -1326,7 +1325,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
             { created: revokedTicket, version: assignedRevoked.ticket.version, assignee: revokedAssignee.userId },
         ];
         for (const { created, version, assignee } of cases) {
-            const escalated = await setITTicketPriority(actor.context, {
+            const escalated = await triageITTicket(actor.context, {
                 ticketId: created.ticket.id,
                 priority: "P1",
                 reason: "ผู้รับผิดชอบเดิมไม่สามารถรับงานได้",
@@ -1350,7 +1349,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         const created = await createTicket(fixture.requester, "priority-no-recipient");
         const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
         try {
-            const escalated = await setITTicketPriority(actor.context, {
+            const escalated = await triageITTicket(actor.context, {
                 ticketId: created.ticket.id,
                 priority: "P0",
                 reason: "ระบบหลักล่ม",
@@ -1402,7 +1401,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
             version: number,
             priority: "P0" | "P1" | "P2" | "P3",
         ): Promise<{ readonly version: number; readonly eventId: number }> => {
-            const result = await setITTicketPriority(actor.context, {
+            const result = await triageITTicket(actor.context, {
                 ticketId, priority, reason, expectedVersion: version,
             });
             return { version: result.ticket.version, eventId: await latestPriorityEventId(ticketId) };
@@ -1486,7 +1485,7 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
                 ticketId: g.ticket.id, expectedVersion: gVersion, targetStatus,
             })).ticket.version;
         }
-        const resolvedEscalation = await setITTicketPriority(actor.context, {
+        const resolvedEscalation = await triageITTicket(actor.context, {
             ticketId: g.ticket.id, priority: "P0", reason, expectedVersion: gVersion,
         });
         expect(resolvedEscalation.changed).toBe(true);

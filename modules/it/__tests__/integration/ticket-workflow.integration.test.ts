@@ -22,7 +22,6 @@ import {
     ITTicketPriorityTerminalError,
     ITTicketQueueCursorStaleError,
     ITTicketStatus,
-    assignITTicket,
     buildITAuthorizationContext,
     claimITTicket,
     createITTicket,
@@ -30,8 +29,6 @@ import {
     getITOperatorReferenceData,
     listITOperatorTickets,
     getITRequesterTicketActivity,
-    setITTicketCategory,
-    setITTicketPriority,
     transitionITTicketStatus,
     triageITTicket,
 } from "@/modules/it";
@@ -582,7 +579,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         await grant(fixture.operator.userId, "it.ticket.read");
         const created = await createTicket(fixture.requester);
 
-        const confirmed = await setITTicketPriority(fixture.operator.context, {
+        const confirmed = await triageITTicket(fixture.operator.context, {
             ticketId: created.ticket.id,
             priority: "P2",
             expectedVersion: 1,
@@ -620,7 +617,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             "PRIORITY_TRIAGED",
         ]);
 
-        const duplicate = await setITTicketPriority(fixture.operator.context, {
+        const duplicate = await triageITTicket(fixture.operator.context, {
             ticketId: created.ticket.id,
             priority: "P2",
             expectedVersion: 2,
@@ -635,7 +632,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             },
         })).toBe(1);
 
-        const changed = await setITTicketPriority(fixture.operator.context, {
+        const changed = await triageITTicket(fixture.operator.context, {
             ticketId: created.ticket.id,
             priority: "P1",
             reason: "ระบบสำคัญขัดข้องหลายหน่วยงาน",
@@ -689,29 +686,29 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         await grantOperatorMessages(fixture.operator);
         const created = await createTicket(fixture.requester);
 
-        await expect(setITTicketPriority(fixture.requester.context, {
+        await expect(triageITTicket(fixture.requester.context, {
             ticketId: created.ticket.id,
             priority: "P1",
             reason: "เหตุผลทดสอบ",
             expectedVersion: 1,
         })).rejects.toMatchObject({ name: "ITCapabilityDeniedError" });
-        await expect(setITTicketPriority(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: created.ticket.id,
             priority: "P4",
             expectedVersion: 1,
         })).rejects.toMatchObject({ name: "ITTicketInputValidationError" });
-        await expect(setITTicketPriority(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: created.ticket.id,
             priority: "P1",
             expectedVersion: 1,
         })).rejects.toMatchObject({ name: "ITTicketInputValidationError" });
 
-        await setITTicketPriority(fixture.operator.context, {
+        await triageITTicket(fixture.operator.context, {
             ticketId: created.ticket.id,
             priority: "P2",
             expectedVersion: 1,
         });
-        await expect(setITTicketPriority(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: created.ticket.id,
             priority: "P0",
             reason: "เหตุผลทดสอบ",
@@ -728,7 +725,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             targetStatus: ITTicketStatus.CANCELLED,
             expectedVersion: 3,
         });
-        await expect(setITTicketPriority(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: created.ticket.id,
             priority: "P0",
             reason: "เหตุผลทดสอบ",
@@ -752,13 +749,13 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         const fixture = await createFixture("priority-race");
         const created = await createTicket(fixture.requester);
         const results = await Promise.allSettled([
-            setITTicketPriority(fixture.operator.context, {
+            triageITTicket(fixture.operator.context, {
                 ticketId: created.ticket.id,
                 priority: "P1",
                 reason: "การเปลี่ยนแปลง A",
                 expectedVersion: 1,
             }),
-            setITTicketPriority(fixture.operator.context, {
+            triageITTicket(fixture.operator.context, {
                 ticketId: created.ticket.id,
                 priority: "P0",
                 reason: "การเปลี่ยนแปลง B",
@@ -786,7 +783,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         })).version;
         await createAuditFailureTrigger();
         try {
-            await expect(setITTicketPriority(fixture.operator.context, {
+            await expect(triageITTicket(fixture.operator.context, {
                 ticketId: created.ticket.id,
                 priority: "P3",
                 reason: "ทดสอบ rollback audit",
@@ -826,25 +823,25 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             nextFixtureKey("queue-cancelled"),
         );
 
-        await setITTicketPriority(fixture.operator.context, {
+        await triageITTicket(fixture.operator.context, {
             ticketId: p0Old.ticket.id,
             priority: "P0",
             reason: "เหตุ outage ระดับองค์กร",
             expectedVersion: 1,
         });
-        await setITTicketPriority(fixture.operator.context, {
+        await triageITTicket(fixture.operator.context, {
             ticketId: p0New.ticket.id,
             priority: "P0",
             reason: "เหตุ outage ระดับองค์กร",
             expectedVersion: 1,
         });
-        await setITTicketPriority(fixture.operator.context, {
+        await triageITTicket(fixture.operator.context, {
             ticketId: p1.ticket.id,
             priority: "P1",
             reason: "กระทบผู้ใช้หลายคน",
             expectedVersion: 1,
         });
-        await setITTicketPriority(fixture.operator.context, {
+        await triageITTicket(fixture.operator.context, {
             ticketId: p3.ticket.id,
             priority: "P3",
             expectedVersion: 1,
@@ -955,7 +952,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         });
         const changePriority = async (ticketId: number, priority: "P1" | "P3") => {
             const current = await prisma.iTTicket.findUniqueOrThrow({ where: { id: ticketId } });
-            await setITTicketPriority(operator, {
+            await triageITTicket(operator, {
                 ticketId,
                 priority,
                 reason: "ปรับลำดับระหว่างทดสอบคิว",
@@ -1105,7 +1102,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         // Assignment moves a Ticket from unclaimed to that operator only.
         const assign = async (ticketId: number, assigneeUserId: number): Promise<void> => {
             const { version } = await prisma.iTTicket.findUniqueOrThrow({ where: { id: ticketId } });
-            await assignITTicket(operator, { ticketId, assigneeUserId, expectedVersion: version });
+            await triageITTicket(operator, { ticketId, assigneeUserId, expectedVersion: version });
         };
         await assign(active, colleague.userId);
         await expectCounts(operator, { ...reopenedCounts, unclaimed: 1 });
@@ -1498,7 +1495,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         await grant(secondAssignee.userId, "it.ticket.comment");
         await grant(secondAssignee.userId, "it.ticket.manage");
 
-        const assigned = await assignITTicket(fixture.operator.context, {
+        const assigned = await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: firstAssignee.userId,
             expectedVersion: 1,
@@ -1507,20 +1504,20 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             changed: true,
             ticket: { assignedToUserId: firstAssignee.userId, version: 2 },
         });
-        const sameAssignee = await assignITTicket(fixture.operator.context, {
+        const sameAssignee = await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: firstAssignee.userId,
             expectedVersion: 2,
         });
         expect(sameAssignee).toMatchObject({ changed: false, ticket: { version: 2 } });
 
-        const reassigned = await assignITTicket(fixture.operator.context, {
+        const reassigned = await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: secondAssignee.userId,
             expectedVersion: 2,
         });
         expect(reassigned.ticket.version).toBe(3);
-        const unassigned = await assignITTicket(fixture.operator.context, {
+        const unassigned = await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: null,
             expectedVersion: 3,
@@ -1529,7 +1526,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             changed: true,
             ticket: { assignedToUserId: null, version: 4 },
         });
-        const alreadyUnassigned = await assignITTicket(fixture.operator.context, {
+        const alreadyUnassigned = await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: null,
             expectedVersion: 4,
@@ -1572,7 +1569,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
                 metadata: { channel: "DASHBOARD" },
             },
         ]);
-        await expect(assignITTicket(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: null,
             expectedVersion: 3,
@@ -1596,14 +1593,14 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             for (const capability of missingCapabilities) {
                 if (capability !== missingCapability) await grant(target.userId, capability);
             }
-            await expect(assignITTicket(fixture.operator.context, {
+            await expect(triageITTicket(fixture.operator.context, {
                 ticketId: ticket.ticket.id,
                 assigneeUserId: target.userId,
                 expectedVersion: 1,
             })).rejects.toBeInstanceOf(ITTicketAssigneeNotEligibleError);
         }
 
-        await expect(assignITTicket(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: fixture.requester.userId,
             expectedVersion: 1,
@@ -1612,7 +1609,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         const admin = await createWorkforceUser("assignment-admin", fixture.departmentId, {
             role: Role.ADMIN,
         });
-        await expect(assignITTicket(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: admin.userId,
             expectedVersion: 1,
@@ -1623,7 +1620,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             fixture.departmentId,
         );
         await grant(analyticsOnly.userId, "it.analytics.read");
-        await expect(assignITTicket(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: analyticsOnly.userId,
             expectedVersion: 1,
@@ -1640,7 +1637,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             where: { id: inactive.employeeId },
             data: { status: "SUSPENDED" },
         });
-        await expect(assignITTicket(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: inactive.userId,
             expectedVersion: 1,
@@ -1671,7 +1668,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             },
         });
 
-        await expect(assignITTicket(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: target.userId,
             expectedVersion: 1,
@@ -1717,18 +1714,18 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             },
         });
 
-        await expect(setITTicketCategory(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             categoryId: 999_999_999,
             expectedVersion: 1,
         })).rejects.toBeInstanceOf(ITTicketCategoryNotFoundError);
-        await expect(setITTicketCategory(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             categoryId: inactiveCategory.id,
             expectedVersion: 1,
         })).rejects.toBeInstanceOf(ITTicketCategoryInactiveError);
 
-        const set = await setITTicketCategory(fixture.operator.context, {
+        const set = await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             categoryId: activeCategory.id,
             expectedVersion: 1,
@@ -1737,7 +1734,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             changed: true,
             ticket: { categoryId: activeCategory.id, version: 2 },
         });
-        const same = await setITTicketCategory(fixture.operator.context, {
+        const same = await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             categoryId: activeCategory.id,
             expectedVersion: 2,
@@ -1758,7 +1755,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             category: { isActive: false },
         });
 
-        const cleared = await setITTicketCategory(fixture.operator.context, {
+        const cleared = await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             categoryId: null,
             expectedVersion: 2,
@@ -1767,13 +1764,13 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             changed: true,
             ticket: { categoryId: null, version: 3 },
         });
-        const stillClear = await setITTicketCategory(fixture.operator.context, {
+        const stillClear = await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             categoryId: null,
             expectedVersion: 3,
         });
         expect(stillClear).toMatchObject({ changed: false, ticket: { version: 3 } });
-        await expect(setITTicketCategory(fixture.operator.context, {
+        await expect(triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             categoryId: null,
             expectedVersion: 2,
@@ -1823,7 +1820,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
                 targetStatus: ITTicketStatus.IN_PROGRESS,
                 expectedVersion: 1,
             }),
-            assignITTicket(fixture.operator.context, {
+            triageITTicket(fixture.operator.context, {
                 ticketId: ticket.ticket.id,
                 assigneeUserId: assignee.userId,
                 expectedVersion: 1,
@@ -1936,7 +1933,7 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         });
         const command = { ticketId: ticket.id, expectedVersion: 1 };
 
-        await expect(assignITTicket(fixture.operator.context, { ...command, assigneeUserId: null }))
+        await expect(triageITTicket(fixture.operator.context, { ...command, assigneeUserId: null }))
             .rejects.toBeInstanceOf(ITTicketAssignmentTerminalError);
         await expect(triageITTicket(fixture.operator.context, {
             ...command, categoryId: category.id, assigneeUserId: null,

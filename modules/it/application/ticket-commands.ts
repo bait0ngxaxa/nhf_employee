@@ -18,11 +18,8 @@ import {
     ITTicketNotFoundError,
 } from "./ticket-errors";
 import {
-    assignITTicketInputSchema,
     claimITTicketInputSchema,
     createITTicketInputSchema,
-    setITTicketCategoryInputSchema,
-    setITTicketPriorityInputSchema,
     transitionITTicketStatusInputSchema,
     triageITTicketInputSchema,
     type CreateITTicketInput,
@@ -444,46 +441,6 @@ export async function transitionITTicketStatus(
             ? prepareITTicketStatus(scope, targetStatus)
             : await prepareITTicketCancellation(scope, message),
     ], { postsComment: message !== undefined });
-}
-
-/** Assigns, reassigns, or unassigns a Ticket with version protection. */
-export async function assignITTicket(
-    context: ITAuthorizationContext,
-    input: unknown,
-    requestMetadata?: ITCommandRequestMetadata,
-): Promise<ITTicketMutationResult> {
-    const command = parseInput(assignITTicketInputSchema, input);
-    return runTicketFactsMutation(context, command, requestMetadata, async (scope) => [
-        await prepareITTicketAssignment(scope, command.assigneeUserId),
-    ]);
-}
-
-/** Sets or clears an active category with version protection and an event. */
-export async function setITTicketCategory(
-    context: ITAuthorizationContext,
-    input: unknown,
-    requestMetadata?: ITCommandRequestMetadata,
-): Promise<ITTicketMutationResult> {
-    const command = parseInput(setITTicketCategoryInputSchema, input);
-    return runTicketFactsMutation(context, command, requestMetadata, async (scope) => [
-        await prepareITTicketCategory(scope, command.categoryId),
-    ]);
-}
-
-/** Reviews or changes priority with the existing operator transaction and Audit guarantees. */
-export async function setITTicketPriority(
-    context: ITAuthorizationContext,
-    input: unknown,
-    requestMetadata?: ITCommandRequestMetadata,
-): Promise<ITTicketMutationResult> {
-    const command = parseInput(setITTicketPriorityInputSchema, input);
-    return runTicketFactsMutation(context, command, requestMetadata, async (scope) => [
-        prepareITTicketPriority(scope, {
-            priority: command.priority,
-            reason: command.reason,
-            assigneeUserId: scope.ticket.assignedToUserId,
-        }),
-    ]);
 }
 
 /** Assigns an unassigned active Ticket to the actor and starts it when it is still OPEN. */

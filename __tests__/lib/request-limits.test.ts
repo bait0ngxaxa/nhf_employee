@@ -27,9 +27,7 @@ import {
     updateAuthorizationTeamSchema,
 } from "@/modules/authorization";
 import {
-    assignITTicketBodySchema,
-    setITTicketCategoryBodySchema,
-    setITTicketPriorityBodySchema,
+    triageITTicketBodySchema,
 } from "@/modules/it";
 import {
     adjustStockSchema,
@@ -124,10 +122,9 @@ describe("request body limit derivations", () => {
             ["authorization grant", authorizationCapabilityGrantSchema, {
                 capabilityKey: "a".repeat(191), scope: "a".repeat(191),
             }],
-            ["IT assign", assignITTicketBodySchema, { assigneeUserId: 2147483647, expectedVersion: 2147483647 }],
-            ["IT category", setITTicketCategoryBodySchema, { categoryId: 2147483647, expectedVersion: 2147483647 }],
-            ["IT priority", setITTicketPriorityBodySchema, {
-                priority: "P0", reason: THAI(500), expectedVersion: 2147483647,
+            ["IT triage", triageITTicketBodySchema, {
+                priority: "P0", reason: THAI(500), categoryId: 2147483647,
+                assigneeUserId: 2147483647, expectedVersion: 2147483647,
             }],
         ];
 

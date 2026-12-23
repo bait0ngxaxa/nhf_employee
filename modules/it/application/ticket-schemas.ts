@@ -51,25 +51,6 @@ function hasValidITTicketStatusMessage(
 export const transitionITTicketStatusInputSchema =
     transitionITTicketStatusObjectSchema.refine(hasValidITTicketStatusMessage);
 
-export const assignITTicketInputSchema = z.object({
-    ticketId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
-    assigneeUserId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX).nullable(),
-    expectedVersion: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
-}).strict();
-
-export const setITTicketCategoryInputSchema = z.object({
-    ticketId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
-    categoryId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX).nullable(),
-    expectedVersion: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
-}).strict();
-
-export const setITTicketPriorityInputSchema = z.object({
-    ticketId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
-    priority: z.nativeEnum(ITTicketPriority),
-    reason: z.string().trim().min(1).max(500).optional(),
-    expectedVersion: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
-}).strict();
-
 export const claimITTicketInputSchema = z.object({
     ticketId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
     expectedVersion: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
@@ -77,10 +58,10 @@ export const claimITTicketInputSchema = z.object({
 
 const triageITTicketObjectSchema = z.object({
     ticketId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
-    priority: setITTicketPriorityInputSchema.shape.priority.optional(),
-    reason: setITTicketPriorityInputSchema.shape.reason,
-    categoryId: setITTicketCategoryInputSchema.shape.categoryId.optional(),
-    assigneeUserId: assignITTicketInputSchema.shape.assigneeUserId.optional(),
+    priority: z.nativeEnum(ITTicketPriority).optional(),
+    reason: z.string().trim().min(1).max(500).optional(),
+    categoryId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX).nullable().optional(),
+    assigneeUserId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX).nullable().optional(),
     expectedVersion: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
 }).strict();
 
@@ -103,14 +84,6 @@ export const triageITTicketInputSchema =
 export const transitionITTicketStatusBodySchema = transitionITTicketStatusObjectSchema
     .omit({ ticketId: true })
     .refine(hasValidITTicketStatusMessage);
-export const assignITTicketBodySchema = assignITTicketInputSchema.omit({ ticketId: true });
-export const setITTicketCategoryBodySchema = setITTicketCategoryInputSchema.omit({
-    ticketId: true,
-});
-export const setITTicketPriorityBodySchema = setITTicketPriorityInputSchema.omit({
-    ticketId: true,
-});
-
 export const claimITTicketBodySchema = claimITTicketInputSchema.omit({ ticketId: true });
 export const triageITTicketBodySchema = triageITTicketObjectSchema
     .omit({ ticketId: true })
@@ -146,9 +119,6 @@ export type CreateITTicketInput = z.infer<typeof createITTicketInputSchema>;
 export type TransitionITTicketStatusInput = z.infer<
     typeof transitionITTicketStatusInputSchema
 >;
-export type AssignITTicketInput = z.infer<typeof assignITTicketInputSchema>;
-export type SetITTicketCategoryInput = z.infer<typeof setITTicketCategoryInputSchema>;
-export type SetITTicketPriorityInput = z.infer<typeof setITTicketPriorityInputSchema>;
 export type ClaimITTicketInput = z.infer<typeof claimITTicketInputSchema>;
 export type TriageITTicketInput = z.infer<typeof triageITTicketInputSchema>;
 export type CreateITTicketCommentInput = z.infer<typeof createITTicketCommentInputSchema>;

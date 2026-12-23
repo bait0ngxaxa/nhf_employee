@@ -28,7 +28,7 @@ type ITTicketMutation<TBody extends object> = (
 ) => Promise<ITTicketMutationResult>;
 
 interface ITTicketMutationOptions<TBody extends object> {
-    readonly shouldWakeOutbox?: (input: TBody, actorUserId: number) => boolean;
+    readonly shouldWakeOutbox?: (input: TBody) => boolean;
 }
 
 /** Adapts one strict HTTP body into an existing IT2 command. */
@@ -73,10 +73,7 @@ export async function patchITOperatorTicket<TBody extends object>(
         if (
             result.changed
             && (result.notificationIntentsEnqueued === true
-                || options.shouldWakeOutbox?.(
-                    parsed.data,
-                    context.authorizationActor.userId,
-                ) === true)
+                || options.shouldWakeOutbox?.(parsed.data) === true)
         ) {
             scheduleITTicketOutboxWakeup();
         }

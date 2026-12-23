@@ -9,8 +9,6 @@ const mocks = vi.hoisted(() => ({
     listTickets: vi.fn(),
     getTicket: vi.fn(),
     getReference: vi.fn(),
-    assign: vi.fn(),
-    setCategory: vi.fn(),
     claim: vi.fn(),
     triage: vi.fn(),
     transition: vi.fn(),
@@ -30,8 +28,6 @@ vi.mock("@/modules/it", async (importOriginal) => {
         listITOperatorTickets: mocks.listTickets,
         getITOperatorTicket: mocks.getTicket,
         getITOperatorReferenceData: mocks.getReference,
-        assignITTicket: mocks.assign,
-        setITTicketCategory: mocks.setCategory,
         claimITTicket: mocks.claim,
         triageITTicket: mocks.triage,
         transitionITTicketStatus: mocks.transition,
@@ -41,8 +37,6 @@ vi.mock("@/modules/it", async (importOriginal) => {
 import { GET as getOperatorQueue } from "@/app/api/it/operator/tickets/route";
 import { GET as getOperatorTicket } from "@/app/api/it/operator/tickets/[ticketId]/route";
 import { GET as getOperatorReference } from "@/app/api/it/operator/reference/route";
-import { PATCH as patchAssignee } from "@/app/api/it/operator/tickets/[ticketId]/assignee/route";
-import { PATCH as patchCategory } from "@/app/api/it/operator/tickets/[ticketId]/category/route";
 import { PATCH as patchStatus } from "@/app/api/it/operator/tickets/[ticketId]/status/route";
 import { PATCH as patchClaim } from "@/app/api/it/operator/tickets/[ticketId]/claim/route";
 import { PATCH as patchTriage } from "@/app/api/it/operator/tickets/[ticketId]/triage/route";
@@ -57,6 +51,7 @@ import {
     ITTicketMutationConflictError,
     ITTicketInputValidationError,
     ITTicketNotFoundError,
+    ITTicketPriorityTerminalError,
     ITTicketQueueCursorStaleError,
     ITWorkforceDeniedError,
 } from "@/modules/it";
@@ -107,8 +102,7 @@ describe("IT operator API adapters", () => {
         mocks.listTickets.mockResolvedValue({ tickets: [], nextCursor: null, limit: 25 });
         mocks.getTicket.mockResolvedValue({ id: 19, version: 1 });
         mocks.getReference.mockResolvedValue({ categories: [], assignableOperators: [] });
-        mocks.assign.mockResolvedValue({ ticket: ticketRecord, changed: true });
-        mocks.setCategory.mockResolvedValue({ ticket: ticketRecord, changed: true });
+        mocks.triage.mockResolvedValue({ ticket: ticketRecord, changed: true });
         mocks.transition.mockResolvedValue({ ticket: ticketRecord, changed: true });
     });
 
@@ -126,8 +120,8 @@ describe("IT operator API adapters", () => {
         const reference = await getOperatorReference(
             trustedNextRequest("http://localhost/api/it/operator/reference"),
         );
-        const mutation = await patchAssignee(
-            patchRequest("http://localhost/api/it/operator/tickets/19/assignee", {
+        const mutation = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 assigneeUserId: null,
                 expectedVersion: 1,
             }),
@@ -139,7 +133,7 @@ describe("IT operator API adapters", () => {
         expect(mocks.listTickets).not.toHaveBeenCalled();
         expect(mocks.getTicket).not.toHaveBeenCalled();
         expect(mocks.getReference).not.toHaveBeenCalled();
-        expect(mocks.assign).not.toHaveBeenCalled();
+        expect(mocks.triage).not.toHaveBeenCalled();
     });
 
     it("maps denied broad reads to 403 and malformed identifiers to 400", async () => {
@@ -227,20 +221,20 @@ describe("IT operator API adapters", () => {
 
     it("maps current-workforce and manage denials to 403", async () => {
         mocks.buildContext.mockRejectedValueOnce(new ITWorkforceDeniedError());
-        const inactive = await patchAssignee(
-            patchRequest("http://localhost/api/it/operator/tickets/19/assignee", {
+        const inactive = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 assigneeUserId: 51,
                 expectedVersion: 1,
             }),
             ticketParams("19"),
         );
 
-        mocks.assign.mockRejectedValueOnce(new ITCapabilityDeniedError(
+        mocks.triage.mockRejectedValueOnce(new ITCapabilityDeniedError(
             "it.ticket.manage",
             "NO_APPLICABLE_GRANT",
         ));
-        const noManage = await patchAssignee(
-            patchRequest("http://localhost/api/it/operator/tickets/19/assignee", {
+        const noManage = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 assigneeUserId: 51,
                 expectedVersion: 1,
             }),
@@ -252,8 +246,8 @@ describe("IT operator API adapters", () => {
     });
 
     it("rejects malformed mutation bodies and client-supplied actor or Ticket fields", async () => {
-        const missingVersion = await patchAssignee(
-            patchRequest("http://localhost/api/it/operator/tickets/19/assignee", {
+        const missingVersion = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 assigneeUserId: 51,
             }),
             ticketParams("19"),
@@ -266,8 +260,8 @@ describe("IT operator API adapters", () => {
             }),
             ticketParams("19"),
         );
-        const bodyTicketId = await patchCategory(
-            patchRequest("http://localhost/api/it/operator/tickets/19/category", {
+        const bodyTicketId = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 categoryId: 4,
                 expectedVersion: 1,
                 ticketId: 999,
@@ -277,28 +271,29 @@ describe("IT operator API adapters", () => {
 
         expect([missingVersion.status, clientActor.status, bodyTicketId.status])
             .toEqual([400, 400, 400]);
-        expect(mocks.assign).not.toHaveBeenCalled();
+        expect(mocks.triage).not.toHaveBeenCalled();
         expect(mocks.transition).not.toHaveBeenCalled();
-        expect(mocks.setCategory).not.toHaveBeenCalled();
     });
 
-    it("supports assignment, reassignment, and unassignment through the IT2 command", async () => {
-        const assign = await patchAssignee(
-            patchRequest("http://localhost/api/it/operator/tickets/19/assignee", {
+    it("supports assignment, reassignment, and unassignment through the triage command", async () => {
+        const notified = { ticket: ticketRecord, changed: true, notificationIntentsEnqueued: true };
+        mocks.triage.mockResolvedValueOnce(notified).mockResolvedValueOnce(notified);
+        const assign = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 assigneeUserId: 51,
                 expectedVersion: 4,
             }),
             ticketParams("19"),
         );
-        const reassign = await patchAssignee(
-            patchRequest("http://localhost/api/it/operator/tickets/19/assignee", {
+        const reassign = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 assigneeUserId: 52,
                 expectedVersion: 5,
             }),
             ticketParams("19"),
         );
-        const unassign = await patchAssignee(
-            patchRequest("http://localhost/api/it/operator/tickets/19/assignee", {
+        const unassign = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 assigneeUserId: null,
                 expectedVersion: 6,
             }),
@@ -306,7 +301,7 @@ describe("IT operator API adapters", () => {
         );
 
         expect([assign.status, reassign.status, unassign.status]).toEqual([200, 200, 200]);
-        expect(mocks.assign).toHaveBeenNthCalledWith(1, actorContext, {
+        expect(mocks.triage).toHaveBeenNthCalledWith(1, actorContext, {
             ticketId: 19,
             assigneeUserId: 51,
             expectedVersion: 4,
@@ -315,7 +310,7 @@ describe("IT operator API adapters", () => {
             requestId: expect.any(String),
             correlationId: expect.any(String),
         }));
-        expect(mocks.assign).toHaveBeenNthCalledWith(2, actorContext, {
+        expect(mocks.triage).toHaveBeenNthCalledWith(2, actorContext, {
             ticketId: 19,
             assigneeUserId: 52,
             expectedVersion: 5,
@@ -324,7 +319,7 @@ describe("IT operator API adapters", () => {
             requestId: expect.any(String),
             correlationId: expect.any(String),
         }));
-        expect(mocks.assign).toHaveBeenNthCalledWith(3, actorContext, {
+        expect(mocks.triage).toHaveBeenNthCalledWith(3, actorContext, {
             ticketId: 19,
             assigneeUserId: null,
             expectedVersion: 6,
@@ -337,16 +332,16 @@ describe("IT operator API adapters", () => {
         expect(mocks.wakeOutbox).toHaveBeenCalledTimes(2);
     });
 
-    it("supports category set and clear through the IT2 command", async () => {
-        const set = await patchCategory(
-            patchRequest("http://localhost/api/it/operator/tickets/19/category", {
+    it("supports category set and clear through the triage command", async () => {
+        const set = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 categoryId: 4,
                 expectedVersion: 4,
             }),
             ticketParams("19"),
         );
-        const clear = await patchCategory(
-            patchRequest("http://localhost/api/it/operator/tickets/19/category", {
+        const clear = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 categoryId: null,
                 expectedVersion: 5,
             }),
@@ -354,7 +349,7 @@ describe("IT operator API adapters", () => {
         );
 
         expect([set.status, clear.status]).toEqual([200, 200]);
-        expect(mocks.setCategory).toHaveBeenNthCalledWith(1, actorContext, {
+        expect(mocks.triage).toHaveBeenNthCalledWith(1, actorContext, {
             ticketId: 19,
             categoryId: 4,
             expectedVersion: 4,
@@ -363,7 +358,7 @@ describe("IT operator API adapters", () => {
             requestId: expect.any(String),
             correlationId: expect.any(String),
         }));
-        expect(mocks.setCategory).toHaveBeenNthCalledWith(2, actorContext, {
+        expect(mocks.triage).toHaveBeenNthCalledWith(2, actorContext, {
             ticketId: 19,
             categoryId: null,
             expectedVersion: 5,
@@ -390,9 +385,9 @@ describe("IT operator API adapters", () => {
             }),
             ticketParams("19"),
         );
-        mocks.assign.mockRejectedValueOnce(new ITTicketMutationConflictError("STALE_VERSION"));
-        const stale = await patchAssignee(
-            patchRequest("http://localhost/api/it/operator/tickets/19/assignee", {
+        mocks.triage.mockRejectedValueOnce(new ITTicketMutationConflictError("STALE_VERSION"));
+        const stale = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 assigneeUserId: 51,
                 expectedVersion: 4,
             }),
@@ -445,25 +440,25 @@ describe("IT operator API adapters", () => {
     });
 
     it("maps missing, inactive, and ineligible reference outcomes consistently", async () => {
-        mocks.setCategory.mockRejectedValueOnce(new ITTicketCategoryNotFoundError());
-        const missingCategory = await patchCategory(
-            patchRequest("http://localhost/api/it/operator/tickets/19/category", {
+        mocks.triage.mockRejectedValueOnce(new ITTicketCategoryNotFoundError());
+        const missingCategory = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 categoryId: 404,
                 expectedVersion: 4,
             }),
             ticketParams("19"),
         );
-        mocks.setCategory.mockRejectedValueOnce(new ITTicketCategoryInactiveError());
-        const inactiveCategory = await patchCategory(
-            patchRequest("http://localhost/api/it/operator/tickets/19/category", {
+        mocks.triage.mockRejectedValueOnce(new ITTicketCategoryInactiveError());
+        const inactiveCategory = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 categoryId: 4,
                 expectedVersion: 4,
             }),
             ticketParams("19"),
         );
-        mocks.assign.mockRejectedValueOnce(new ITTicketAssigneeNotEligibleError());
-        const ineligible = await patchAssignee(
-            patchRequest("http://localhost/api/it/operator/tickets/19/assignee", {
+        mocks.triage.mockRejectedValueOnce(new ITTicketAssigneeNotEligibleError());
+        const ineligible = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
                 assigneeUserId: 53,
                 expectedVersion: 4,
             }),
@@ -481,7 +476,6 @@ describe("IT operator API adapters", () => {
 
     it("passes strict claim and triage bodies to their commands", async () => {
         mocks.claim.mockResolvedValue({ ticket: ticketRecord, changed: true });
-        mocks.triage.mockResolvedValue({ ticket: ticketRecord, changed: true });
         const claimUrl = "http://localhost/api/it/operator/tickets/19/claim";
         const triageUrl = "http://localhost/api/it/operator/tickets/19/triage";
 
@@ -504,11 +498,65 @@ describe("IT operator API adapters", () => {
         for (const invalid of [
             { expectedVersion: 5 },
             { expectedVersion: 5, reason: "เหตุผล", categoryId: 3 },
+            { expectedVersion: 5, priority: "P4" },
+            { expectedVersion: 5, priority: "P1", reason: "   " },
+            { expectedVersion: 5, priority: "P1", requesterUserId: 41 },
+            { expectedVersion: 0, priority: "P1" },
         ]) {
             expect((await patchTriage(patchRequest(triageUrl, invalid), ticketParams("19"))).status).toBe(400);
         }
+        expect((await patchTriage(patchRequest(triageUrl, body), ticketParams("01"))).status).toBe(400);
         expect(mocks.claim).not.toHaveBeenCalled();
         expect(mocks.triage).not.toHaveBeenCalled();
+    });
+
+    it("returns the persisted snapshot of a triaged Ticket", async () => {
+        mocks.triage.mockResolvedValueOnce({
+            ticket: {
+                ...ticketRecord,
+                priority: "P1",
+                triagedAt: new Date("2026-11-06T03:00:00.000Z"),
+                triagedByUserId: 51,
+            },
+            changed: true,
+        });
+        const response = await patchTriage(
+            patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
+                priority: "P1", reason: "ระบบสำคัญขัดข้องหลายหน่วยงาน", expectedVersion: 4,
+            }),
+            ticketParams("19"),
+        );
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+            success: true,
+            changed: true,
+            ticket: {
+                id: 19,
+                version: 5,
+                priority: "P1",
+                triagedAt: "2026-11-06T03:00:00.000Z",
+                triagedByUserId: 51,
+                isTriaged: true,
+                status: "OPEN",
+            },
+        });
+    });
+
+    it("maps a terminal priority change to 409 and a rejected triage input to 400", async () => {
+        for (const [error, status] of [
+            [new ITTicketPriorityTerminalError(), 409],
+            [new ITTicketInputValidationError(), 400],
+        ] as const) {
+            mocks.triage.mockRejectedValueOnce(error);
+            const response = await patchTriage(
+                patchRequest("http://localhost/api/it/operator/tickets/19/triage", {
+                    priority: "P1", expectedVersion: 5,
+                }),
+                ticketParams("19"),
+            );
+            expect(response.status).toBe(status);
+        }
     });
 
     it("explains an assigned Ticket and a terminal assignment as 409", async () => {

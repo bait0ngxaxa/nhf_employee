@@ -458,12 +458,6 @@ export const API_ROUTES = {
         commentsById: (id: number | string): string =>
             `/api/it/operator/tickets/${id}/comments`,
         reference: "/api/it/operator/reference",
-        assigneeById: (id: number | string): string =>
-            `/api/it/operator/tickets/${id}/assignee`,
-        categoryById: (id: number | string): string =>
-            `/api/it/operator/tickets/${id}/category`,
-        priorityById: (id: number | string): string =>
-            `/api/it/operator/tickets/${id}/priority`,
         statusById: (id: number | string): string =>
             `/api/it/operator/tickets/${id}/status`,
         claimById: (id: number | string): string =>

@@ -3,7 +3,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db/prisma";
 import {
-    assignITTicket,
     buildITAuthorizationContext,
     createITTicket,
     getITOperatorTicket,
@@ -23,8 +22,8 @@ import {
     ITTicketStatus,
     postITOperatorTicketComment,
     postITRequesterTicketComment,
-    setITTicketCategory,
     transitionITTicketStatus,
+    triageITTicket,
     IT_TICKET_COMMENT_MAX_LENGTH,
 } from "@/modules/it";
 import type { ITAuthorizationContext } from "@/modules/it";
@@ -166,7 +165,7 @@ async function createWaitingTicket(fixture: Fixture, label: string, assign = fal
         ticketId: ticket.id, targetStatus: ITTicketStatus.IN_PROGRESS, expectedVersion: ticket.version,
     });
     const ready = assign
-        ? await assignITTicket(fixture.operator.context, {
+        ? await triageITTicket(fixture.operator.context, {
             ticketId: ticket.id,
             assigneeUserId: fixture.operator.userId,
             expectedVersion: started.ticket.version,
@@ -185,7 +184,7 @@ async function createResolvedTicket(fixture: Fixture, label: string, assign = fa
     const { ticket } = await createTicket(fixture.requester, label);
     let { version } = ticket;
     if (assign) {
-        ({ ticket: { version } } = await assignITTicket(fixture.operator.context, {
+        ({ ticket: { version } } = await triageITTicket(fixture.operator.context, {
             ticketId: ticket.id, assigneeUserId: fixture.operator.userId, expectedVersion: version,
         }));
     }
@@ -1043,7 +1042,7 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
             targetStatus: ITTicketStatus.IN_PROGRESS,
             expectedVersion: 1,
         });
-        await assignITTicket(fixture.operator.context, {
+        await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: fixture.operator.userId,
             expectedVersion: inProgress.ticket.version,
@@ -1053,7 +1052,7 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
             select: { id: true },
         });
         const current = await prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.ticket.id } });
-        await setITTicketCategory(fixture.operator.context, {
+        await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             categoryId: category.id,
             expectedVersion: current.version,
@@ -1250,7 +1249,7 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
             targetStatus: ITTicketStatus.IN_PROGRESS,
             expectedVersion: 1,
         });
-        const assigned = await assignITTicket(fixture.operator.context, {
+        const assigned = await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: fixture.operator.userId,
             expectedVersion: inProgress.ticket.version,
@@ -1259,12 +1258,12 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
             data: { key: nextFixtureKey("event-category"), name: "เครือข่าย" },
             select: { id: true },
         });
-        const categorized = await setITTicketCategory(fixture.operator.context, {
+        const categorized = await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             categoryId: category.id,
             expectedVersion: assigned.ticket.version,
         });
-        await assignITTicket(fixture.operator.context, {
+        await triageITTicket(fixture.operator.context, {
             ticketId: ticket.ticket.id,
             assigneeUserId: null,
             expectedVersion: categorized.ticket.version,
