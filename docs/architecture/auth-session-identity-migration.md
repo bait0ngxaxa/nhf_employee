@@ -520,7 +520,8 @@ trusted mutation
     -> Employee public exact-email lookup
     -> eligible Employee and no linked User check
     -> bcrypt.hash(password, 12)
-    -> serializable transaction with up to four P2034 retries
+    -> serializable transaction, up to four attempts on a deadlock or write conflict
+         (P2034, or P2010 with MySQL 1213 from a raw row lock)
          lock Employee row
          reload exact email and status/deletedAt
          reject a newly linked account or changed/ineligible Employee
@@ -577,7 +578,8 @@ transaction:
 3. revoke all currently active refresh rows for that User.
 
 If the claim count is not one, the operation fails without changing the
-password or sessions. P2034 retries re-evaluate time and the claim predicate.
+password or sessions. Retries after a deadlock or write conflict (P2034, or P2010
+with MySQL 1213 from a raw row lock) re-evaluate time and the claim predicate.
 After a successful transaction, best-effort `PASSWORD_RESET` is emitted and
 the web cookies are cleared. The reset token is one-time use and expires after
 one hour. No separate cleanup route for old PasswordResetToken rows was found;
