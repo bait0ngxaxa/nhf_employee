@@ -115,6 +115,6 @@
 
 - PR 3 เปลี่ยนสถานะใน transaction ของ comment ได้แล้ว: `ticket-comment-commands.ts` ใช้ `prepareITTicketStatus` และ `applyITTicketMutationFacts` จาก `ticket-mutation-facts.ts` ทางของผู้แจ้งยังไม่เปลี่ยนสถานะ และ schema ของผู้แจ้งปฏิเสธ `waitForRequester`
 - ข้อความ "เมื่อได้คำตอบแล้ว ให้กด “กลับมาดำเนินการ”" และ "การตอบกลับจะไม่เปลี่ยนสถานะ Ticket อัตโนมัติ" ต้องเปลี่ยนใน PR 3
-- endpoint แบบช่องเดียว `assignment`, `category` และ `priority` ไม่มีหน้าจอใดเรียกแล้ว ยังเก็บไว้เพื่อให้แท็บที่เปิดค้างระหว่าง deploy ทำงานได้ ลบได้ใน PR ภายหลัง
+- endpoint แบบช่องเดียว `assignee`, `category` และ `priority` ไม่มีหน้าจอใดเรียกแล้ว ยังเก็บไว้เพื่อให้แท็บที่เปิดค้างระหว่าง deploy ทำงานได้ ลบได้ใน PR ภายหลัง
 - มุมมองประวัติยังเรียงตาม Priority แล้วเก่าก่อน เหมือนมุมมองอื่น
 - ลิงก์ของหัวข้อครอบทั้งเซลล์ (หรือทั้งการ์ด) ด้วย pseudo-element ปุ่มที่วางในการ์ดต้องอยู่เหนือชั้นนี้ (`relative`)

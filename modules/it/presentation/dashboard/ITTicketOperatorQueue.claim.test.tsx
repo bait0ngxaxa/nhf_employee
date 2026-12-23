@@ -61,11 +61,11 @@ function claimed(id: number): Response {
     });
 }
 
-async function renderQueue(canManageTickets = true): Promise<void> {
+async function renderQueue(canClaimTickets = true): Promise<void> {
     render(
         <ITTicketOperatorQueue
             embedded
-            canManageTickets={canManageTickets}
+            canClaimTickets={canClaimTickets}
             filters={{ status: "ALL" }}
             onFiltersChange={vi.fn()}
         />,
@@ -110,7 +110,7 @@ afterEach(() => {
 });
 
 describe("claiming from the IT operator queue", () => {
-    it("offers unassigned actionable Tickets in the table and the cards, only to a manager", async () => {
+    it("offers unassigned actionable Tickets in the table and the cards, only to an eligible operator", async () => {
         await renderQueue();
         const table = screen.getByRole("table");
         expect(within(table).getAllByRole("columnheader").at(-1)).toHaveTextContent("ทำต่อ");
@@ -122,7 +122,7 @@ describe("claiming from the IT operator queue", () => {
         for (const button of claimButtons()) expect(button).toHaveClass("relative", "min-h-11");
     });
 
-    it("shows no column and no button without manage", async () => {
+    it("shows no column and no button when claiming is not allowed", async () => {
         await renderQueue(false);
         expect(within(screen.getByRole("table")).getAllByRole("columnheader")).toHaveLength(4);
         expect(claimButtons()).toEqual([]);
@@ -148,6 +148,17 @@ describe("claiming from the IT operator queue", () => {
         expect(screen.getByRole("table")).toBeInTheDocument();
         expect(tableButton(2)).toBeEnabled();
         expect(allowDashboardNavigation()).toBe(true);
+    });
+
+    it("leaves focus in the search box when the operator has moved on", async () => {
+        await renderQueue();
+        fireEvent.click(tableButton(1));
+        const search = screen.getByRole("searchbox");
+        search.focus();
+        await answerClaim(claimed(1));
+        expect(toast.success).toHaveBeenCalledWith("รับงาน #1 แล้ว");
+        expect(listRequests).toBe(2);
+        expect(search).toHaveFocus();
     });
 
     it("shows the server's reason for a 409 and reloads", async () => {

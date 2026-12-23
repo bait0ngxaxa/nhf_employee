@@ -89,7 +89,7 @@ export function ITWorkspace({
             content: (
                 <ITTicketOperatorQueue
                     embedded
-                    canManageTickets={capabilities.canManageTickets}
+                    canClaimTickets={capabilities.canManageTickets && capabilities.canCommentAllTickets}
                     filters={queueFilters}
                     onFiltersChange={handleQueueFiltersChange}
                 />

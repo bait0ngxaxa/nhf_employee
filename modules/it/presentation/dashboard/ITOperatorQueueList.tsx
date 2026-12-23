@@ -128,7 +128,7 @@ export function ITOperatorQueueList({ tickets, filters, nowMs, claim }: {
     /** The filters these Tickets were loaded with. */
     readonly filters: ITOperatorQueueFilters;
     readonly nowMs: number;
-    /** Present only for an operator who can manage Tickets. */
+    /** Present only for an operator who can claim Tickets. */
     readonly claim?: ITOperatorQueueClaim;
 }): ReactElement {
     const headingId = useId();
