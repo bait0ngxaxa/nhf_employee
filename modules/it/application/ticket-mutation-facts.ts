@@ -88,11 +88,14 @@ export function toITTicketRecord(ticket: PrismaITTicket): ITTicketRecord {
     });
 }
 
-/** Writes ordered events behind one version-checked Ticket update. */
-async function saveMutationAndEvent(
+/**
+ * Writes ordered events behind one version-checked Ticket update. Commands pass
+ * their own actor; only automatic closure passes null, which records the system.
+ */
+export async function saveMutationAndEvent(
     tx: ITTicketPersistenceContext,
     ticket: PrismaITTicket,
-    actorUserId: number,
+    actorUserId: number | null,
     occurredAt: Date,
     update: Prisma.ITTicketUncheckedUpdateManyInput,
     events: readonly ITTicketMutationEvent[],

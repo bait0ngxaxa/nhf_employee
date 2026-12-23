@@ -115,11 +115,12 @@ function encodeCursor(cursor: ConversationCursor | ActivityCursor): string {
     return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
 }
 
-/** Names the requester only for the two moves their own message can cause. */
+/** No actor means the system; the requester is named only for the two moves their own message can cause. */
 function getStatusActorSide(
     event: ITTicketActivityEventRecord,
     requesterUserId: number,
 ): ITTicketActivityActorSide {
+    if (event.actorUserId === null) return "SYSTEM";
     const movedByMessage = event.toStatus === "IN_PROGRESS"
         && (event.fromStatus === "WAITING_REQUESTER" || event.fromStatus === "RESOLVED");
     return movedByMessage && event.actorUserId === requesterUserId ? "REQUESTER" : "OPERATOR";
@@ -129,7 +130,9 @@ function toActivityItem(
     event: ITTicketActivityEventRecord,
     requesterUserId: number,
 ): ITTicketActivityItem {
-    const actorDisplayName = getUserDisplayName(event.actor, "ไม่ระบุชื่อ");
+    const actorDisplayName = event.actor === null
+        ? "ระบบ"
+        : getUserDisplayName(event.actor, "ไม่ระบุชื่อ");
     const occurredAt = event.occurredAt.toISOString();
 
     switch (event.kind) {

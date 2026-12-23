@@ -13,7 +13,7 @@ type ITTicketNotificationReadContext = Pick<
 export interface ITTicketNotificationEventSource {
     readonly id: number;
     readonly ticketId: number;
-    readonly actorUserId: number;
+    readonly actorUserId: number | null;
     readonly kind: ITTicketEventKind;
     readonly fromPriority: ITTicketPriority | null;
     readonly toPriority: ITTicketPriority | null;

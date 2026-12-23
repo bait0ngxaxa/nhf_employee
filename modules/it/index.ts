@@ -40,6 +40,10 @@ export {
     triageITTicket,
 } from "./application/ticket-commands";
 export {
+    closeExpiredResolvedITTickets,
+    type ITTicketAutoCloseResult,
+} from "./application/ticket-auto-close";
+export {
     getITOperatorReferenceData,
     getITOperatorTicket,
     getITRequesterTicket,

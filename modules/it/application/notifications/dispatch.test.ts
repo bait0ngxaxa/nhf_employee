@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
     createInbox: vi.fn(),
     currentWorkforce: vi.fn(),
     commentSource: vi.fn(),
+    eventSource: vi.fn(),
     ticketResource: vi.fn(),
 }));
 
@@ -25,7 +26,7 @@ vi.mock("../operator-audience", () => ({
 }));
 vi.mock("../../infrastructure/persistence/ticket-notification-repository", () => ({
     findITTicketNotificationCommentSource: mocks.commentSource,
-    findITTicketNotificationEventSource: vi.fn(),
+    findITTicketNotificationEventSource: mocks.eventSource,
     findITTicketNotificationResource: mocks.ticketResource,
     findLatestITTicketAssignmentGeneration: vi.fn(),
     findLatestITTicketStatusGeneration: vi.fn(),
@@ -117,5 +118,32 @@ describe("IT Ticket notification dispatch payload boundary", () => {
             type: "IT_TICKET",
             actionUrl: "/dashboard/it/123",
         });
+    });
+
+    it.each([
+        ["excludes nobody as the actor", "RESOLVED", "SENT"],
+        ["never delivers an automatic closure", "CLOSED", "SUPERSEDED"],
+    ])("reads a source event of the system: %s", async (_rule, toStatus, outcome) => {
+        mocks.createInbox.mockClear();
+        mocks.eventSource.mockResolvedValueOnce({
+            id: 88, ticketId: 123, kind: "STATUS_CHANGED", toStatus, actorUserId: null,
+        });
+        mocks.ticketResource.mockResolvedValueOnce({
+            requesterUserId: 42, assignedToUserId: null, status: toStatus,
+        });
+        mocks.currentWorkforce.mockResolvedValueOnce({ userId: 42 });
+
+        await expect(dispatchITTicketNotificationOutbox({
+            ...buildOutbox(JSON.stringify({
+                version: 1,
+                event: "RESOLVED",
+                ticketId: 123,
+                recipientUserId: 42,
+                audience: "REQUESTER",
+                source: { kind: "EVENT", id: 88 },
+            })),
+            eventKey: "it:ticket:123:event:88:user:42:in-app",
+        })).resolves.toBe(outcome);
+        expect(mocks.createInbox).toHaveBeenCalledTimes(outcome === "SENT" ? 1 : 0);
     });
 });

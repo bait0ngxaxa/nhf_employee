@@ -27,10 +27,16 @@ export const IT_TICKET_COMMENTABLE_STATUSES = Object.freeze([
 ] as const satisfies readonly ITTicketStatus[]);
 /** How long a requester can reopen a resolved Ticket before the system closes it. */
 export const IT_TICKET_AUTO_CLOSE_DAYS = 7;
+const IT_TICKET_AUTO_CLOSE_MS = IT_TICKET_AUTO_CLOSE_DAYS * 24 * 60 * 60 * 1000;
 
 /** When a Ticket resolved at `resolvedAt` is due for automatic closure. */
 export function getITTicketAutoCloseAt(resolvedAt: Date): Date {
-    return new Date(resolvedAt.getTime() + IT_TICKET_AUTO_CLOSE_DAYS * 24 * 60 * 60 * 1000);
+    return new Date(resolvedAt.getTime() + IT_TICKET_AUTO_CLOSE_MS);
+}
+
+/** The latest `resolvedAt` that is due at `now`; the inverse of `getITTicketAutoCloseAt`. */
+export function getITTicketAutoCloseCutoff(now: Date): Date {
+    return new Date(now.getTime() - IT_TICKET_AUTO_CLOSE_MS);
 }
 
 export const IT_TICKET_LIST_DEFAULT_PAGE = 1;
