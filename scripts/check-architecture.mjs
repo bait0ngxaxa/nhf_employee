@@ -3183,6 +3183,10 @@ const trustedMutationExemptions = new Map([
         "Machine-to-machine cron trigger authenticated by a shared secret; sent by the scheduler, never by a browser, so it carries no Origin.",
     ],
     [
+        "app/api/cron/it-ticket-auto-close/route.ts",
+        "Machine-to-machine cron trigger authenticated by a shared secret; sent by the scheduler, never by a browser, so it carries no Origin.",
+    ],
+    [
         "app/api/auth/cleanup/route.ts",
         "Machine-to-machine maintenance endpoint authenticated by a shared secret; not called by browser clients.",
     ],

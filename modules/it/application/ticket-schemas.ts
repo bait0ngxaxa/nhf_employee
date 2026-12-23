@@ -116,7 +116,7 @@ export const triageITTicketBodySchema = triageITTicketObjectSchema
     .omit({ ticketId: true })
     .refine(hasValidITTicketTriageFields);
 
-export const createITTicketCommentInputSchema = z.object({
+const ticketCommentObjectSchema = z.object({
     ticketId: z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX),
     body: z.string()
         .trim()
@@ -125,12 +125,17 @@ export const createITTicketCommentInputSchema = z.object({
         .refine(isWellFormedITCommentText, "ข้อความตอบกลับมีรูปแบบอักขระไม่ถูกต้อง"),
 }).strict();
 
+/** Only the requester endpoints may reopen; operator schemas reject the flag. */
+export const createITTicketCommentInputSchema = ticketCommentObjectSchema.extend({
+    reopen: z.boolean().optional(),
+});
+
 export const createITTicketCommentBodySchema = createITTicketCommentInputSchema.omit({
     ticketId: true,
 });
 
 /** Only the operator endpoint may ask and wait; requester schemas keep rejecting the flag. */
-export const createITOperatorTicketCommentInputSchema = createITTicketCommentInputSchema.extend({
+export const createITOperatorTicketCommentInputSchema = ticketCommentObjectSchema.extend({
     waitForRequester: z.literal(true).optional(),
 });
 

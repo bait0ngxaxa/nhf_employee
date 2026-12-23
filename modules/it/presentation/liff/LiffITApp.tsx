@@ -82,6 +82,7 @@ type TicketState =
     | {
         readonly kind: "loaded";
         readonly ticket: ITRequesterTicketDetail;
+        readonly loadedAtMs: number;
         readonly refreshError?: string;
     }
     | { readonly kind: "error"; readonly message: string };
@@ -610,7 +611,7 @@ function LiffITTicketDetail({ ticketId }: { readonly ticketId: string }): ReactE
         void fetchLiffITTicket(numericId, controller.signal)
             .then((ticket) => {
                 if (!controller.signal.aborted) {
-                    setTicketState({ kind: "loaded", ticket });
+                    setTicketState({ kind: "loaded", ticket, loadedAtMs: Date.now() });
                     setRefreshing(false);
                 }
             })
@@ -635,6 +636,7 @@ function LiffITTicketDetail({ ticketId }: { readonly ticketId: string }): ReactE
 
     const ticket = ticketState?.kind === "loaded" ? ticketState.ticket : null;
     const error = ticketState?.kind === "error" ? ticketState.message : null;
+    const loadedAtMs = ticketState?.kind === "loaded" ? ticketState.loadedAtMs : 0;
     const refreshError = ticketState?.kind === "loaded" ? ticketState.refreshError ?? null : null;
 
     return (
@@ -731,6 +733,7 @@ function LiffITTicketDetail({ ticketId }: { readonly ticketId: string }): ReactE
                             status={ticket.status}
                             refreshVersion={refreshVersion}
                             ticketRefreshing={refreshing || refreshError !== null}
+                            resolution={{ resolvedAt: ticket.resolvedAt, loadedAtMs }}
                             onTicketRefresh={() => {
                                 setRefreshing(true);
                                 setRefreshVersion((value) => value + 1);

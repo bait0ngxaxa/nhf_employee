@@ -13,6 +13,8 @@ export interface CanonicalITTicketCommentInput {
     }[];
     /** Hashed only when true, so requests without it keep their existing hash. */
     readonly waitForRequester?: boolean;
+    /** Hashed only when true, like `waitForRequester`. */
+    readonly reopen?: boolean;
 }
 
 export function isITTicketCommentableStatus(status: ITTicketStatus): boolean {
@@ -21,24 +23,30 @@ export function isITTicketCommentableStatus(status: ITTicketStatus): boolean {
 
 /**
  * The status a new comment moves its Ticket to, or `null` when the comment
- * leaves the status alone. A requester's answer ends the wait by itself; an
- * operator changes the status only by asking and waiting.
+ * leaves the status alone. A requester's answer ends the wait by itself, and
+ * reopens a resolved Ticket only when they ask for it; an operator changes the
+ * status only by asking and waiting.
  */
 export function getITTicketStatusAfterComment(input: {
     readonly authorSide: ITTicketCommentKind;
     readonly status: ITTicketStatus;
     readonly waitForRequester: boolean;
+    readonly reopen: boolean;
 }): ITTicketStatus | null {
     if (input.authorSide === "OPERATOR") {
         return input.waitForRequester ? "WAITING_REQUESTER" : null;
     }
-    return input.status === "WAITING_REQUESTER" ? "IN_PROGRESS" : null;
+    const resumes = input.reopen ? input.status === "RESOLVED" : input.status === "WAITING_REQUESTER";
+    return resumes ? "IN_PROGRESS" : null;
 }
 
 export function createITTicketCommentRequestHash(
     input: CanonicalITTicketCommentInput,
 ): string {
-    const waiting = input.waitForRequester ? { waitForRequester: true } : {};
+    const flags = {
+        ...(input.waitForRequester ? { waitForRequester: true } : {}),
+        ...(input.reopen ? { reopen: true } : {}),
+    };
     const canonicalPayload = input.attachments?.length
         ? JSON.stringify({
             version: 2,
@@ -50,13 +58,13 @@ export function createITTicketCommentRequestHash(
                 originalName: attachment.originalName,
                 contentSha256: attachment.contentSha256,
             })),
-            ...waiting,
+            ...flags,
         })
         : JSON.stringify({
             ticketId: input.ticketId,
             authorSide: input.authorSide,
             body: input.body,
-            ...waiting,
+            ...flags,
         });
     return createHash("sha256").update(canonicalPayload).digest("hex");
 }

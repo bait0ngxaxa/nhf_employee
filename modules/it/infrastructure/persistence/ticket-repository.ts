@@ -12,6 +12,21 @@ export async function findITTicketForMutation(
     return tx.iTTicket.findUnique({ where: { id: ticketId } });
 }
 
+/** Resolved Tickets whose period ended at `resolvedAt <= cutoff`, longest overdue first. */
+export async function findExpiredResolvedITTicketIds(
+    tx: ITTicketPersistenceContext,
+    cutoff: Date,
+    take: number,
+): Promise<number[]> {
+    const tickets = await tx.iTTicket.findMany({
+        where: { status: "RESOLVED", resolvedAt: { lte: cutoff } },
+        orderBy: [{ resolvedAt: "asc" }, { id: "asc" }],
+        select: { id: true },
+        take,
+    });
+    return tickets.map(({ id }) => id);
+}
+
 export async function findITTicketCreationReplay(
     tx: ITTicketPersistenceContext,
     requesterUserId: number,

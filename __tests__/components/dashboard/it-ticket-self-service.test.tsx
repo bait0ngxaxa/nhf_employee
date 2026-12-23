@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { allowDashboardNavigation } from "@/lib/ui/dashboard-navigation-guard";
 import { ITTicketDetail, ITTicketSelfService } from "@/modules/it/client";
 import type { ITPresentationCapabilities, ITRequesterTicket } from "@/modules/it/client";
 
@@ -396,7 +397,9 @@ describe("IT Ticket requester detail", () => {
             expect(await screen.findByLabelText("ตอบกลับ")).toBeInTheDocument();
         } else {
             expect(screen.queryByLabelText("ตอบกลับ")).not.toBeInTheDocument();
-            expect(screen.getByText(/จึงอ่านบทสนทนาได้อย่างเดียว/)).toBeInTheDocument();
+            expect(screen.getByText(status === "RESOLVED"
+                ? /IT แจ้งว่าแก้ไขแล้ว ถ้ายังไม่หาย/
+                : /จึงอ่านบทสนทนาได้อย่างเดียว/)).toBeInTheDocument();
         }
     });
 
@@ -432,7 +435,7 @@ describe("IT Ticket requester detail", () => {
                     { type: "CREATED", id: 1, occurredAt: ticket.createdAt, actorDisplayName: "สมชาย" },
                     { type: "ASSIGNED", id: 2, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromAssigneeDisplayName: null, toAssigneeDisplayName: "วิชัย" },
                     { type: "UNASSIGNED", id: 3, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromAssigneeDisplayName: "วิชัย", toAssigneeDisplayName: null },
-                    { type: "STATUS_CHANGED", id: 4, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromStatus: "OPEN", toStatus: "IN_PROGRESS", resumedByRequester: false },
+                    { type: "STATUS_CHANGED", id: 4, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromStatus: "OPEN", toStatus: "IN_PROGRESS", actorSide: "OPERATOR" },
                     { type: "CATEGORY_CHANGED", id: 5, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromCategoryName: null, toCategoryName: "ระบบเครือข่าย" },
                 ])
                 : apiResponse({ success: true, ticket: ticketDetail });
@@ -479,10 +482,142 @@ describe("IT Ticket requester detail", () => {
                 : apiResponse({ success: true, ticket: { ...ticketDetail, status: "RESOLVED" } });
         });
         unmount();
-        render(<ITTicketDetail ticketId={19} canCommentOwnTickets />);
+        render(<ITTicketDetail ticketId={19} canCommentOwnTickets={false} />);
         expect(await screen.findByText(/สถานะ “แก้ไขแล้ว” จึงอ่านบทสนทนาได้อย่างเดียว/))
             .toBeInTheDocument();
         expect(screen.queryByLabelText("ตอบกลับ")).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "ยังไม่หาย" })).not.toBeInTheDocument();
+    });
+
+    describe("while resolved", () => {
+        const DAY_MS = 24 * 60 * 60 * 1000;
+        const daysAgo = (days: number): string => new Date(Date.now() - days * DAY_MS).toISOString();
+        const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === "POST");
+        const button = (name: string): HTMLElement => screen.getByRole("button", { name });
+
+        /** `answer` handles each message and returns the status the Ticket has afterwards. */
+        async function renderTicket(
+            initial: Partial<ITRequesterTicket>,
+            answer: () => { readonly response: Response | Error; readonly status?: ITRequesterTicket["status"] } =
+                () => ({ response: postedCommentResponse(false, "ยังเข้าไม่ได้ค่ะ"), status: "IN_PROGRESS" }),
+        ): Promise<void> {
+            let current = { ...ticketDetail, ...initial };
+            mockApiImplementation(async (input, init) => {
+                if (init?.method === "POST") {
+                    const { response, status } = answer();
+                    if (status) current = { ...current, status, resolvedAt: status === "IN_PROGRESS" ? null : current.resolvedAt };
+                    if (response instanceof Error) throw response;
+                    return response;
+                }
+                return String(input).includes("/activity")
+                    ? activityResponse()
+                    : apiResponse({ success: true, ticket: current });
+            });
+            render(<ITTicketDetail ticketId={19} canCommentOwnTickets />);
+            await screen.findByText("ยังไม่มีข้อความในบทสนทนา");
+        }
+        const openAndType = (): void => {
+            fireEvent.click(button("ยังไม่หาย"));
+            fireEvent.change(screen.getByLabelText("อาการที่ยังพบ"), { target: { value: " ยังเข้าไม่ได้ค่ะ " } });
+        };
+
+        it("says how long a reopen is possible, before and after the closing time", async () => {
+            await renderTicket({ status: "RESOLVED", resolvedAt: daysAgo(6) });
+            expect(screen.getByText(/แจ้งกลับได้ภายใน .+ หลังจากนั้นระบบจะปิดคำขอให้/)).toBeInTheDocument();
+            expect(screen.queryByText(/อ่านบทสนทนาได้อย่างเดียว/)).not.toBeInTheDocument();
+            cleanup();
+            await renderTicket({ status: "RESOLVED", resolvedAt: daysAgo(8) });
+            expect(screen.getByText(/แจ้งกลับได้ก่อนที่ระบบจะปิดคำขอ/)).toBeInTheDocument();
+            expect(button("ยังไม่หาย")).toBeEnabled();
+        });
+
+        it("opens and closes the form without losing focus or text", async () => {
+            await renderTicket({ status: "RESOLVED", resolvedAt: daysAgo(1) });
+            openAndType();
+            const field = screen.getByLabelText("อาการที่ยังพบ");
+            expect(field).toHaveFocus();
+            expect(screen.queryByRole("button", { name: "ยังไม่หาย" })).not.toBeInTheDocument();
+            expect(screen.getByLabelText("รูปภาพประกอบ (ไม่บังคับ)")).toBeEnabled();
+
+            button("ไม่ส่งแล้ว").focus();
+            fireEvent.click(button("ไม่ส่งแล้ว"));
+            expect(button("ยังไม่หาย")).toHaveFocus();
+            expect(screen.queryByText("ข้อความนี้ยังไม่ได้ส่ง")).not.toBeInTheDocument();
+            fireEvent.click(button("ยังไม่หาย"));
+            expect(screen.getByLabelText("อาการที่ยังพบ")).toHaveValue(" ยังเข้าไม่ได้ค่ะ ");
+            expect(posts()).toHaveLength(0);
+        });
+
+        it("reopens with one flagged message and then shows the ordinary form", async () => {
+            await renderTicket({ status: "RESOLVED", resolvedAt: daysAgo(1) });
+            openAndType();
+            button("ส่งและเปิดงานอีกครั้ง").focus();
+            fireEvent.click(button("ส่งและเปิดงานอีกครั้ง"));
+            const confirmation = await screen.findByText("ส่งข้อความแล้ว คำขอกลับไปเป็น “กำลังดำเนินการ”");
+            expect(confirmation.parentElement).toHaveFocus();
+            expect(JSON.parse(String(posts()[0]?.[1]?.body))).toEqual({ body: "ยังเข้าไม่ได้ค่ะ", reopen: true });
+
+            expect(await screen.findByLabelText("ตอบกลับ")).toHaveValue("");
+            expect(screen.getByText("กำลังดำเนินการ")).toBeInTheDocument();
+            expect(confirmation).toBeInTheDocument();
+            expect(screen.queryByRole("button", { name: "ยังไม่หาย" })).not.toBeInTheDocument();
+            await waitFor(() => expect(fetchMock.mock.calls.filter(([input]) =>
+                String(input).includes("/activity"))).toHaveLength(2));
+        });
+
+        it("retries an unconfirmed reopen with the same flag and key", async () => {
+            let sends = 0;
+            await renderTicket({ status: "RESOLVED", resolvedAt: daysAgo(1) }, () => {
+                sends += 1;
+                return sends === 1
+                    ? { response: new Error("network result uncertain"), status: "IN_PROGRESS" }
+                    : { response: postedCommentResponse(true, "ยังเข้าไม่ได้ค่ะ") };
+            });
+            openAndType();
+            fireEvent.click(button("ส่งและเปิดงานอีกครั้ง"));
+            fireEvent.click(await screen.findByRole("button", { name: "ส่งข้อความเดิมอีกครั้ง" }));
+            expect(await screen.findByText("ข้อความนี้ถูกส่งเรียบร้อยแล้ว")).toBeInTheDocument();
+            expect(await screen.findByLabelText("ตอบกลับ")).toBeInTheDocument();
+            const [first, second] = posts();
+            expect(second?.[1]?.body).toBe(first?.[1]?.body);
+            expect((second?.[1]?.headers as Headers).get("Idempotency-Key"))
+                .toBe((first?.[1]?.headers as Headers).get("Idempotency-Key"));
+        });
+
+        it("keeps the text readable when the Ticket closed first", async () => {
+            await renderTicket({ status: "RESOLVED", resolvedAt: daysAgo(8) }, () => ({
+                response: apiResponse({ success: false, error: "ปฏิเสธ", code: "INVALID_TRANSITION" }, 409),
+                status: "CLOSED",
+            }));
+            openAndType();
+            button("ส่งและเปิดงานอีกครั้ง").focus();
+            fireEvent.click(button("ส่งและเปิดงานอีกครั้ง"));
+            const unsent = await screen.findByLabelText("ข้อความนี้ยังไม่ได้ส่ง");
+            expect(unsent).toHaveValue(" ยังเข้าไม่ได้ค่ะ ");
+            expect(screen.getByRole("alert")).toHaveTextContent("สถานะคำขอเปลี่ยนไปแล้ว ข้อความนี้ยังไม่ได้ส่ง");
+            expect(screen.getByRole("alert").parentElement).toHaveFocus();
+            expect(screen.getByText(/ถ้ายังพบปัญหา กรุณาสร้างคำขอใหม่$/)).toBeInTheDocument();
+            expect(screen.queryByRole("button", { name: "ยังไม่หาย" })).not.toBeInTheDocument();
+        });
+
+        it("turns a refused reply into the text of a reopen", async () => {
+            await renderTicket({ status: "IN_PROGRESS", resolvedAt: daysAgo(0) }, () => ({
+                response: apiResponse({ success: false, error: "ปฏิเสธ", code: "TICKET_NOT_COMMENTABLE" }, 409),
+                status: "RESOLVED",
+            }));
+            fireEvent.change(screen.getByLabelText("ตอบกลับ"), { target: { value: "ยังไม่ได้เลยค่ะ" } });
+            fireEvent.click(button("ส่งข้อความ"));
+            expect(await screen.findByLabelText("ข้อความนี้ยังไม่ได้ส่ง")).toHaveValue("ยังไม่ได้เลยค่ะ");
+            fireEvent.click(button("ยังไม่หาย"));
+            expect(screen.getByLabelText("อาการที่ยังพบ")).toHaveValue("ยังไม่ได้เลยค่ะ");
+            expect(screen.queryByLabelText("ข้อความนี้ยังไม่ได้ส่ง")).not.toBeInTheDocument();
+        });
+
+        it.each(["CLOSED", "CANCELLED"] as const)("offers no reopen while %s", async (status) => {
+            await renderTicket({ status, resolvedAt: status === "CLOSED" ? daysAgo(8) : null });
+            expect(screen.queryByRole("button", { name: "ยังไม่หาย" })).not.toBeInTheDocument();
+            expect(screen.queryAllByText(/กรุณาสร้างคำขอใหม่/)).toHaveLength(status === "CLOSED" ? 1 : 0);
+        });
     });
 
     it("reuses the idempotency key after an uncertain retry of the same canonical body", async () => {
@@ -592,6 +727,36 @@ describe("IT Ticket requester detail", () => {
             expect(countRequests("/api/it/tickets/19")).toBe(1);
             expect(countRequests("/api/it/tickets/19/activity")).toBe(1);
         });
+    });
+
+    it.each(["TICKET_NOT_COMMENTABLE", "INVALID_TRANSITION"])("does not lock a message refused with %s", async (code) => {
+        let status = "IN_PROGRESS";
+        mockApiImplementation(async (input, init) => {
+            if (init?.method === "POST") {
+                status = "CANCELLED";
+                return apiResponse({ success: false, error: "ปฏิเสธ", code }, 409);
+            }
+            return String(input).includes("/activity")
+                ? activityResponse()
+                : apiResponse({ success: true, ticket: { ...ticketDetail, status } });
+        });
+        const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+        render(<ITTicketDetail ticketId={19} canCommentOwnTickets />);
+        fireEvent.change(await screen.findByLabelText("ตอบกลับ"), { target: { value: "ยังรออยู่ค่ะ" } });
+        const submit = screen.getByRole("button", { name: "ส่งข้อความ" });
+        submit.focus();
+        fireEvent.click(submit);
+
+        const unsent = await screen.findByLabelText("ข้อความนี้ยังไม่ได้ส่ง");
+        expect(unsent).toHaveValue("ยังรออยู่ค่ะ");
+        expect(unsent).toHaveAttribute("readonly");
+        const alert = screen.getByRole("alert");
+        expect(alert).toHaveTextContent("สถานะคำขอเปลี่ยนไปแล้ว ข้อความนี้ยังไม่ได้ส่ง");
+        expect(alert.parentElement).toHaveFocus();
+        expect(screen.queryByRole("button", { name: "ส่งข้อความเดิมอีกครั้ง" })).not.toBeInTheDocument();
+        expect(allowDashboardNavigation()).toBe(false);
+        expect(confirm).toHaveBeenCalledOnce();
+        confirm.mockRestore();
     });
 
     it("keeps the original body and idempotency key when the draft changes after uncertainty", async () => {

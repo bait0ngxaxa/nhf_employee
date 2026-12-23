@@ -22,6 +22,8 @@ export interface ParsedITTicketCommentHttpInput {
     readonly attachments: readonly ITTicketAttachmentSource[];
     /** Present only when an operator asks and waits in one step. */
     readonly waitForRequester?: true;
+    /** True only when a requester reopens a resolved Ticket. */
+    readonly reopen?: boolean;
 }
 
 export function getITTicketCommentMediaType(request: Request): ITTicketCommentMediaType {
@@ -42,6 +44,8 @@ export async function parseITTicketCommentHttpInput(
     const bodySchema = options.allowWaitForRequester
         ? createITOperatorTicketCommentBodySchema
         : createITTicketCommentBodySchema;
+    // Each side has one flag of its own and rejects the other's.
+    const flag = options.allowWaitForRequester ? "waitForRequester" : "reopen";
     if (mediaType === "json") {
         const result = await readRouteJsonBody(request, {
             maxBytes: IT_TICKET_COMMENT_MAX_REQUEST_BYTES,
@@ -84,20 +88,15 @@ export async function parseITTicketCommentHttpInput(
     }
 
     let bodyValue: string | null = null;
-    let waitForRequester = false;
+    let flagged = false;
     const attachments: ITTicketAttachmentSource[] = [];
     for (const [field, value] of formData.entries()) {
         if (field === "body" && typeof value === "string" && bodyValue === null) {
             bodyValue = value;
             continue;
         }
-        if (
-            field === "waitForRequester"
-            && options.allowWaitForRequester
-            && value === "true"
-            && !waitForRequester
-        ) {
-            waitForRequester = true;
+        if (field === flag && value === "true" && !flagged) {
+            flagged = true;
             continue;
         }
         if (field === "attachments" && typeof value !== "string") {
@@ -112,7 +111,7 @@ export async function parseITTicketCommentHttpInput(
     }
     const parsed = bodySchema.safeParse({
         body: bodyValue,
-        ...(waitForRequester ? { waitForRequester } : {}),
+        ...(flagged ? { [flag]: true } : {}),
     });
     if (!parsed.success) {
         return jsonError("กรุณาตรวจสอบข้อความตอบกลับ", 400, { success: false });

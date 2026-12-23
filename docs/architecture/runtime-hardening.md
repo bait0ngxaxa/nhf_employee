@@ -3113,7 +3113,7 @@ machine-to-machine routes are exempt, each with its reason in
 
 | Route | Reason |
 | --- | --- |
-| `POST /api/cron/notification-outbox`, `POST /api/cron/routine-scheduler` | Scheduler call authenticated by a shared secret; no browser Origin |
+| `POST /api/cron/notification-outbox`, `POST /api/cron/routine-scheduler`, `POST /api/cron/it-ticket-auto-close` | Scheduler call authenticated by a shared secret; no browser Origin |
 | `POST /api/auth/cleanup`, `POST /api/audit-logs/cleanup`, `POST /api/it/attachments/cleanup`, `POST /api/leave/attachments/cleanup` | Maintenance call authenticated by a shared secret; not called by browsers |
 | `POST /api/line/webhook` | Called by LINE servers, authenticated by the LINE HMAC signature |
 

@@ -1,10 +1,13 @@
 import {
+    getITTicketAutoCloseAt,
     IT_OPERATOR_QUEUE_MAX_LIMIT,
+    IT_TICKET_ACTIVITY_ACTOR_SIDES,
     IT_TICKET_STATUS_LABELS,
     IT_TICKET_PRIORITY_LABELS,
     IT_TICKET_TYPE_LABELS,
     type ITTicketCommentSubmission,
     type ITTicketAttachmentSummary,
+    type ITTicketActivityActorSide,
     type ITTicketActivityItem,
     type ITTicketActivityPage,
     type ITTicketConversationItem,
@@ -48,6 +51,27 @@ export const IT_TICKET_REPLY_RESUMES_HINT =
     `เมื่อคุณส่งข้อความ คำขอจะกลับไปเป็น “${IT_TICKET_STATUS_LABELS.IN_PROGRESS}”`;
 export const IT_TICKET_REPLY_RESUMED_MESSAGE =
     `ส่งข้อความแล้ว คำขอกลับไปเป็น “${IT_TICKET_STATUS_LABELS.IN_PROGRESS}”`;
+
+export const IT_TICKET_CLOSED_REQUESTER_HINT = "ถ้ายังพบปัญหา กรุณาสร้างคำขอใหม่";
+
+/** Tells a requester how long they can reopen a resolved Ticket; `nowMs` is the load time. */
+export function describeITTicketReopenPeriod(resolvedAt: string | null, nowMs: number): string {
+    const closesAt = resolvedAt === null ? null : getITTicketAutoCloseAt(new Date(resolvedAt));
+    return closesAt !== null && nowMs < closesAt.getTime()
+        ? `IT แจ้งว่าแก้ไขแล้ว ถ้ายังไม่หาย แจ้งกลับได้ภายใน ${formatITTicketDate(closesAt.toISOString())} หลังจากนั้นระบบจะปิดคำขอให้`
+        : "IT แจ้งว่าแก้ไขแล้ว ถ้ายังไม่หาย แจ้งกลับได้ก่อนที่ระบบจะปิดคำขอ";
+}
+
+/** Marks text that is still on screen although its form is gone. */
+export const IT_TICKET_UNSENT_MESSAGE_LABEL = "ข้อความนี้ยังไม่ได้ส่ง";
+export const IT_TICKET_MESSAGE_REFUSED_MESSAGE =
+    `สถานะคำขอเปลี่ยนไปแล้ว ${IT_TICKET_UNSENT_MESSAGE_LABEL}`;
+
+/** The Ticket's current status refused the message: the whole command rolled back. */
+export function isITTicketMessageRefusal(payload: unknown): boolean {
+    return isITTicketResponseRecord(payload)
+        && (payload.code === "INVALID_TRANSITION" || payload.code === "TICKET_NOT_COMMENTABLE");
+}
 
 /** Tells an operator that the requester wrote last. */
 export function getITTicketRequesterMessageLabel(
@@ -541,6 +565,10 @@ function isNullableITTicketStatus(value: unknown): value is ITTicketStatus | nul
     return value === null || isITTicketStatus(value);
 }
 
+function isActivityActorSide(value: unknown): value is ITTicketActivityActorSide {
+    return IT_TICKET_ACTIVITY_ACTOR_SIDES.some((side) => side === value);
+}
+
 function isNullableDisplayName(value: unknown): value is string | null {
     return value === null || typeof value === "string";
 }
@@ -603,7 +631,7 @@ export function parseITTicketActivityItem(value: unknown): ITTicketActivityItem 
     if (value.type === "STATUS_CHANGED") {
         if (!isNullableITTicketStatus(value.fromStatus)
             || !isNullableITTicketStatus(value.toStatus)
-            || typeof value.resumedByRequester !== "boolean") {
+            || !isActivityActorSide(value.actorSide)) {
             return null;
         }
         return {
@@ -611,7 +639,7 @@ export function parseITTicketActivityItem(value: unknown): ITTicketActivityItem 
             ...base,
             fromStatus: value.fromStatus,
             toStatus: value.toStatus,
-            resumedByRequester: value.resumedByRequester,
+            actorSide: value.actorSide,
         };
     }
     if (value.type === "CATEGORY_CHANGED") {
@@ -670,7 +698,11 @@ export function describeITTicketActivityItem(
                     : `นำ ${item.fromAssigneeDisplayName} ออกจากผู้รับผิดชอบ`;
             break;
         case "STATUS_CHANGED":
-            if (item.resumedByRequester) {
+            if (item.actorSide === "REQUESTER" && item.fromStatus === "RESOLVED") {
+                description = audience === "LIFF"
+                    ? "เปิดงานอีกครั้งตามที่คุณแจ้ง"
+                    : "เปิดงานอีกครั้ง เพราะผู้แจ้งยังพบปัญหา";
+            } else if (item.actorSide === "REQUESTER") {
                 description = audience === "LIFF"
                     ? "กลับมาดำเนินการหลังคุณตอบกลับ"
                     : "กลับมาดำเนินการหลังผู้แจ้งตอบ";
@@ -685,7 +717,7 @@ export function describeITTicketActivityItem(
             } else if (item.toStatus === "RESOLVED") {
                 description = "ทำเครื่องหมายว่าแก้ไขแล้ว";
             } else if (item.toStatus === "CLOSED") {
-                description = "ปิดงาน";
+                description = item.actorSide === "SYSTEM" ? "ปิดงานอัตโนมัติ" : "ปิดงาน";
             } else if (item.toStatus === "CANCELLED") {
                 description = "ยกเลิก";
             } else if (item.toStatus !== null) {
@@ -713,9 +745,10 @@ export function describeITTicketActivityActor(
     item: ITTicketActivityItem,
     audience: "DASHBOARD" | "LIFF",
 ): string {
+    if (item.type === "STATUS_CHANGED" && item.actorSide === "SYSTEM") return "ระบบ";
     if (audience === "DASHBOARD") return item.actorDisplayName;
     const actedByRequester = item.type === "CREATED"
-        || (item.type === "STATUS_CHANGED" && item.resumedByRequester);
+        || (item.type === "STATUS_CHANGED" && item.actorSide === "REQUESTER");
     return actedByRequester ? "คุณ" : "เจ้าหน้าที่ IT";
 }
 

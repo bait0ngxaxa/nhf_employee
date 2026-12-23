@@ -77,7 +77,7 @@ export const POST = withTrustedMutation(async (
 
         const result = await postITRequesterTicketComment(
             buildITAuthorizationContext(auth.user, auth.employeeId, "LIFF_SELF_SERVICE"),
-            { ticketId, body: parsed.body },
+            { ticketId, body: parsed.body, ...(parsed.reopen ? { reopen: true } : {}) },
             {
                 idempotencyKey: idempotencyKey.data,
                 attachments: parsed.attachments,

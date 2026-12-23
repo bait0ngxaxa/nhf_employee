@@ -55,9 +55,25 @@ import {
 import { isKeyboardFocusLost } from "./focus-recovery";
 import { ITTicketInitialAttachments } from "./ITTicketInitialAttachments";
 
+interface LoadedDetail {
+    readonly ticket: ITOperatorTicketDetail;
+    readonly loadedAtMs: number;
+}
+
 type DetailState =
-    | { readonly key: string; readonly kind: "loaded"; readonly ticket: ITOperatorTicketDetail; readonly loadedAtMs: number }
-    | { readonly key: string; readonly kind: "error"; readonly message: string };
+    | ({ readonly key: string; readonly kind: "loaded" } & LoadedDetail)
+    | {
+        readonly key: string;
+        readonly kind: "error";
+        readonly message: string;
+        /** Stays on screen when only a refresh failed and access did not change. */
+        readonly previous: LoadedDetail | null;
+    };
+
+function getKnownDetail(state: DetailState | null, ticketId: number): LoadedDetail | null {
+    const detail = state?.kind === "loaded" ? state : state?.previous ?? null;
+    return detail?.ticket.id === ticketId ? detail : null;
+}
 
 type ReferenceState =
     | { readonly key: number; readonly kind: "loaded"; readonly value: ITOperatorReferenceData }
@@ -110,13 +126,9 @@ export function ITTicketOperatorDetail({
 
     const detailKey = `${ticketId}:${refreshKey}`;
     const currentDetail = detailState?.key === detailKey ? detailState : null;
-    const previousTicket = detailState?.kind === "loaded" && detailState.ticket.id === ticketId
-        ? detailState.ticket
-        : null;
-    const ticket = currentDetail?.kind === "loaded"
-        ? currentDetail.ticket
-        : currentDetail?.kind === "error" ? null : previousTicket;
-    const loadedAtMs = detailState?.kind === "loaded" ? detailState.loadedAtMs : undefined;
+    // The page stays mounted when a refresh fails, so the conversation keeps its draft and confirmation.
+    const knownDetail = getKnownDetail(detailState, ticketId);
+    const ticket = knownDetail?.ticket ?? null;
     const detailError = currentDetail?.kind === "error" ? currentDetail.message : null;
     const loading = currentDetail === null;
     const currentReference = referenceState?.key === referenceRefreshKey ? referenceState : null;
@@ -125,22 +137,29 @@ export function ITTicketOperatorDetail({
 
     useEffect(() => {
         const controller = new AbortController();
+        const showError = (message: string, status?: number): void => setDetailState((current) => ({
+            key: detailKey,
+            kind: "error",
+            message,
+            previous: status === 401 || status === 403 || status === 404
+                ? null
+                : getKnownDetail(current, ticketId),
+        }));
         void fetch(API_ROUTES.itOperatorTickets.byId(ticketId), { signal: controller.signal })
             .then(async (response) => {
                 const payload: unknown = await response.json().catch(() => null);
-                if (!response.ok) throw new Error(readITOperatorError(payload, response.status, "detail"));
+                if (controller.signal.aborted) return;
+                if (!response.ok) {
+                    showError(readITOperatorError(payload, response.status, "detail"), response.status);
+                    return;
+                }
                 if (!isITTicketResponseRecord(payload) || payload.success !== true) {
                     throw new Error("ข้อมูล Ticket ไม่ถูกต้อง กรุณาลองอีกครั้ง");
                 }
                 const parsed = parseITOperatorTicketDetail(payload.ticket);
                 if (parsed === null) throw new Error("ข้อมูล Ticket ไม่ถูกต้อง กรุณาลองอีกครั้ง");
-                if (controller.signal.aborted) return;
                 if (parsed.version < requiredVersionRef.current) {
-                    setDetailState({
-                        key: detailKey,
-                        kind: "error",
-                        message: "ข้อมูล Ticket ยังไม่ตรงกับผลการบันทึกล่าสุด กรุณาโหลดข้อมูลใหม่",
-                    });
+                    showError("ข้อมูล Ticket ยังไม่ตรงกับผลการบันทึกล่าสุด กรุณาโหลดข้อมูลใหม่");
                     return;
                 }
                 requiredVersionRef.current = 0;
@@ -148,13 +167,9 @@ export function ITTicketOperatorDetail({
             })
             .catch((cause: unknown) => {
                 if (controller.signal.aborted) return;
-                setDetailState({
-                    key: detailKey,
-                    kind: "error",
-                    message: cause instanceof Error
-                        ? cause.message
-                        : readITOperatorError(null, 500, "detail"),
-                });
+                showError(cause instanceof Error
+                    ? cause.message
+                    : readITOperatorError(null, 500, "detail"));
             });
         return () => controller.abort();
     }, [ticketId, detailKey]);
@@ -192,6 +207,14 @@ export function ITTicketOperatorDetail({
     }, [busy, loading]);
 
     const refreshTicket = (): void => setRefreshKey((current) => current + 1);
+    // The pressed button is gone while loading.
+    const retryRefresh = (): void => {
+        mutationFocusRef.current = {
+            trigger: null,
+            fallback: canManage ? nextStepHeadingRef : terminalTransitionFallbackRef,
+        };
+        refreshTicket();
+    };
 
     const dropTriageDraftField = (field: "assigneeUserId" | "categoryId"): void =>
         setTriageDraft(({ value, savedInVersion }) => ({
@@ -205,7 +228,7 @@ export function ITTicketOperatorDetail({
         successMessage: string,
         onConfirmed?: (savedVersion: number) => void,
     ): Promise<MutationOutcome> => {
-        if (!ticket || loading || inFlightRef.current || mutationReviewReason !== null || mutationAccessDenied) {
+        if (!ticket || loading || detailError !== null || inFlightRef.current || mutationReviewReason !== null || mutationAccessDenied) {
             return "FAILED";
         }
         inFlightRef.current = true;
@@ -281,7 +304,7 @@ export function ITTicketOperatorDetail({
     };
 
     const canManage = capabilities.canManageTickets && !mutationAccessDenied;
-    const actionsDisabled = busy || loading || mutationReviewReason !== null || !ticket;
+    const actionsDisabled = busy || loading || detailError !== null || mutationReviewReason !== null || !ticket;
     // A saved draft stays on screen until the Ticket that contains it arrives.
     const triageDraftValue = ticket !== null
         && triageDraft.savedInVersion !== null
@@ -412,7 +435,7 @@ export function ITTicketOperatorDetail({
                     </div>
                 ) : null}
 
-                {!loading && detailError ? (
+                {detailError && !ticket ? (
                     <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100">
                         <div className="flex gap-3">
                             <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -425,7 +448,7 @@ export function ITTicketOperatorDetail({
                     </div>
                 ) : null}
 
-                {!detailError && ticket ? (
+                {knownDetail && ticket ? (
                     <>
                         <header className="space-y-2">
                             <h1 ref={terminalTransitionFallbackRef} data-page-heading tabIndex={-1} className="rounded-sm text-2xl font-bold leading-tight tracking-tight text-content-heading outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:text-3xl">
@@ -434,7 +457,7 @@ export function ITTicketOperatorDetail({
                             <p className="text-sm leading-6 text-content-secondary">
                                 #{ticket.id} · {IT_TICKET_TYPE_LABELS[ticket.type]} · <WordSafeName value={ticket.requester.displayName} />
                                 {" · "}{ticket.requester.departmentNameSnapshot ?? "ไม่ระบุแผนก"}
-                                {" · "}<span className="whitespace-nowrap">แจ้งมาแล้ว {formatITTicketElapsed(ticket.createdAt, loadedAtMs)}</span>
+                                {" · "}<span className="whitespace-nowrap">แจ้งมาแล้ว {formatITTicketElapsed(ticket.createdAt, knownDetail.loadedAtMs)}</span>
                             </p>
                             <div className="flex flex-wrap items-center gap-2">
                                 <ITTicketStatusBadge status={ticket.status} />
@@ -442,7 +465,7 @@ export function ITTicketOperatorDetail({
                             </div>
                         </header>
 
-                        {mutationReviewReason !== null ? (
+                        {mutationReviewReason !== null && detailError === null ? (
                             <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
                                 <p>
                                     {mutationReviewReason === "CONCURRENT_CHANGE"
@@ -503,10 +526,26 @@ export function ITTicketOperatorDetail({
                                 </Card>
 
                                 <section aria-label="ดำเนินการกับ Ticket" className="space-y-4 @4xl:col-start-2 @4xl:row-span-3 @4xl:row-start-1">
+                                    {detailError ? (
+                                        <div role="alert" className="space-y-3 rounded-lg border border-status-danger-border bg-status-danger-surface px-4 py-3 text-sm leading-6 text-status-danger-strong">
+                                            <div className="flex gap-3">
+                                                <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+                                                <div className="min-w-0">
+                                                    <p className="font-medium">ยังโหลดข้อมูลล่าสุดไม่ได้ การดำเนินการถูกพักไว้จนกว่าจะโหลดสำเร็จ</p>
+                                                    <p>{detailError}</p>
+                                                </div>
+                                            </div>
+                                            <Button type="button" variant="outline" onClick={retryRefresh}>
+                                                <RefreshCw aria-hidden="true" />
+                                                โหลดอีกครั้ง
+                                            </Button>
+                                        </div>
+                                    ) : null}
                                     {canManage ? (
                                         <>
                                             <ITTicketNextStep
                                                 ticket={ticket}
+                                                loadedAtMs={knownDetail.loadedAtMs}
                                                 canComment={capabilities.canCommentAllTickets}
                                                 disabled={actionsDisabled}
                                                 headingRef={nextStepHeadingRef}

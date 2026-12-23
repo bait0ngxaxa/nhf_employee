@@ -231,7 +231,7 @@ describe("IT requester LIFF API adapter", () => {
     });
 
     it("sends comment evidence with the caller's stable idempotency key", async () => {
-        apiPostMock.mockResolvedValueOnce(success({
+        apiPostMock.mockResolvedValue(success({
             success: true,
             replayed: false,
             comment: {
@@ -252,6 +252,15 @@ describe("IT requester LIFF API adapter", () => {
             { body: "ยังพบปัญหา" },
             expect.objectContaining({ headers: { "Idempotency-Key": "comment-key" } }),
         );
+
+        await postLiffITTicketComment(42, "ยังพบปัญหา", [], "comment-key", true);
+        expect(apiPostMock.mock.lastCall?.[1]).toEqual({ body: "ยังพบปัญหา", reopen: true });
+        await postLiffITTicketComment(
+            42, "ยังพบปัญหา", [new File(["x"], "จอ.png", { type: "image/png" })], "comment-key", true,
+        );
+        const form = apiPostMock.mock.lastCall?.[1] as FormData;
+        expect([...form.keys()]).toEqual(["body", "reopen", "attachments"]);
+        expect(form.get("reopen")).toBe("true");
     });
 
     it("loads private evidence through the authenticated no-store LIFF route and retries safe reads after recovery", async () => {

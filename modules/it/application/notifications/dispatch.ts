@@ -113,7 +113,7 @@ function assertSourceMatchesPayload(
     source: ITTicketNotificationSource,
     payload: ITTicketNotificationPayloadV1,
     type: ITTicketNotificationOutboxType,
-): number {
+): number | null {
     if (source.fact.ticketId !== payload.ticketId) {
         throw new ITTicketNotificationSourceMismatchError(
             `${type} source Ticket mismatch`,
@@ -202,7 +202,7 @@ async function isPriorityEscalationStillCurrent(
 async function isCurrentlyApplicable(
     tx: Prisma.TransactionClient,
     payload: ITTicketNotificationPayloadV1,
-    sourceActorUserId: number,
+    sourceActorUserId: number | null,
 ): Promise<boolean> {
     if (sourceActorUserId === payload.recipientUserId) return false;
 

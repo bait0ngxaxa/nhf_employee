@@ -76,14 +76,11 @@ export function createITTicketAssignmentAudit(
     });
 }
 
-export function createITTicketStatusAudit(
-    tx: Prisma.TransactionClient,
-    context: ITAuthorizationContext,
-    requestMetadata: ITCommandRequestMetadata | undefined,
-    before: Pick<ITTicketRecord, "id" | "status" | "resolvedAt">,
+function toStatusAuditDetails(
+    before: Pick<ITTicketRecord, "status" | "resolvedAt">,
     after: Pick<ITTicketRecord, "status" | "resolvedAt">,
-): Promise<void> {
-    return appendITTicketAudit(tx, "TICKET_STATUS_CHANGE", before.id, context, requestMetadata, {
+): AuditDetails {
+    return {
         before: {
             status: before.status,
             resolvedAt: before.resolvedAt?.toISOString() ?? null,
@@ -91,6 +88,40 @@ export function createITTicketStatusAudit(
         after: {
             status: after.status,
             resolvedAt: after.resolvedAt?.toISOString() ?? null,
+        },
+    };
+}
+
+export function createITTicketStatusAudit(
+    tx: Prisma.TransactionClient,
+    context: ITAuthorizationContext,
+    requestMetadata: ITCommandRequestMetadata | undefined,
+    before: Pick<ITTicketRecord, "id" | "status" | "resolvedAt">,
+    after: Pick<ITTicketRecord, "status" | "resolvedAt">,
+): Promise<void> {
+    return appendITTicketAudit(
+        tx,
+        "TICKET_STATUS_CHANGE",
+        before.id,
+        context,
+        requestMetadata,
+        toStatusAuditDetails(before, after),
+    );
+}
+
+/** The system closed the Ticket, so the record names no user, request, or address. */
+export function createITTicketAutoCloseAudit(
+    tx: Prisma.TransactionClient,
+    before: Pick<ITTicketRecord, "id" | "status" | "resolvedAt">,
+    after: Pick<ITTicketRecord, "status" | "resolvedAt">,
+): Promise<void> {
+    return appendAuditInTransaction(tx, {
+        action: "TICKET_STATUS_CHANGE",
+        entityType: "ITTicket",
+        entityId: before.id,
+        details: {
+            ...toStatusAuditDetails(before, after),
+            metadata: { channel: "SYSTEM", change: "AUTO_CLOSE" },
         },
     });
 }

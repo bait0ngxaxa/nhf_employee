@@ -793,7 +793,12 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         expect(inbox[0]?.message).not.toContain("รายละเอียดส่วนตัว");
     });
 
-    it.each([true, false])("announces a reply that resumes once per channel (assigned: %s)", async (assigned) => {
+    it.each([
+        [true, "WAITING_REQUESTER"],
+        [false, "WAITING_REQUESTER"],
+        [true, "RESOLVED"],
+        [false, "RESOLVED"],
+    ] as const)("announces the requester's message once per channel (assigned: %s, from %s)", async (assigned, from) => {
         const fixture = await createTicketFixture("resume-reply");
         const operator = await createOperator(fixture, "resume-reply-operator");
         const colleague = await createOperator(fixture, "resume-reply-colleague");
@@ -813,18 +818,18 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         await moveITTicketStatus(operator.context, {
             ticketId: created.ticket.id,
             expectedVersion: ready.ticket.version,
-            targetStatus: "WAITING_REQUESTER",
+            targetStatus: from,
         });
         const waitingRows = [
             ...await getOutboxRows(created.ticket.id),
             ...await getLineOutboxRows(created.ticket.id),
         ].filter(({ payload }) => payload.event === "WAITING_REQUESTER");
-        expect(waitingRows).toHaveLength(2);
+        expect(waitingRows).toHaveLength(from === "WAITING_REQUESTER" ? 2 : 0);
         const before = new Set((await getTicketChannelOutboxIdentity(created.ticket.id)).map(({ id }) => id));
 
         await postITRequesterTicketComment(
             fixture.requester.context,
-            { ticketId: created.ticket.id, body: "ตอบคำถามแล้วค่ะ" },
+            { ticketId: created.ticket.id, body: "ตอบคำถามแล้วค่ะ", reopen: from === "RESOLVED" },
             { idempotencyKey: nextFixtureKey("resume-reply") },
         );
 

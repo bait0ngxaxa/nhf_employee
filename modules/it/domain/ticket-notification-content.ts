@@ -1,3 +1,4 @@
+import { IT_TICKET_AUTO_CLOSE_DAYS } from "../contracts";
 import type { ITTicketNotificationPayloadV1 } from "./ticket-notification";
 
 const TICKET_COPY = {
@@ -6,7 +7,7 @@ const TICKET_COPY = {
     OPERATOR_COMMENTED: { title: "IT ตอบกลับ Ticket ของคุณ", summary: "มีข้อความตอบกลับใหม่จาก IT" },
     REQUESTER_COMMENTED: { title: "ผู้ขอส่งข้อความใหม่ใน Ticket IT", summary: "มีข้อความใหม่จากผู้ขอ" },
     WAITING_REQUESTER: { title: "Ticket IT รอข้อมูลเพิ่มเติมจากคุณ", summary: "กรุณาให้ข้อมูลเพิ่มเติมเพื่อให้ IT ดำเนินการต่อ" },
-    RESOLVED: { title: "Ticket IT ได้รับการแก้ไขแล้ว", summary: "ตรวจสอบผลการแก้ไขได้ในรายละเอียด Ticket" },
+    RESOLVED: { title: "Ticket IT ได้รับการแก้ไขแล้ว", summary: `ถ้ายังไม่หาย แจ้งกลับได้ในรายละเอียด Ticket ภายใน ${IT_TICKET_AUTO_CLOSE_DAYS} วัน` },
     CANCELLED: { title: "Ticket IT ถูกยกเลิก", summary: "IT ยกเลิกคำขอนี้ ดูเหตุผลได้ในรายละเอียด Ticket" },
     PRIORITY_ESCALATED: { title: "Ticket IT ถูกยกระดับความสำคัญ", summary: "Priority เพิ่มขึ้น" },
 } as const;

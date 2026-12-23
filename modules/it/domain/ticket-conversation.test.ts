@@ -22,17 +22,28 @@ describe("IT Ticket conversation policy", () => {
         ["REQUESTER", "OPEN", null],
         ["REQUESTER", "IN_PROGRESS", null],
         ["REQUESTER", "WAITING_REQUESTER", "IN_PROGRESS"],
+        ["REQUESTER", "RESOLVED", null],
         ["OPERATOR", "OPEN", null],
         ["OPERATOR", "IN_PROGRESS", null],
         ["OPERATOR", "WAITING_REQUESTER", null],
     ] as const)("moves a Ticket after a %s comment while %s to %s", (authorSide, status, expected) => {
-        expect(getITTicketStatusAfterComment({ authorSide, status, waitForRequester: false })).toBe(expected);
+        expect(getITTicketStatusAfterComment({ authorSide, status, waitForRequester: false, reopen: false })).toBe(expected);
     });
 
     it("waits for the requester only when an operator asks", () => {
         expect(getITTicketStatusAfterComment({
-            authorSide: "OPERATOR", status: "IN_PROGRESS", waitForRequester: true,
+            authorSide: "OPERATOR", status: "IN_PROGRESS", waitForRequester: true, reopen: false,
         })).toBe("WAITING_REQUESTER");
+    });
+
+    it("reopens only a resolved Ticket, and only for the requester", () => {
+        const statuses = ["OPEN", "IN_PROGRESS", "WAITING_REQUESTER", "RESOLVED", "CLOSED", "CANCELLED"] as const;
+        for (const authorSide of ["REQUESTER", "OPERATOR"] as const) {
+            for (const status of statuses) {
+                expect(getITTicketStatusAfterComment({ authorSide, status, waitForRequester: false, reopen: true }))
+                    .toBe(authorSide === "REQUESTER" && status === "RESOLVED" ? "IN_PROGRESS" : null);
+            }
+        }
     });
 
     it("hashes canonical comment context including Ticket and author side", () => {
@@ -57,13 +68,17 @@ describe("IT Ticket conversation policy", () => {
             .not.toBe(hash);
     });
 
-    it("hashes the wait flag only when it is true, with and without images", () => {
+    it("hashes a flag only when it is true, with and without images", () => {
         const base = { ticketId: 19, authorSide: "OPERATOR" as const, body: "ขอรุ่นเครื่องพิมพ์ค่ะ" };
         const attachments = [{ originalName: "หลักฐาน.jpg", contentSha256: "a".repeat(64) }];
         for (const input of [base, { ...base, attachments }]) {
             const plain = createITTicketCommentRequestHash(input);
             expect(createITTicketCommentRequestHash({ ...input, waitForRequester: false })).toBe(plain);
             expect(createITTicketCommentRequestHash({ ...input, waitForRequester: true })).not.toBe(plain);
+            expect(createITTicketCommentRequestHash({ ...input, reopen: false })).toBe(plain);
+            expect(createITTicketCommentRequestHash({ ...input, reopen: true })).not.toBe(plain);
+            expect(createITTicketCommentRequestHash({ ...input, reopen: true }))
+                .not.toBe(createITTicketCommentRequestHash({ ...input, waitForRequester: true }));
         }
         // Recorded before the flag existed; a deploy must keep replaying these requests.
         expect(createITTicketCommentRequestHash({ ...base, attachments })).toBe(

@@ -322,7 +322,8 @@ model ITTicketCategory {
 model ITTicketEvent {
   id                   Int               @id @default(autoincrement())
   ticketId             Int
-  actorUserId          Int
+  /// Null means the system; only automatic closure writes it.
+  actorUserId          Int?
   kind                 ITTicketEventKind
   fromStatus           ITTicketStatus?
   toStatus             ITTicketStatus?
@@ -336,7 +337,7 @@ model ITTicketEvent {
   occurredAt           DateTime          @default(now())
 
   ticket       ITTicket         @relation(fields: [ticketId], references: [id], onDelete: Restrict)
-  actor        User             @relation("ITTicketEventActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  actor        User?            @relation("ITTicketEventActor", fields: [actorUserId], references: [id], onDelete: Restrict)
   fromAssignee User?            @relation("ITTicketEventFromAssignee", fields: [fromAssigneeUserId], references: [id], onDelete: Restrict)
   toAssignee   User?            @relation("ITTicketEventToAssignee", fields: [toAssigneeUserId], references: [id], onDelete: Restrict)
   fromCategory ITTicketCategory? @relation("ITTicketEventFromCategory", fields: [fromCategoryId], references: [id], onDelete: Restrict)

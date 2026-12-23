@@ -255,7 +255,7 @@ Leave notification ใช้ **in-app และ email** ผ่าน Leave notif
 
 crontab ของ maintenance/cron endpoint รันบนเครื่องเดียวกับแอปและเรียก `http://127.0.0.1:3000` โดยตรง ไม่เรียกผ่าน public domain เพราะ endpoint เหล่านี้ถูกปิดจากภายนอกที่ Cloudflare Tunnel (ดู [Scheduled Maintenance](#scheduled-maintenance)) ส่วน link ใน notification ใช้ `PUBLIC_APPROVE_URL` ไม่ใช่ Host ของ request ที่ cron ส่งมา
 
-Shared secret ของ maintenance/cron endpoint ทุกตัว (`AUTH_CLEANUP_SECRET`, `AUDIT_LOG_CLEANUP_SECRET`, `IT_ATTACHMENT_CLEANUP_SECRET`, `LEAVE_ATTACHMENT_CLEANUP_SECRET`, `NOTIFICATION_OUTBOX_CRON_SECRET`, `ROUTINE_SCHEDULER_CRON_SECRET`) ต้องยาว **อย่างน้อย 32 ตัวอักษรหลัง trim**; ค่าที่สั้นกว่าถือว่ายังไม่ได้กำหนดและ endpoint ตอบ `503` เช่นเดียวกับ `AUTH_ACCESS_TOKEN_SECRET` ที่ต้องยาวอย่างน้อย 32 ตัวอักษร มิฉะนั้นการออกและตรวจ access token จะล้มเหลว ใช้เช่น `openssl rand -base64 48` สร้างค่าใหม่
+Shared secret ของ maintenance/cron endpoint ทุกตัว (`AUTH_CLEANUP_SECRET`, `AUDIT_LOG_CLEANUP_SECRET`, `IT_ATTACHMENT_CLEANUP_SECRET`, `LEAVE_ATTACHMENT_CLEANUP_SECRET`, `NOTIFICATION_OUTBOX_CRON_SECRET`, `ROUTINE_SCHEDULER_CRON_SECRET`, `IT_TICKET_AUTO_CLOSE_CRON_SECRET`) ต้องยาว **อย่างน้อย 32 ตัวอักษรหลัง trim**; ค่าที่สั้นกว่าถือว่ายังไม่ได้กำหนดและ endpoint ตอบ `503` เช่นเดียวกับ `AUTH_ACCESS_TOKEN_SECRET` ที่ต้องยาวอย่างน้อย 32 ตัวอักษร มิฉะนั้นการออกและตรวจ access token จะล้มเหลว ใช้เช่น `openssl rand -base64 48` สร้างค่าใหม่
 
 ## 3. LINE Developers Console checklist
 
@@ -926,6 +926,7 @@ cron process ไม่ได้โหลด `.env` ของ Next.js อัต�
 ```dotenv
 ROUTINE_SCHEDULER_CRON_SECRET="replace-with-production-secret"
 NOTIFICATION_OUTBOX_CRON_SECRET="replace-with-production-secret"
+IT_TICKET_AUTO_CLOSE_CRON_SECRET="replace-with-production-secret"
 AUDIT_LOG_CLEANUP_SECRET="replace-with-production-secret"
 AUTH_CLEANUP_SECRET="replace-with-production-secret"
 LEAVE_ATTACHMENT_CLEANUP_SECRET="replace-with-production-secret"
@@ -964,6 +965,49 @@ Worker ส่งซ้ำสูงสุด 3 ครั้ง โดย backoff 
 
 Routine scheduler กับ outbox worker เริ่มในนาทีเดียวกันได้ หาก worker ทำงานก่อน scheduler enqueue รายการใหม่ รายการนั้นจะถูก
 process ในรอบถัดไป โดยอาจช้าสูงสุดประมาณ 1 นาที
+
+### ปิด IT Ticket ที่แก้ไขแล้วครบ 7 วัน — ทุกชั่วโมง
+
+```cron
+17 * * * * . /etc/employee_nhf/cron.env && curl --fail --silent --show-error --max-time 300 --request POST --header "x-it-ticket-secret: $IT_TICKET_AUTO_CLOSE_CRON_SECRET" "http://127.0.0.1:3000/api/cron/it-ticket-auto-close"
+```
+
+ห้ามเพิ่มบรรทัดนี้พร้อมการ deploy ครั้งแรก ให้ทำตาม[ลำดับการเปิดใช้](#ลำดับการเปิดใช้การปิด-it-ticket-อัตโนมัติ)
+
+| เงื่อนไข | ผลที่คาดหวัง |
+| --- | --- |
+| secret ไม่ได้ตั้งหรือสั้นกว่า 32 ตัวอักษร | HTTP `503` |
+| header `x-it-ticket-secret` ไม่ตรง | HTTP `403` |
+| ทำงานครบ | HTTP `200`, `success: true` และ `considered`, `closed`, `skipped`, `errors: 0` |
+| บาง Ticket ปิดไม่สำเร็จ | HTTP `500`, `success: false` และ counters เดิม Ticket อื่นในรอบเดียวกันปิดตามปกติ |
+
+- เลือก Ticket ที่ `RESOLVED` มาอย่างน้อย 7 วัน รอบละไม่เกิน 200 รายการ ที่เหลือทำในรอบถัดไป
+- `skipped` คือ Ticket ที่ถูกเปิดอีกครั้ง ปิด หรือแก้ไขโดยคนอื่นระหว่างรอบ ไม่ใช่ข้อผิดพลาด
+- เรียกซ้ำหรือซ้อนกันได้โดยไม่ปิดซ้ำ แต่ให้มี owner เดียวเหมือน job อื่น
+- log ของแอปมีเฉพาะ ID ของ Ticket และชนิดของ error
+- ไม่ส่งการแจ้งเตือน และไม่เกี่ยวกับ notification outbox
+
+#### ลำดับการเปิดใช้การปิด IT Ticket อัตโนมัติ
+
+1. **Deploy:** backup ฐานข้อมูล ตั้ง `IT_TICKET_AUTO_CLOSE_CRON_SECRET` ใน environment ของ Next.js และ `cron.env` รัน `npx prisma migrate deploy` แล้ว deploy ตาม[หัวข้อ 9](#9-ลำดับการ-deploy-production-และ-liff-gate-ที่ต้องผ่าน) migration `20261223090000_it_ticket_system_event_actor` ทำให้ `it_ticket_events.actorUserId` เป็นค่าว่างได้ ไม่แก้ข้อมูลเดิม
+2. **ดูว่ารอบแรกจะปิดกี่รายการ** ด้วยคำสั่งอ่านอย่างเดียว:
+
+   ```sql
+   SELECT COUNT(*) AS due, MIN(resolvedAt) AS oldest
+   FROM it_tickets
+   WHERE status = 'RESOLVED' AND resolvedAt <= UTC_TIMESTAMP(3) - INTERVAL 7 DAY;
+   ```
+
+3. **รอ 7 วันหลัง deploy แล้วจึงเพิ่มบรรทัด crontab** Ticket ที่แก้ไขแล้วนานก่อน deploy ครบกำหนดทันที การรอทำให้ผู้แจ้งได้ใช้ปุ่ม `ยังไม่หาย` ก่อน รันคำสั่งในข้อ 2 อีกครั้งก่อนเพิ่ม
+4. **Smoke test** บนเครื่อง origin เมื่อถึงเวลาเปิดใช้ คำสั่งแรกต้องได้ `403` และไม่ปิดอะไร คำสั่งที่สอง **ปิด Ticket ที่ครบกำหนดจริง** ต้องได้ `200` และ `errors: 0`:
+
+   ```bash
+   curl --silent --output /dev/null --write-out '%{http_code}\n' --request POST --header "x-it-ticket-secret: wrong" "http://127.0.0.1:3000/api/cron/it-ticket-auto-close"
+   set -a; . /etc/employee_nhf/cron.env; set +a
+   curl --fail --silent --show-error --max-time 300 --request POST --header "x-it-ticket-secret: $IT_TICKET_AUTO_CLOSE_CRON_SECRET" "http://127.0.0.1:3000/api/cron/it-ticket-auto-close"
+   ```
+
+**Rollback:** ลบบรรทัด crontab ก่อนเสมอ แล้วจึงย้อนแอปถ้าจำเป็น คง migration ไว้ หลังปิดอัตโนมัติครั้งแรก build เก่าอ่านกิจกรรมของ Ticket เหล่านั้นไม่ได้ เพราะคาดว่าทุกเหตุการณ์มีผู้ดำเนินการ จึงควรแก้ไปข้างหน้าแทนการย้อน Ticket ที่ปิดแล้วเปิดกลับไม่ได้ ผู้แจ้งต้องสร้างคำขอใหม่
 
 ### Audit log cleanup — วันละครั้ง
 
@@ -1022,7 +1066,7 @@ curl --fail --silent --show-error --request POST --header "x-cleanup-secret: $IT
 ตัวอย่างนี้คงเวลา dry-run `02:45` และ cleanup `03:00` จาก [Storage and attachment operations](./storage-and-attachments.md). Job ต้องมี external owner และใช้ `POST` กับ header `x-cleanup-secret`; ทำงานเฉพาะ `.uploads/private/it/` และห้ามเปิดเผยชื่อไฟล์, storage key หรือ private path. Secret ไม่ได้ตั้งจะตอบ `503`; secret ผิดจะตอบ `403`. รายละเอียดการคัดเลือก orphan และข้อจำกัด storage อยู่ในเอกสาร storage ข้างต้น
 
 ทุก endpoint ตอบ `503` เมื่อไม่ได้ตั้ง secret หรือ secret สั้นกว่า 32 ตัวอักษรหลัง trim และ `403` เมื่อ header secret ไม่ตรง
-(เทียบแบบ constant-time ใน `lib/security/shared-secret.ts`) Routine scheduler ตอบ `500` พร้อม
+(เทียบแบบ constant-time ใน `lib/security/shared-secret.ts`) Routine scheduler และการปิด IT Ticket อัตโนมัติตอบ `500` พร้อม
 counters เมื่อบางรายการทำงานไม่สำเร็จ `curl --fail` จึงทำให้ cron run นั้นล้มและสามารถแจ้งเตือนผ่านระบบ monitoring ภายนอกได้
 
 ### ลำดับ cutover: cron ผ่าน loopback และปิด endpoint จากภายนอก
@@ -1042,7 +1086,8 @@ public domain จะได้ `404` ทุกรอบ และถ้า deploy
    sudo bash -s -- <ENV_FILE> <<'SH'
    f="$1"
    for v in AUTH_ACCESS_TOKEN_SECRET AUTH_CLEANUP_SECRET AUDIT_LOG_CLEANUP_SECRET IT_ATTACHMENT_CLEANUP_SECRET \
-            LEAVE_ATTACHMENT_CLEANUP_SECRET NOTIFICATION_OUTBOX_CRON_SECRET ROUTINE_SCHEDULER_CRON_SECRET; do
+            LEAVE_ATTACHMENT_CLEANUP_SECRET NOTIFICATION_OUTBOX_CRON_SECRET ROUTINE_SCHEDULER_CRON_SECRET \
+            IT_TICKET_AUTO_CLOSE_CRON_SECRET; do
      line="$(grep -E "^[[:space:]]*(export[[:space:]]+)?${v}[[:space:]]*=" "$f" | tail -n 1)"
      val="${line#*=}"
      val="$(printf '%s' "$val" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
@@ -1074,6 +1119,9 @@ public domain จะได้ `404` ทุกรอบ และถ้า deploy
    curl --fail --silent --show-error --request POST --header "x-cleanup-secret: $IT_ATTACHMENT_CLEANUP_SECRET" "http://127.0.0.1:3000/api/it/attachments/cleanup?dryRun=true"
    ```
 
+   `cron/it-ticket-auto-close` ปิด Ticket จริงและไม่มี dry-run จึงไม่อยู่ในรายการนี้ ให้ทำตาม
+   [ลำดับการเปิดใช้](#ลำดับการเปิดใช้การปิด-it-ticket-อัตโนมัติ)
+
    `auth/cleanup` และ `audit-logs/cleanup` ไม่มี dry-run และลบข้อมูลตาม retention จริงเมื่อเรียก ให้ตรวจจากผลรอบ
    ตามตารางเวลาครั้งถัดไป หรือเรียกด้วยมือเฉพาะเมื่อยอมรับให้ cleanup รอบนั้นทำงานก่อนเวลา
 4. **แก้ `cloudflared` config** เพิ่ม rule denylist ไว้ก่อน rule หลักของ hostname ตาม
@@ -1081,7 +1129,7 @@ public domain จะได้ `404` ทุกรอบ และถ้า deploy
    ไว้สำหรับ rollback จากนั้นรัน `cloudflared tunnel ingress validate` และ `cloudflared tunnel ingress rule <url>` ให้ได้ผล
    ตามที่ระบุ แล้วจึง `sudo systemctl restart cloudflared`
 5. **ทดสอบจากภายนอก** (network ที่ไม่ใช่ origin) ตาม
-   [Cloudflare Tunnel §9](./cloudflare-tunnel.md#9-การทดสอบจากภายนอก-origin-network): ทั้ง 6 endpoint ต้องได้ `404`
+   [Cloudflare Tunnel §9](./cloudflare-tunnel.md#9-การทดสอบจากภายนอก-origin-network): ทั้ง 7 endpoint ต้องได้ `404`
    และ `/`, `/dashboard`, `/api/line/webhook` ยังเดินทางถึงแอปตามปกติ จากนั้นติดตามว่า cron รอบถัดไปสำเร็จ
 
 Rollback ของขั้น 4: คืน config เดิมของ `cloudflared`, validate และ restart; crontab ที่ใช้ loopback ทำงานต่อได้ไม่ว่า

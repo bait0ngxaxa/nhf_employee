@@ -58,5 +58,8 @@ describe("IT Ticket attachment composer client rules", () => {
         expect(await createITTicketCommentAttemptSignature(
             19, true, "ข้อความ", [first, other],
         )).not.toBe(firstSignature);
+        expect(await createITTicketCommentAttemptSignature(
+            19, false, "ข้อความ", [first, other], "REOPEN",
+        )).not.toBe(firstSignature);
     });
 });

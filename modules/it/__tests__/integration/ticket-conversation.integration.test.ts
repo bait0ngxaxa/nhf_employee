@@ -16,6 +16,7 @@ import {
     ITTicketCommentKind,
     ITTicketIdempotencyConflictError,
     ITTicketInputValidationError,
+    ITTicketInvalidTransitionError,
     listITOperatorTickets,
     ITTicketNotCommentableError,
     ITTicketNotFoundError,
@@ -177,6 +178,29 @@ async function createWaitingTicket(fixture: Fixture, label: string, assign = fal
         expectedVersion: ready.ticket.version,
     });
     return prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.id } });
+}
+
+/** A Ticket that its operator has marked as resolved. */
+async function createResolvedTicket(fixture: Fixture, label: string, assign = false) {
+    const { ticket } = await createTicket(fixture.requester, label);
+    let { version } = ticket;
+    if (assign) {
+        ({ ticket: { version } } = await assignITTicket(fixture.operator.context, {
+            ticketId: ticket.id, assigneeUserId: fixture.operator.userId, expectedVersion: version,
+        }));
+    }
+    for (const targetStatus of [ITTicketStatus.IN_PROGRESS, ITTicketStatus.RESOLVED]) {
+        ({ ticket: { version } } = await transitionITTicketStatus(fixture.operator.context, {
+            ticketId: ticket.id, targetStatus, expectedVersion: version,
+        }));
+    }
+    return prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.id } });
+}
+
+function countReopenEvents(ticketId: number): Promise<number> {
+    return prisma.iTTicketEvent.count({
+        where: { ticketId, fromStatus: "RESOLVED", toStatus: "IN_PROGRESS" },
+    });
 }
 
 function countResumeEvents(ticketId: number): Promise<number> {
@@ -591,9 +615,9 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
             ]);
 
             const activity = await getITRequesterTicketActivity(context, waiting.id);
-            expect(activity.items.at(-1)).toMatchObject({ type: "STATUS_CHANGED", resumedByRequester: true });
+            expect(activity.items.at(-1)).toMatchObject({ type: "STATUS_CHANGED", actorSide: "REQUESTER" });
             expect(activity.items.filter((item) =>
-                item.type === "STATUS_CHANGED" && item.resumedByRequester)).toHaveLength(1);
+                item.type === "STATUS_CHANGED" && item.actorSide === "REQUESTER")).toHaveLength(1);
             expect(JSON.stringify(activity)).not.toContain("UserId");
         },
     );
@@ -690,13 +714,127 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
         }
     });
 
-    it("returns an answered Ticket to its owner's queue view, or to the unclaimed one", async () => {
-        const fixture = await createFixture("resume-queue-views", true);
+    it("reopens a resolved Ticket only for a flagged message", async () => {
+        const fixture = await createFixture("reopen", true);
+        const resolved = await createResolvedTicket(fixture, "reopen", true);
+        const post = (body: string, reopen?: boolean) => postITRequesterTicketComment(
+            fixture.requester.context,
+            { ticketId: resolved.id, body, ...(reopen === undefined ? {} : { reopen }) },
+            { idempotencyKey: nextFixtureKey("reopen") },
+        );
+        await expect(post("ขอบคุณครับ")).rejects.toBeInstanceOf(ITTicketNotCommentableError);
+        await expect(post("ขอบคุณครับ", false)).rejects.toBeInstanceOf(ITTicketNotCommentableError);
+        expect(await countRequesterComments(resolved.id)).toBe(0);
+
+        const auditWhere = { entityType: "ITTicket", entityId: resolved.id };
+        const auditBefore = await prisma.auditLog.count({ where: auditWhere });
+        const { comment } = await post("ยังเปิดไม่ติดค่ะ", true);
+        await expect(prisma.iTTicket.findUniqueOrThrow({ where: { id: resolved.id } })).resolves.toMatchObject({
+            status: "IN_PROGRESS",
+            version: resolved.version + 1,
+            resolvedAt: null,
+            assignedToUserId: fixture.operator.userId,
+            priority: resolved.priority,
+            categoryId: resolved.categoryId,
+        });
+        expect((await eventsFor(resolved.id)).at(-1)).toMatchObject({
+            kind: "STATUS_CHANGED",
+            fromStatus: "RESOLVED",
+            toStatus: "IN_PROGRESS",
+            actorUserId: fixture.requester.userId,
+            occurredAt: new Date(comment.createdAt),
+        });
+        expect(await prisma.auditLog.findMany({
+            where: auditWhere, orderBy: { id: "asc" }, skip: auditBefore, select: { action: true, userId: true },
+        })).toEqual([
+            { action: "TICKET_STATUS_CHANGE", userId: fixture.requester.userId },
+            { action: "TICKET_COMMENT", userId: fixture.requester.userId },
+        ]);
+        for (const activity of [
+            await getITRequesterTicketActivity(fixture.requester.context, resolved.id),
+            await getITOperatorTicketActivity(fixture.operator.context, resolved.id),
+        ]) {
+            expect(activity.items.at(-1)).toMatchObject({ fromStatus: "RESOLVED", actorSide: "REQUESTER" });
+            expect(activity.items.filter((item) =>
+                item.type === "STATUS_CHANGED" && item.actorSide !== "OPERATOR")).toHaveLength(1);
+        }
+    });
+
+    it("refuses a reopen in every other status and saves nothing", async () => {
+        const fixture = await createFixture("reopen-refused", true);
+        const paths: readonly (readonly ITTicketStatus[])[] = [
+            [],
+            ["IN_PROGRESS"],
+            ["IN_PROGRESS", "WAITING_REQUESTER"],
+            ["IN_PROGRESS", "RESOLVED", "CLOSED"],
+            ["CANCELLED"],
+        ];
+        for (const path of paths) {
+            const { ticket } = await createTicket(fixture.requester, "reopen-refused");
+            let { version } = ticket;
+            for (const targetStatus of path) {
+                ({ ticket: { version } } = await moveITTicketStatus(fixture.operator.context, {
+                    ticketId: ticket.id, targetStatus, expectedVersion: version,
+                }));
+            }
+            await expect(postITRequesterTicketComment(
+                fixture.requester.context,
+                { ticketId: ticket.id, body: "ยังไม่หายค่ะ", reopen: true },
+                { idempotencyKey: nextFixtureKey("reopen-refused") },
+            )).rejects.toBeInstanceOf(ITTicketInvalidTransitionError);
+            expect(await countRequesterComments(ticket.id)).toBe(0);
+            await expect(prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.id } }))
+                .resolves.toMatchObject({ status: path.at(-1) ?? "OPEN", version });
+        }
+        const resolved = await createResolvedTicket(fixture, "reopen-by-operator");
+        await expect(postITOperatorTicketComment(
+            fixture.operator.context,
+            { ticketId: resolved.id, body: "ยังไม่หายค่ะ", reopen: true },
+            { idempotencyKey: nextFixtureKey("reopen-by-operator") },
+        )).rejects.toBeInstanceOf(ITTicketInputValidationError);
+        const stranger = await createWorkforceUser("reopen-stranger", fixture.departmentId);
+        await expect(postITRequesterTicketComment(
+            stranger.context,
+            { ticketId: resolved.id, body: "ยังไม่หายค่ะ", reopen: true },
+            { idempotencyKey: nextFixtureKey("reopen-stranger") },
+        )).rejects.toBeInstanceOf(ITTicketNotFoundError);
+    });
+
+    it("reopens once for repeated sends, and a late retry leaves a new resolution alone", async () => {
+        const fixture = await createFixture("reopen-replay", true);
+        const resolved = await createResolvedTicket(fixture, "reopen-replay");
+        const idempotencyKey = nextFixtureKey("reopen-replay");
+        const send = (reopen: boolean) => postITRequesterTicketComment(
+            fixture.requester.context,
+            { ticketId: resolved.id, body: "ยังไม่หายค่ะ", reopen },
+            { idempotencyKey },
+        );
+        const concurrent = await Promise.all([send(true), send(true)]);
+        const again = await transitionITTicketStatus(fixture.operator.context, {
+            ticketId: resolved.id, targetStatus: ITTicketStatus.RESOLVED, expectedVersion: resolved.version + 1,
+        });
+        const late = await send(true);
+
+        expect(concurrent.filter(({ replayed }) => !replayed)).toHaveLength(1);
+        expect(late.replayed).toBe(true);
+        expect(new Set([...concurrent, late].map(({ comment }) => comment.id)).size).toBe(1);
+        expect(await countReopenEvents(resolved.id)).toBe(1);
+        await expect(prisma.iTTicket.findUniqueOrThrow({ where: { id: resolved.id } })).resolves.toMatchObject({
+            status: "RESOLVED", version: again.ticket.version, resolvedAt: again.ticket.resolvedAt,
+        });
+        await expect(send(false)).rejects.toBeInstanceOf(ITTicketIdempotencyConflictError);
+    });
+
+    it.each(["resume", "reopen"] as const)("returns an answered Ticket to its owner's queue view, or to the unclaimed one (%s)", async (move) => {
+        const fixture = await createFixture(`${move}-queue-views`, true);
+        const reopen = move === "reopen";
+        const source = reopen ? "awaitingClosure" : "waitingRequester";
         const viewOf = async (ticketId: number) => {
             const views = {
                 unclaimed: { status: "ACTIONABLE", assignmentState: "UNASSIGNED" },
                 mine: { status: "ACTIONABLE", assigneeUserId: "me" },
                 waitingRequester: { status: "WAITING_REQUESTER" },
+                awaitingClosure: { status: "RESOLVED" },
             };
             const found: string[] = [];
             for (const [name, filters] of Object.entries(views)) {
@@ -708,20 +846,28 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
         const counts = async () => (await listITOperatorTickets(fixture.operator.context, {})).viewCounts;
 
         for (const [assign, target] of [[true, "mine"], [false, "unclaimed"]] as const) {
-            const waiting = await createWaitingTicket(fixture, `resume-view-${target}`, assign);
+            const waiting = await (reopen ? createResolvedTicket : createWaitingTicket)(
+                fixture, `${move}-view-${target}`, assign,
+            );
             const before = await counts();
-            expect(await viewOf(waiting.id)).toEqual(["waitingRequester"]);
+            expect(await viewOf(waiting.id)).toEqual([source]);
             await postITRequesterTicketComment(
                 fixture.requester.context,
-                { ticketId: waiting.id, body: "ตอบแล้วค่ะ" },
+                { ticketId: waiting.id, body: "ตอบแล้วค่ะ", reopen },
                 { idempotencyKey: nextFixtureKey("resume-view-reply") },
             );
             expect(await viewOf(waiting.id)).toEqual([target]);
             expect(await counts()).toEqual({
                 ...before,
                 [target]: before[target] + 1,
-                waitingRequester: before.waitingRequester - 1,
+                [source]: before[source] - 1,
+                // Waiting is active work already; a resolved Ticket comes back to it.
+                active: before.active + (reopen ? 1 : 0),
             });
+            const { tickets } = await listITOperatorTickets(fixture.operator.context, { search: `#${waiting.id}` });
+            // Only the waiting Ticket already had an operator's message to answer.
+            expect(tickets.find(({ id }) => id === waiting.id)?.latestRequesterMessage)
+                .toMatchObject({ isReply: !reopen });
         }
     });
 

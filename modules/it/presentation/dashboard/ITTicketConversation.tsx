@@ -27,14 +27,20 @@ import { isAllowedITTicketTransition } from "../../domain/ticket-workflow";
 import {
     createITTicketCommentAttemptSignature,
     validateITTicketAttachmentSelection,
+    type ITTicketCommentMode,
     type SelectedITTicketAttachment,
 } from "./ticket-attachment-client";
-import { isKeyboardFocusLost } from "./focus-recovery";
+import { isKeyboardFocusLost, useHiddenFormFocusRecovery } from "./focus-recovery";
+import { ITTicketUnsentMessage } from "../ITTicketUnsentMessage";
+import { useITTicketReopen, type ITTicketResolution } from "../useITTicketReopen";
 import {
+    describeITTicketReopenPeriod,
     formatITTicketDate,
+    IT_TICKET_CLOSED_REQUESTER_HINT,
+    IT_TICKET_MESSAGE_REFUSED_MESSAGE,
     IT_TICKET_REPLY_RESUMED_MESSAGE,
     IT_TICKET_REPLY_RESUMES_HINT,
-    isITTicketResponseRecord,
+    isITTicketMessageRefusal,
     mergeITTicketConversationItems,
     parseITTicketCommentSubmission,
     parseITTicketConversationPage,
@@ -78,8 +84,7 @@ interface ITTicketCommentAttempt {
     readonly key: string;
     readonly body: string;
     readonly files: readonly File[];
-    /** Part of the attempt, so a retry repeats the same command. */
-    readonly waitForRequester: boolean;
+    readonly mode: ITTicketCommentMode;
 }
 
 function ConversationEntry({ item }: { readonly item: ITTicketConversationItem }): ReactElement {
@@ -151,6 +156,7 @@ export function ITTicketConversation({
     operator,
     canManage = false,
     reloadKey = 0,
+    resolution,
     onTicketOutdated,
 }: {
     readonly ticketId: number;
@@ -161,6 +167,8 @@ export function ITTicketConversation({
     readonly canManage?: boolean;
     /** Changes when another command posted a message; the reply draft is kept. */
     readonly reloadKey?: number;
+    /** Lets the requester reopen a resolved Ticket. */
+    readonly resolution?: ITTicketResolution;
     /** The Ticket on screen no longer matches the server: a message changed it, or its status refused one. */
     readonly onTicketOutdated?: () => void;
 }): ReactElement {
@@ -185,13 +193,26 @@ export function ITTicketConversation({
     const commentable = isCommentable(status);
     const canPost = canComment && commentable && !postingDenied;
     const canAskAndWait = operator && canManage && isAllowedITTicketTransition(status, "WAITING_REQUESTER");
+    const canReopen = !operator && resolution !== undefined
+        && status === "RESOLVED" && canComment && !postingDenied;
+    const { fieldRef: draftRef, buttonRef: reopenButtonRef, ...reopen } = useITTicketReopen(resolution?.resolvedAt ?? null);
+    const reopening = canReopen && reopen.formOpen;
+    const formVisible = canPost || reopening;
     const headingRef = useRef<HTMLHeadingElement>(null);
+    const outcomeRef = useRef<HTMLDivElement>(null);
     const submitRef = useRef<HTMLButtonElement>(null);
     const wasPostingRef = useRef(false);
     const postInFlight = useRef(false);
     const olderInFlight = useRef(false);
     const selectedAttachmentsRef = useRef<SelectedITTicketAttachment[]>([]);
     const idempotencyAttempt = useRef<ITTicketCommentAttempt | null>(null);
+
+    const formFocus = useHiddenFormFocusRecovery(formVisible, outcomeRef, headingRef);
+    // An unconfirmed message may have been sent, so it is not offered as unsent text.
+    const showsUnsentMessage = !formVisible && !unresolvedPost && draft.trim().length > 0
+        && !(canReopen && reopen.formClosed);
+    const hasUnsavedWork = (draft.length > 0 || selectedAttachments.length > 0)
+        && (formVisible || !unresolvedPost);
 
     const updateSelectedAttachments = (next: SelectedITTicketAttachment[]): void => {
         selectedAttachmentsRef.current = next;
@@ -235,9 +256,9 @@ export function ITTicketConversation({
     useEffect(() => {
         const settled = wasPostingRef.current && !posting;
         wasPostingRef.current = posting;
-        if (!settled || !operator || !isKeyboardFocusLost()) return;
+        if (!settled || !isKeyboardFocusLost()) return;
         if (submitRef.current && !submitRef.current.disabled) submitRef.current.focus();
-        else headingRef.current?.focus();
+        else ((operator ? null : outcomeRef.current) ?? headingRef.current)?.focus();
     }, [operator, posting]);
 
     const loadOlder = async (): Promise<void> => {
@@ -327,19 +348,19 @@ export function ITTicketConversation({
         setPostMessage(null);
     };
 
-    const submitMessage = async (askAndWait: boolean): Promise<void> => {
-        if (!canPost || postInFlight.current) return;
+    const submitMessage = async (requestedMode: ITTicketCommentMode): Promise<void> => {
+        if (!formVisible || postInFlight.current) return;
         const existingAttempt = idempotencyAttempt.current;
         let retryAttempt: ITTicketCommentAttempt | null = null;
         let body = draft.trim();
-        let waitForRequester = askAndWait;
+        let mode = requestedMode;
         let files: readonly File[] = selectedAttachmentsRef.current.map((attachment) => attachment.file);
         if (unresolvedPost) {
             if (!existingAttempt) return;
             retryAttempt = existingAttempt;
             body = retryAttempt.body;
             files = retryAttempt.files;
-            waitForRequester = retryAttempt.waitForRequester;
+            mode = retryAttempt.mode;
         }
         if (!body) return;
 
@@ -356,7 +377,7 @@ export function ITTicketConversation({
                     operator,
                     body,
                     files,
-                    waitForRequester,
+                    mode,
                 );
                 attempt = existingAttempt?.signature === signature
                     ? existingAttempt
@@ -365,7 +386,7 @@ export function ITTicketConversation({
                         key: globalThis.crypto.randomUUID(),
                         body,
                         files: [...files],
-                        waitForRequester,
+                        mode,
                     };
                 idempotencyAttempt.current = attempt;
             }
@@ -375,14 +396,16 @@ export function ITTicketConversation({
             if (attempt.files.length > 0) {
                 const formData = new FormData();
                 formData.append("body", attempt.body);
-                if (attempt.waitForRequester) formData.append("waitForRequester", "true");
+                if (attempt.mode === "ASK_AND_WAIT") formData.append("waitForRequester", "true");
+                if (attempt.mode === "REOPEN") formData.append("reopen", "true");
                 for (const file of attempt.files) formData.append("attachments", file, file.name);
                 requestBody = formData;
             } else {
                 headers.set("Content-Type", "application/json");
                 requestBody = JSON.stringify({
                     body: attempt.body,
-                    ...(attempt.waitForRequester ? { waitForRequester: true } : {}),
+                    ...(attempt.mode === "ASK_AND_WAIT" ? { waitForRequester: true } : {}),
+                    ...(attempt.mode === "REOPEN" ? { reopen: true } : {}),
                 });
             }
             setUnresolvedPost(true);
@@ -393,16 +416,16 @@ export function ITTicketConversation({
             }));
             const payload: unknown = await response.json().catch(() => null);
             if (!response.ok) {
-                const transitionRejected = response.status === 409
-                    && isITTicketResponseRecord(payload)
-                    && payload.code === "INVALID_TRANSITION";
-                if (response.status < 500 && (response.status !== 409 || transitionRejected)) {
+                const refused = response.status === 409 && isITTicketMessageRefusal(payload);
+                if (response.status < 500 && (response.status !== 409 || refused)) {
                     setUnresolvedPost(false);
                 }
-                // The whole command rolled back; the text stays for the status the Ticket has now.
-                if (transitionRejected) onTicketOutdated?.();
+                // Nothing was saved; the text stays for the status the Ticket has now.
+                if (refused) onTicketOutdated?.();
                 if (response.status === 401 || response.status === 403) setPostingDenied(true);
-                throw new Error(readITTicketReadError(payload, response.status, operator, "comment"));
+                throw new Error(refused && !operator
+                    ? IT_TICKET_MESSAGE_REFUSED_MESSAGE
+                    : readITTicketReadError(payload, response.status, operator, "comment"));
             }
             const result = parseITTicketCommentSubmission(payload);
             if (result === null) throw new Error("ระบบยืนยันผลการส่งข้อความไม่ได้ กรุณาลองส่งซ้ำ");
@@ -428,14 +451,15 @@ export function ITTicketConversation({
             updateSelectedAttachments([]);
             setAttachmentError(null);
             idempotencyAttempt.current = null;
-            const endedWait = !operator && status === "WAITING_REQUESTER";
+            const resumed = attempt.mode === "REOPEN" || (!operator && status === "WAITING_REQUESTER");
+            if (attempt.mode === "REOPEN") reopen.finish(result.replayed);
             setPostMessage(result.replayed
                 ? "ข้อความนี้ถูกส่งเรียบร้อยแล้ว"
-                : attempt.waitForRequester
+                : attempt.mode === "ASK_AND_WAIT"
                     ? "ส่งข้อความและเปลี่ยนเป็นรอข้อมูลจากผู้แจ้งแล้ว"
-                    : endedWait ? IT_TICKET_REPLY_RESUMED_MESSAGE : "ส่งข้อความเรียบร้อยแล้ว");
+                    : resumed ? IT_TICKET_REPLY_RESUMED_MESSAGE : "ส่งข้อความเรียบร้อยแล้ว");
             // An operator's message also answers the requester, which clears the unanswered-message signal.
-            if (operator || endedWait) onTicketOutdated?.();
+            if (operator || resumed) onTicketOutdated?.();
         } catch (cause) {
             setPostError(cause instanceof Error
                 ? cause.message
@@ -447,7 +471,7 @@ export function ITTicketConversation({
     };
 
     return (
-        <section data-navigation-submitting={posting} data-navigation-unresolved={unresolvedPost && !recoveryExitAcknowledged} data-navigation-recovery="ยังยืนยันผลการส่งข้อความไม่ได้ กรุณาส่งข้อความเดิมซ้ำ หรือรับทราบความเสี่ยงหากไม่สามารถตอบกลับได้แล้ว" aria-labelledby="it-ticket-conversation-heading" className="space-y-5 rounded-xl border border-border-neutral bg-surface-raised p-4 md:p-6">
+        <section data-navigation-submitting={posting} data-navigation-dirty={hasUnsavedWork} data-navigation-unresolved={unresolvedPost && !recoveryExitAcknowledged} data-navigation-recovery="ยังยืนยันผลการส่งข้อความไม่ได้ กรุณาส่งข้อความเดิมซ้ำ หรือรับทราบความเสี่ยงหากไม่สามารถตอบกลับได้แล้ว" aria-labelledby="it-ticket-conversation-heading" className="space-y-5 rounded-xl border border-border-neutral bg-surface-raised p-4 md:p-6">
             <header className="flex items-start gap-3">
                 <MessageSquareText aria-hidden="true" className="mt-1 size-5 shrink-0 text-brand-foreground" />
                 <div className="min-w-0 space-y-1">
@@ -504,7 +528,7 @@ export function ITTicketConversation({
             ) : null}
 
             {unresolvedPost && !posting ? (
-                canPost ? <p className="text-sm text-content-secondary">ยังยืนยันผลการส่งข้อความไม่ได้ ระบบจะลองส่งข้อความและไฟล์ชุดเดิมด้วยรหัสเดิม กรุณาส่งซ้ำเพื่อยืนยันผลก่อนเปลี่ยนหน้า</p> : (
+                formVisible ? <p className="text-sm text-content-secondary">ยังยืนยันผลการส่งข้อความไม่ได้ ระบบจะลองส่งข้อความและไฟล์ชุดเดิมด้วยรหัสเดิม กรุณาส่งซ้ำเพื่อยืนยันผลก่อนเปลี่ยนหน้า</p> : (
                     <div className="space-y-3 text-sm text-content-secondary">
                         <p>ยังยืนยันไม่ได้ว่าข้อความเดิมถูกส่งแล้วหรือไม่ และขณะนี้ไม่สามารถตอบกลับได้ กรุณาตรวจสอบบทสนทนาหรือติดต่อเจ้าหน้าที่ IT ก่อนส่งข้อความซ้ำ การออกจากหน้านี้จะสูญเสียข้อมูลสำหรับลองส่งรายการเดิมอีกครั้ง</p>
                         {recoveryExitAcknowledged ? <p role="status">รับทราบผลที่ยังไม่ยืนยันแล้ว คุณสามารถออกจากหน้านี้ได้ ระบบไม่ได้ยืนยันว่าข้อความถูกส่งสำเร็จ</p> : (
@@ -516,15 +540,28 @@ export function ITTicketConversation({
                     </div>
                 )
             ) : null}
-            {canPost ? (
-                <form data-navigation-dirty={draft.length > 0 || selectedAttachments.length > 0} className="space-y-3 border-t border-border-neutral pt-5" onSubmit={(event: FormEvent<HTMLFormElement>) => {
+            {canReopen && !reopen.sent && (!unresolvedPost || reopening) ? (
+                <div className="space-y-3 border-t border-border-neutral pt-4">
+                    <p className="max-w-[70ch] text-sm leading-6 text-content-secondary">
+                        {describeITTicketReopenPeriod(resolution.resolvedAt, resolution.loadedAtMs)}
+                    </p>
+                    {reopening ? null : (
+                        <Button ref={reopenButtonRef} type="button" variant="outline" onClick={reopen.openForm} className="min-h-11">
+                            ยังไม่หาย
+                        </Button>
+                    )}
+                </div>
+            ) : null}
+            {formVisible ? (
+                <form {...formFocus} className={reopening ? "space-y-3" : "space-y-3 border-t border-border-neutral pt-5"} onSubmit={(event: FormEvent<HTMLFormElement>) => {
                     event.preventDefault();
-                    void submitMessage(canAskAndWait);
+                    void submitMessage(reopening ? "REOPEN" : canAskAndWait ? "ASK_AND_WAIT" : "MESSAGE");
                 }}>
                     <label htmlFor={getITTicketReplyFieldId(ticketId)} className="block text-sm font-semibold text-content-heading">
-                        ตอบกลับ
+                        {reopening ? "อาการที่ยังพบ" : "ตอบกลับ"}
                     </label>
                     <Textarea
+                        ref={draftRef}
                         id={getITTicketReplyFieldId(ticketId)}
                         value={draft}
                         maxLength={IT_TICKET_COMMENT_MAX_LENGTH}
@@ -595,16 +632,21 @@ export function ITTicketConversation({
                                     ? "กำลังส่ง…"
                                     : unresolvedPost
                                         ? "ส่งข้อความเดิมอีกครั้ง"
-                                        : canAskAndWait ? "ส่งและรอผู้แจ้งตอบ" : "ส่งข้อความ"}
+                                        : reopening ? "ส่งและเปิดงานอีกครั้ง" : canAskAndWait ? "ส่งและรอผู้แจ้งตอบ" : "ส่งข้อความ"}
                             </Button>
                             {canAskAndWait && !posting && !unresolvedPost ? (
                                 <Button
                                     type="button"
                                     variant="outline"
                                     disabled={draft.trim().length === 0}
-                                    onClick={() => void submitMessage(false)}
+                                    onClick={() => void submitMessage("MESSAGE")}
                                 >
                                     ส่งข้อความอย่างเดียว
+                                </Button>
+                            ) : null}
+                            {reopening && !posting && !unresolvedPost ? (
+                                <Button type="button" variant="outline" onClick={reopen.closeForm}>
+                                    ไม่ส่งแล้ว
                                 </Button>
                             ) : null}
                         </div>
@@ -614,18 +656,24 @@ export function ITTicketConversation({
                             {IT_TICKET_REPLY_RESUMES_HINT}
                         </p>
                     )}
-                    {postError ? <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{postError}</p> : null}
-                    {postMessage ? <p role="status" className="text-sm font-medium text-emerald-700 dark:text-emerald-300">{postMessage}</p> : null}
                 </form>
-            ) : (
+            ) : canReopen ? null : (
                 <p className="border-t border-border-neutral pt-4 text-sm leading-6 text-content-secondary">
                     {!commentable
-                        ? `Ticket อยู่ในสถานะ “${IT_TICKET_STATUS_LABELS[status]}” จึงอ่านบทสนทนาได้อย่างเดียวและส่งข้อความเพิ่มเติมไม่ได้`
+                        ? `Ticket อยู่ในสถานะ “${IT_TICKET_STATUS_LABELS[status]}” จึงอ่านบทสนทนาได้อย่างเดียวและส่งข้อความเพิ่มเติมไม่ได้${!operator && status === "CLOSED" ? ` ${IT_TICKET_CLOSED_REQUESTER_HINT}` : ""}`
                         : postingDenied
                             ? "สิทธิ์ตอบกลับหรือสถานะพนักงานเปลี่ยนแปลง จึงปิดการตอบกลับไว้"
                             : "บัญชีนี้ไม่มีสิทธิ์ตอบกลับ Ticket นี้"}
                 </p>
             )}
+            {/* Outside the form, which may not exist for the status the Ticket has after sending. */}
+            {postError || postMessage || showsUnsentMessage ? (
+                <div ref={outcomeRef} tabIndex={-1} className="space-y-3 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                    {postError ? <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{postError}</p> : null}
+                    {postMessage ? <p role="status" className="text-sm font-medium text-emerald-700 dark:text-emerald-300">{postMessage}</p> : null}
+                    {showsUnsentMessage ? <ITTicketUnsentMessage body={draft} /> : null}
+                </div>
+            ) : null}
         </section>
     );
 }

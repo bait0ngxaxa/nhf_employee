@@ -3,7 +3,11 @@ import type { ITTicketStatus } from "@prisma/client";
 
 import { Button } from "@/components/ui/button";
 
-import { IT_TICKET_STATUS_LABELS, type ITOperatorTicket } from "../../contracts";
+import {
+    getITTicketAutoCloseAt,
+    IT_TICKET_STATUS_LABELS,
+    type ITOperatorTicket,
+} from "../../contracts";
 import { getAllowedITTicketTransitions, isActiveWorkITTicketStatus } from "../../domain/ticket-workflow";
 import { WordSafeName } from "../WordSafeName";
 import { formatITTicketDate, getITTicketRequesterMessageLabel } from "./ticket-presentation";
@@ -21,7 +25,17 @@ function getTransitionLabel(from: ITTicketStatus, to: ITTicketStatus): string {
     return TRANSITION_LABELS[to] ?? IT_TICKET_STATUS_LABELS[to];
 }
 
-function describeNextStep({ status, assignee, latestRequesterMessage }: ITOperatorTicket): ReactNode {
+function describeAutomaticClosure(resolvedAt: string | null, nowMs: number): string {
+    const closesAt = resolvedAt === null ? null : getITTicketAutoCloseAt(new Date(resolvedAt));
+    return closesAt !== null && nowMs < closesAt.getTime()
+        ? `แก้ไขแล้ว ระบบจะปิดงานเองหลัง ${formatITTicketDate(closesAt.toISOString())} ถ้าผู้แจ้งไม่แจ้งกลับ`
+        : "แก้ไขแล้ว ครบกำหนดแล้ว ระบบจะปิดงานในรอบถัดไป";
+}
+
+function describeNextStep(
+    { status, assignee, latestRequesterMessage, resolvedAt }: ITOperatorTicket,
+    nowMs: number,
+): ReactNode {
     switch (status) {
         case "OPEN":
             return assignee === null
@@ -37,7 +51,7 @@ function describeNextStep({ status, assignee, latestRequesterMessage }: ITOperat
                 ? "รอผู้แจ้งตอบกลับ เมื่อผู้แจ้งส่งข้อความ งานจะกลับมาดำเนินการเอง"
                 : "ผู้แจ้งตอบแล้ว ให้กด “กลับมาดำเนินการ”";
         case "RESOLVED":
-            return "แก้ไขแล้ว รอปิดงาน";
+            return describeAutomaticClosure(resolvedAt, nowMs);
         case "CLOSED":
         case "CANCELLED":
             return "Ticket นี้สิ้นสุดแล้ว";
@@ -52,6 +66,7 @@ interface NextStepAction {
 
 export function ITTicketNextStep({
     ticket,
+    loadedAtMs,
     canComment,
     disabled,
     headingRef,
@@ -60,6 +75,8 @@ export function ITTicketNextStep({
     onAsk,
 }: {
     readonly ticket: ITOperatorTicket;
+    /** The clock for "due" texts; render itself never reads the time. */
+    readonly loadedAtMs: number;
     readonly canComment: boolean;
     readonly disabled: boolean;
     readonly headingRef: Ref<HTMLHeadingElement>;
@@ -80,7 +97,7 @@ export function ITTicketNextStep({
         label: claimStarts ? "รับงานและเริ่มดำเนินการ" : "รับงาน",
         run: onClaim,
     } : null;
-    // Closing is the expected end of a resolved Ticket; reopening is the exception.
+    // Closing by hand comes first; reopening is the exception.
     const transitions = allowed
         .filter((status) => status !== "WAITING_REQUESTER" && status !== "CANCELLED"
             && !(claimStarts && status === "IN_PROGRESS"))
@@ -97,8 +114,9 @@ export function ITTicketNextStep({
         ...(ticket.status === "WAITING_REQUESTER" ? [] : transitions),
     ];
 
-    // While IT waits for an answer, nothing is expected of the operator.
-    const hasPrimary = ticket.status !== "WAITING_REQUESTER" || ticket.latestRequesterMessage !== null;
+    // While IT waits for an answer, or for the automatic closure, nothing is expected of the operator.
+    const hasPrimary = ticket.status !== "RESOLVED"
+        && (ticket.status !== "WAITING_REQUESTER" || ticket.latestRequesterMessage !== null);
 
     const canWait = allowed.includes("WAITING_REQUESTER");
     const canCancel = allowed.includes("CANCELLED");
@@ -119,7 +137,7 @@ export function ITTicketNextStep({
                 >
                     ขั้นต่อไป
                 </h2>
-                <p className="text-sm leading-6 text-content-body">{describeNextStep(ticket)}</p>
+                <p className="text-sm leading-6 text-content-body">{describeNextStep(ticket, loadedAtMs)}</p>
                 {ticket.latestRequesterMessage ? (
                     <p className="text-sm font-semibold leading-6 text-status-info-strong">
                         {getITTicketRequesterMessageLabel(ticket.latestRequesterMessage)}
