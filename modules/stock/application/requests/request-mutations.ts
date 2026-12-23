@@ -7,6 +7,7 @@ import { defineStockAuditDetails } from "../../domain/audit-details";
 import { prisma } from "@/lib/db/prisma";
 import {
     hasPrismaErrorCode,
+    runReadCommittedTransaction,
     runSerializableTransaction,
 } from "@/lib/db/transaction";
 import { createStockCommandAudit } from "../../infrastructure/persistence/command-audit";
@@ -102,6 +103,27 @@ function buildVariantLowStockAlerts(
     });
 }
 
+/** Locks every requested item. Unknown ids are left to the request validation. */
+async function lockRequestedInventory(
+    tx: Prisma.TransactionClient,
+    items: CreateRequestInput["items"],
+): Promise<void> {
+    const itemIds = items.flatMap(({ itemId }) => itemId ?? []);
+    const variantIds = items.flatMap(({ variantId }) => variantId ?? []);
+    // A variant never moves to another item, so its parent can be read before the lock.
+    const variants = variantIds.length
+        ? await tx.stockItemVariant.findMany({
+              where: { id: { in: variantIds } },
+              select: { stockItemId: true },
+          })
+        : [];
+
+    await lockStockInventoryRows(tx, [
+        ...itemIds,
+        ...variants.map(({ stockItemId }) => stockItemId),
+    ]);
+}
+
 export async function createRequest(
     data: CreateRequestInput,
     actor: StockAuthorizedCommandActor,
@@ -116,7 +138,10 @@ export async function createRequest(
     };
 
     try {
-        return await runSerializableTransaction(async (tx) => {
+        // The inventory lock and READ COMMITTED belong together. SERIALIZABLE makes concurrent
+        // requests deadlock on the pending reservations, even for different items; without the
+        // lock, READ COMMITTED lets them reserve the same stock twice.
+        return await runReadCommittedTransaction(async (tx) => {
             await resolveStockCapabilityInTransaction(
                 tx,
                 actor,
@@ -135,6 +160,7 @@ export async function createRequest(
                 };
             }
 
+            await lockRequestedInventory(tx, data.items);
             const request = await createNewStockRequest(tx, data, actor, {
                 idempotencyKey: options.idempotencyKey,
                 requestHash,

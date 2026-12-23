@@ -1496,6 +1496,7 @@ describe("Stock Service Mutations", () => {
                 .mockResolvedValueOnce(null)
                 .mockResolvedValueOnce(asNever(existingRequest));
             prismaMock.stockItemVariant.findMany
+                .mockResolvedValueOnce(asNever([{ stockItemId: 50 }]))
                 .mockResolvedValueOnce(asNever([{
                     id: 501,
                     stockItemId: 50,
@@ -1547,6 +1548,7 @@ describe("Stock Service Mutations", () => {
         it("should persist request, audit, in-app notification, and outbox atomically", async () => {
             prismaMock.user.findMany.mockResolvedValue(asNever([{ id: 1 }]));
             prismaMock.stockItemVariant.findMany
+                .mockResolvedValueOnce(asNever([{ stockItemId: 50 }]))
                 .mockResolvedValueOnce(asNever([{ id: 501, stockItemId: 50, isActive: true, stockItem: { isActive: true } }]))
                 .mockResolvedValueOnce(asNever([{ id: 501, quantity: 10, unit: "ชิ้น", stockItem: { name: "จอภาพ" } }]));
             prismaMock.stockRequest.create.mockResolvedValue(asNever({
@@ -1658,7 +1660,73 @@ describe("Stock Service Mutations", () => {
             );
         });
 
+        it("should lock the requested items before it reads their availability", async () => {
+            prismaMock.stockItem.findMany.mockResolvedValue(asNever([{
+                id: 40,
+                defaultVariantId: 401,
+                defaultVariant: { id: 401, stockItemId: 40, isActive: true },
+            }]));
+            prismaMock.stockItemVariant.findMany
+                .mockResolvedValueOnce(asNever([{ stockItemId: 30 }]))
+                .mockResolvedValueOnce(asNever([{
+                    id: 301,
+                    stockItemId: 30,
+                    isActive: true,
+                    stockItem: { isActive: true },
+                }]))
+                .mockResolvedValueOnce(asNever([{ id: 401, stockItemId: 40 }]))
+                .mockResolvedValueOnce(asNever([
+                    { id: 301, quantity: 5, unit: "ชิ้น", stockItem: { name: "เมาส์" } },
+                    { id: 401, quantity: 5, unit: "ชิ้น", stockItem: { name: "คีย์บอร์ด" } },
+                ]));
+            prismaMock.stockRequest.create.mockResolvedValue(asNever({
+                id: 1,
+                projectCode: "PRJ-LOCK",
+                note: null,
+                createdAt: new Date("2026-01-01T00:00:00.000Z"),
+                requester: { name: "ผู้ใช้ 7", email: "user-7@example.com" },
+                items: [],
+            }));
+
+            await stockService.createRequest({
+                projectCode: "PRJ-LOCK",
+                items: [{ itemId: 40, quantity: 1 }, { variantId: 301, quantity: 1 }],
+            }, commandActor(7), requestOptions());
+
+            expect(prismaMock.$transaction).toHaveBeenCalledExactlyOnceWith(
+                expect.any(Function),
+                { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+            );
+            const inventoryLocks = prismaMock.$queryRaw.mock.calls.flatMap(
+                ([query, ids], index) => String(query).includes("FROM stock_item")
+                    ? [{
+                          table: /FROM (\w+)/.exec(String(query))?.[1],
+                          itemIds: (ids as Prisma.Sql).values,
+                          order: prismaMock.$queryRaw.mock.invocationCallOrder[index],
+                      }]
+                    : [],
+            );
+            expect(inventoryLocks).toMatchObject([
+                { table: "stock_items", itemIds: [30, 40] },
+                { table: "stock_item_variants", itemIds: [30, 40] },
+            ]);
+
+            const [replayRead] = prismaMock.stockRequest.findUnique.mock.invocationCallOrder;
+            // The first variant read only finds the parent items to lock.
+            const [, ...variantReads] =
+                prismaMock.stockItemVariant.findMany.mock.invocationCallOrder;
+            const readsAfterLock = [
+                ...variantReads,
+                ...prismaMock.stockItem.findMany.mock.invocationCallOrder,
+                ...prismaMock.stockRequestItem.findMany.mock.invocationCallOrder,
+            ];
+            expect(replayRead).toBeLessThan(inventoryLocks[0].order);
+            expect(readsAfterLock).toHaveLength(5);
+            expect(Math.min(...readsAfterLock)).toBeGreaterThan(inventoryLocks[1].order);
+        });
+
         it("should reject a variant that belongs to another item", async () => {
+            prismaMock.stockItemVariant.findMany.mockResolvedValueOnce(asNever([{ stockItemId: 51 }]));
             prismaMock.stockItemVariant.findMany.mockResolvedValueOnce(
                 asNever([{ id: 501, stockItemId: 51, isActive: true, stockItem: { isActive: true } }]),
             );
@@ -1673,6 +1741,7 @@ describe("Stock Service Mutations", () => {
 
         it("should reject a missing variant", async () => {
             prismaMock.stockItemVariant.findMany.mockResolvedValueOnce(asNever([]));
+            prismaMock.stockItemVariant.findMany.mockResolvedValueOnce(asNever([]));
 
             await expect(stockService.createRequest({
                 projectCode: "PRJ-MISSING",
@@ -1683,6 +1752,7 @@ describe("Stock Service Mutations", () => {
         });
 
         it("should reject an inactive variant", async () => {
+            prismaMock.stockItemVariant.findMany.mockResolvedValueOnce(asNever([{ stockItemId: 50 }]));
             prismaMock.stockItemVariant.findMany.mockResolvedValueOnce(
                 asNever([{ id: 501, stockItemId: 50, isActive: false, stockItem: { isActive: true } }]),
             );
@@ -1696,6 +1766,7 @@ describe("Stock Service Mutations", () => {
         });
 
         it("should reject a variant whose item is inactive", async () => {
+            prismaMock.stockItemVariant.findMany.mockResolvedValueOnce(asNever([{ stockItemId: 50 }]));
             prismaMock.stockItemVariant.findMany.mockResolvedValueOnce(
                 asNever([{ id: 501, stockItemId: 50, isActive: true, stockItem: { isActive: false } }]),
             );
@@ -1751,6 +1822,7 @@ describe("Stock Service Mutations", () => {
 
         it("should reject when available quantity is lower than requested after pending reserve", async () => {
             prismaMock.stockItemVariant.findMany
+                .mockResolvedValueOnce(asNever([{ stockItemId: 30 }]))
                 .mockResolvedValueOnce(
                     asNever([{
                         id: 301,
@@ -1791,6 +1863,7 @@ describe("Stock Service Mutations", () => {
 
         it("should create request with normalized item and variant ids when stock is available", async () => {
             prismaMock.stockItemVariant.findMany
+                .mockResolvedValueOnce(asNever([{ stockItemId: 40 }]))
                 .mockResolvedValueOnce(
                     asNever([{
                         id: 401,
