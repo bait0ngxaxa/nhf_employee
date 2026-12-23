@@ -501,6 +501,9 @@ describe("operator cancellation", () => {
         fireEvent.click(button("ปิดงาน"));
         const dialog = await screen.findByRole("dialog");
         expect(within(dialog).queryByRole("textbox")).not.toBeInTheDocument();
+        expect(dialog).toHaveAccessibleDescription(
+            /ผู้แจ้งจะแจ้งกลับใน Ticket นี้ไม่ได้อีก ถ้าไม่ปิดเอง ระบบจะปิดให้เมื่อครบ 7 วันหลังแก้ไข$/,
+        );
         answer = saved({ status: "CLOSED" });
         fireEvent.click(within(dialog).getByRole("button", { name: "ยืนยันปิดงาน" }));
         await waitFor(() => expect(commands).toHaveLength(1));

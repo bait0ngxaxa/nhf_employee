@@ -129,7 +129,6 @@ export function ITTicketOperatorDetail({
     // The page stays mounted when a refresh fails, so the conversation keeps its draft and confirmation.
     const knownDetail = getKnownDetail(detailState, ticketId);
     const ticket = knownDetail?.ticket ?? null;
-    const loadedAtMs = knownDetail?.loadedAtMs;
     const detailError = currentDetail?.kind === "error" ? currentDetail.message : null;
     const loading = currentDetail === null;
     const currentReference = referenceState?.key === referenceRefreshKey ? referenceState : null;
@@ -449,7 +448,7 @@ export function ITTicketOperatorDetail({
                     </div>
                 ) : null}
 
-                {ticket ? (
+                {knownDetail && ticket ? (
                     <>
                         <header className="space-y-2">
                             <h1 ref={terminalTransitionFallbackRef} data-page-heading tabIndex={-1} className="rounded-sm text-2xl font-bold leading-tight tracking-tight text-content-heading outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:text-3xl">
@@ -458,7 +457,7 @@ export function ITTicketOperatorDetail({
                             <p className="text-sm leading-6 text-content-secondary">
                                 #{ticket.id} · {IT_TICKET_TYPE_LABELS[ticket.type]} · <WordSafeName value={ticket.requester.displayName} />
                                 {" · "}{ticket.requester.departmentNameSnapshot ?? "ไม่ระบุแผนก"}
-                                {" · "}<span className="whitespace-nowrap">แจ้งมาแล้ว {formatITTicketElapsed(ticket.createdAt, loadedAtMs)}</span>
+                                {" · "}<span className="whitespace-nowrap">แจ้งมาแล้ว {formatITTicketElapsed(ticket.createdAt, knownDetail.loadedAtMs)}</span>
                             </p>
                             <div className="flex flex-wrap items-center gap-2">
                                 <ITTicketStatusBadge status={ticket.status} />
@@ -546,6 +545,7 @@ export function ITTicketOperatorDetail({
                                         <>
                                             <ITTicketNextStep
                                                 ticket={ticket}
+                                                loadedAtMs={knownDetail.loadedAtMs}
                                                 canComment={capabilities.canCommentAllTickets}
                                                 disabled={actionsDisabled}
                                                 headingRef={nextStepHeadingRef}

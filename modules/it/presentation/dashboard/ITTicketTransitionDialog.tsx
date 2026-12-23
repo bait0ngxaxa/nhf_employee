@@ -12,6 +12,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 
 import {
+    IT_TICKET_AUTO_CLOSE_DAYS,
     IT_TICKET_CANCEL_MESSAGE_MAX_LENGTH,
     IT_TICKET_STATUS_LABELS,
     type ITOperatorTicket,
@@ -80,7 +81,7 @@ export function ITTicketTransitionDialog({
         onConfirm();
     };
     const consequence = isClosing
-        ? "การปิด Ticket จะบันทึกว่างานเสร็จสิ้นและเป็นสถานะสิ้นสุด ไม่สามารถดำเนินการ Ticket นี้ต่อได้"
+        ? `การปิด Ticket จะบันทึกว่างานเสร็จสิ้นและเป็นสถานะสิ้นสุด ไม่สามารถดำเนินการ Ticket นี้ต่อได้ ผู้แจ้งจะแจ้งกลับใน Ticket นี้ไม่ได้อีก ถ้าไม่ปิดเอง ระบบจะปิดให้เมื่อครบ ${IT_TICKET_AUTO_CLOSE_DAYS} วันหลังแก้ไข`
         : "การยกเลิกจะบันทึกว่าไม่ดำเนินการกับคำขอนี้ต่อ และ Ticket นี้จะเป็นสถานะสิ้นสุด";
 
     return (

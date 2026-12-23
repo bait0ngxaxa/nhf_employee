@@ -8,6 +8,9 @@ import { formatITTicketDate } from "./ticket-presentation";
 
 const ASSIGNEE = { userId: 51, displayName: "สมชาย ใจดี" };
 const MESSAGE_AT = "2026-12-22T03:00:00.000Z";
+const RESOLVED_AT = "2026-12-21T05:00:00.000Z";
+const CLOSES_AT = "2026-12-28T05:00:00.000Z";
+const RESOLVED_TEXT = `แก้ไขแล้ว ระบบจะปิดงานเองหลัง ${formatITTicketDate(CLOSES_AT)} ถ้าผู้แจ้งไม่แจ้งกลับ`;
 const WAITING_TEXT = "รอผู้แจ้งตอบกลับ เมื่อผู้แจ้งส่งข้อความ งานจะกลับมาดำเนินการเอง";
 
 function buildTicket(status: ITTicketStatus, assignee: ITOperatorTicket["assignee"]): ITOperatorTicket {
@@ -16,14 +19,22 @@ function buildTicket(status: ITTicketStatus, assignee: ITOperatorTicket["assigne
         triagedAt: null, isTriaged: false, triagedBy: null,
         requester: { userId: 41, displayName: "อารี ใจเย็น", departmentId: 9, departmentNameSnapshot: "การเงิน" },
         assignee, category: null, version: 4,
-        createdAt: "2026-12-20T05:00:00.000Z", updatedAt: "2026-12-21T05:00:00.000Z", resolvedAt: null, latestRequesterMessage: null,
+        createdAt: "2026-12-20T05:00:00.000Z", updatedAt: "2026-12-21T05:00:00.000Z",
+        resolvedAt: status === "RESOLVED" || status === "CLOSED" ? RESOLVED_AT : null, latestRequesterMessage: null,
     };
 }
 
-function renderStep(ticket: ITOperatorTicket, canComment = true) {
+function renderStep(ticket: ITOperatorTicket, canComment = true, loadedAt = "2026-12-22T05:00:00.000Z") {
     const handlers = { onClaim: vi.fn(), onTransition: vi.fn(), onAsk: vi.fn() };
     const view = render(
-        <ITTicketNextStep ticket={ticket} canComment={canComment} disabled={false} headingRef={null} {...handlers} />,
+        <ITTicketNextStep
+            ticket={ticket}
+            loadedAtMs={Date.parse(loadedAt)}
+            canComment={canComment}
+            disabled={false}
+            headingRef={null}
+            {...handlers}
+        />,
     );
     return { ...handlers, ...view };
 }
@@ -32,7 +43,7 @@ const labels = (): (string | null)[] => screen.queryAllByRole("button").map(({ t
 const panelText = (): string => (screen.getByRole("region", { name: "ขั้นต่อไป" }).textContent ?? "").replace(/\u200b/g, "");
 
 describe("ITTicketNextStep", () => {
-    // The first button is the only primary action, except while waiting for an answer; the last active-work button is the cancellation.
+    // The first button is the only primary action, except while waiting for an answer or for the automatic closure; the last active-work button is the cancellation.
     it.each<[ITTicketStatus, boolean, string, readonly string[]]>([
         ["OPEN", false, "ยังไม่มีผู้รับผิดชอบ", ["รับงานและเริ่มดำเนินการ", "ยกเลิก Ticket"]],
         ["OPEN", true, "มอบหมายให้ สมชาย ใจดี แล้ว ยังไม่เริ่มดำเนินการ", ["เริ่มดำเนินการ", "ยกเลิก Ticket"]],
@@ -42,8 +53,8 @@ describe("ITTicketNextStep", () => {
             ["ทำเครื่องหมายว่าแก้ไขแล้ว", "ถามผู้แจ้ง", "ยกเลิก Ticket"]],
         ["WAITING_REQUESTER", false, WAITING_TEXT, ["กลับมาดำเนินการ", "รับงาน", "ยกเลิก Ticket"]],
         ["WAITING_REQUESTER", true, WAITING_TEXT, ["กลับมาดำเนินการ", "ยกเลิก Ticket"]],
-        ["RESOLVED", false, "แก้ไขแล้ว รอปิดงาน", ["ปิดงาน", "เปิดงานอีกครั้ง"]],
-        ["RESOLVED", true, "แก้ไขแล้ว รอปิดงาน", ["ปิดงาน", "เปิดงานอีกครั้ง"]],
+        ["RESOLVED", false, RESOLVED_TEXT, ["ปิดงาน", "เปิดงานอีกครั้ง"]],
+        ["RESOLVED", true, RESOLVED_TEXT, ["ปิดงาน", "เปิดงานอีกครั้ง"]],
         ["CLOSED", true, "Ticket นี้สิ้นสุดแล้ว", []],
         ["CANCELLED", false, "Ticket นี้สิ้นสุดแล้ว", []],
     ])("shows the step for %s with an assignee: %s", (status, assigned, text, actions) => {
@@ -52,7 +63,7 @@ describe("ITTicketNextStep", () => {
         expect(labels()).toEqual(actions);
         const primary = screen.queryAllByRole("button").filter((button) => button.dataset.variant === "default");
         expect(primary.map(({ textContent }) => textContent))
-            .toEqual(status === "WAITING_REQUESTER" ? [] : actions.slice(0, 1));
+            .toEqual(status === "WAITING_REQUESTER" || status === "RESOLVED" ? [] : actions.slice(0, 1));
         expect(screen.queryByText(/ไม่มีสิทธิ์ตอบกลับ/)).not.toBeInTheDocument();
     });
 
@@ -93,6 +104,16 @@ describe("ITTicketNextStep", () => {
             latestRequesterMessage: { createdAt: MESSAGE_AT, isReply },
         });
         expect(panelText()).toContain(`สมชาย ใจดี กำลังดำเนินการ${label} · ${formatITTicketDate(MESSAGE_AT)}`);
+    });
+
+    it("announces the next run once the closing time has come", () => {
+        const almost = new Date(Date.parse(CLOSES_AT) - 1).toISOString();
+        const { unmount } = renderStep(buildTicket("RESOLVED", ASSIGNEE), true, almost);
+        expect(panelText()).toContain(RESOLVED_TEXT);
+        unmount();
+        renderStep(buildTicket("RESOLVED", ASSIGNEE), true, CLOSES_AT);
+        expect(panelText()).toContain("แก้ไขแล้ว ครบกำหนดแล้ว ระบบจะปิดงานในรอบถัดไป");
+        expect(labels()).toEqual(["ปิดงาน", "เปิดงานอีกครั้ง"]);
     });
 
     it("has nothing to explain without comment ALL once work is resolved", () => {
