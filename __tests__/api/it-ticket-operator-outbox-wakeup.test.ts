@@ -15,10 +15,7 @@ import {
 const mocks = vi.hoisted(() => ({
     requireApiSession: vi.fn(),
     buildContext: vi.fn(),
-    setPriority: vi.fn(),
     transitionStatus: vi.fn(),
-    assign: vi.fn(),
-    setCategory: vi.fn(),
     claim: vi.fn(),
     triage: vi.fn(),
     wakeOutbox: vi.fn(),
@@ -37,19 +34,13 @@ vi.mock("@/modules/it", async (importOriginal) => {
     return {
         ...actual,
         buildCurrentITAuthorizationContext: mocks.buildContext,
-        setITTicketPriority: mocks.setPriority,
         transitionITTicketStatus: mocks.transitionStatus,
-        assignITTicket: mocks.assign,
-        setITTicketCategory: mocks.setCategory,
         claimITTicket: mocks.claim,
         triageITTicket: mocks.triage,
     };
 });
 
-import { PATCH as patchPriority } from "@/app/api/it/operator/tickets/[ticketId]/priority/route";
 import { PATCH as patchStatus } from "@/app/api/it/operator/tickets/[ticketId]/status/route";
-import { PATCH as patchAssignee } from "@/app/api/it/operator/tickets/[ticketId]/assignee/route";
-import { PATCH as patchCategory } from "@/app/api/it/operator/tickets/[ticketId]/category/route";
 import { PATCH as patchClaim } from "@/app/api/it/operator/tickets/[ticketId]/claim/route";
 import { PATCH as patchTriage } from "@/app/api/it/operator/tickets/[ticketId]/triage/route";
 import {
@@ -106,15 +97,17 @@ describe("IT operator mutation outbox wakeup", () => {
         mocks.buildContext.mockResolvedValue(context);
     });
 
-    describe("priority", () => {
-        const escalate = { priority: "P0", reason: "ระบบหลักล่มทั้งองค์กร", expectedVersion: 2 };
+    describe("triage", () => {
+        const escalate = {
+            priority: "P0", reason: "ระบบหลักล่มทั้งองค์กร", assigneeUserId: 52, expectedVersion: 2,
+        };
 
-        it("wakes the outbox once after a committed escalation enqueued intents", async () => {
-            mocks.setPriority.mockResolvedValueOnce({
+        it("wakes the outbox once after a committed triage enqueued intents", async () => {
+            mocks.triage.mockResolvedValueOnce({
                 ticket, changed: true, notificationIntentsEnqueued: true,
             });
 
-            const response = await call(patchPriority, "priority", escalate);
+            const response = await call(patchTriage, "triage", escalate);
 
             expect(response.status).toBe(200);
             expect(mocks.wakeOutbox).toHaveBeenCalledTimes(1);
@@ -122,50 +115,58 @@ describe("IT operator mutation outbox wakeup", () => {
         });
 
         it("does not wake for a no-op confirmation", async () => {
-            mocks.setPriority.mockResolvedValueOnce({ ticket, changed: false });
+            mocks.triage.mockResolvedValueOnce({ ticket, changed: false });
 
-            expect((await call(patchPriority, "priority", { priority: "P0", expectedVersion: 3 })).status)
+            expect((await call(patchTriage, "triage", { priority: "P0", expectedVersion: 3 })).status)
                 .toBe(200);
             expect(mocks.wakeOutbox).not.toHaveBeenCalled();
         });
 
-        it("does not wake for a committed change without escalation intents", async () => {
-            // Downgrades, first triage, and escalations with no eligible recipient.
-            mocks.setPriority.mockResolvedValueOnce({
+        it("does not wake for a committed change without intents", async () => {
+            // Downgrades, first triage, and changes with no eligible recipient.
+            mocks.triage.mockResolvedValueOnce({
                 ticket: { ...ticket, priority: "P2" as const },
                 changed: true,
                 notificationIntentsEnqueued: false,
             });
-            await call(patchPriority, "priority", { priority: "P2", reason: "ลดระดับ", expectedVersion: 2 });
+            await call(patchTriage, "triage", { priority: "P2", reason: "ลดระดับ", expectedVersion: 2 });
 
-            mocks.setPriority.mockResolvedValueOnce({ ticket, changed: true });
-            await call(patchPriority, "priority", escalate);
+            mocks.triage.mockResolvedValueOnce({ ticket, changed: true });
+            await call(patchTriage, "triage", escalate);
+
+            // The submitted fields alone never decide: a category change or a self-assignment has no intents.
+            for (const body of [{ categoryId: 3 }, { assigneeUserId: 51 }, { assigneeUserId: null }]) {
+                mocks.triage.mockResolvedValueOnce({
+                    ticket, changed: true, notificationIntentsEnqueued: false,
+                });
+                expect((await call(patchTriage, "triage", { ...body, expectedVersion: 2 })).status).toBe(200);
+            }
 
             expect(mocks.wakeOutbox).not.toHaveBeenCalled();
         });
 
         it("does not wake when the mutation is rejected or its transaction fails", async () => {
-            mocks.setPriority
+            mocks.triage
                 .mockRejectedValueOnce(new ITCapabilityDeniedError("it.ticket.manage", "NO_APPLICABLE_GRANT"))
                 .mockRejectedValueOnce(new ITTicketMutationConflictError("STALE_VERSION"))
                 .mockRejectedValueOnce(new ITTicketPriorityTerminalError())
                 .mockRejectedValueOnce(new Error("outbox insert failed; transaction rolled back"));
 
-            expect((await call(patchPriority, "priority", escalate)).status).toBe(403);
-            expect((await call(patchPriority, "priority", escalate)).status).toBe(409);
-            expect((await call(patchPriority, "priority", escalate)).status).toBe(409);
-            expect((await call(patchPriority, "priority", escalate)).status).toBe(500);
+            expect((await call(patchTriage, "triage", escalate)).status).toBe(403);
+            expect((await call(patchTriage, "triage", escalate)).status).toBe(409);
+            expect((await call(patchTriage, "triage", escalate)).status).toBe(409);
+            expect((await call(patchTriage, "triage", escalate)).status).toBe(500);
             expect(mocks.wakeOutbox).not.toHaveBeenCalled();
         });
 
         it("does not wake for an invalid body before any command runs", async () => {
-            expect((await call(patchPriority, "priority", { priority: "P0" })).status).toBe(400);
-            expect(mocks.setPriority).not.toHaveBeenCalled();
+            expect((await call(patchTriage, "triage", { priority: "P0" })).status).toBe(400);
+            expect(mocks.triage).not.toHaveBeenCalled();
             expect(mocks.wakeOutbox).not.toHaveBeenCalled();
         });
     });
 
-    describe("existing status and assignment behavior", () => {
+    describe("status and claim", () => {
         it("wakes only for RESOLVED and CANCELLED transitions", async () => {
             mocks.transitionStatus.mockResolvedValue({ ticket, changed: true });
 
@@ -188,38 +189,9 @@ describe("IT operator mutation outbox wakeup", () => {
             expect(mocks.wakeOutbox).not.toHaveBeenCalled();
         });
 
-        it("wakes only when another operator is assigned", async () => {
-            mocks.assign.mockResolvedValue({ ticket, changed: true });
-
-            await call(patchAssignee, "assignee", { assigneeUserId: 52, expectedVersion: 2 });
-            expect(mocks.wakeOutbox).toHaveBeenCalledTimes(1);
-
-            mocks.wakeOutbox.mockClear();
-            await call(patchAssignee, "assignee", { assigneeUserId: 51, expectedVersion: 2 });
-            await call(patchAssignee, "assignee", { assigneeUserId: null, expectedVersion: 2 });
-            mocks.assign.mockResolvedValueOnce({ ticket, changed: false });
-            await call(patchAssignee, "assignee", { assigneeUserId: 52, expectedVersion: 2 });
-            expect(mocks.wakeOutbox).not.toHaveBeenCalled();
-        });
-
-        it("wakes after a triage only when it enqueued intents, and never after a claim", async () => {
-            const body = { priority: "P1", reason: "กระทบหลายหน่วยงาน", assigneeUserId: 52, expectedVersion: 2 };
-            mocks.triage.mockResolvedValueOnce({ ticket, changed: true, notificationIntentsEnqueued: true });
-            await call(patchTriage, "triage", body);
-            expect(mocks.wakeOutbox).toHaveBeenCalledTimes(1);
-
-            mocks.wakeOutbox.mockClear();
-            mocks.triage.mockResolvedValueOnce({ ticket, changed: true, notificationIntentsEnqueued: false });
-            await call(patchTriage, "triage", body);
+        it("never wakes after a claim", async () => {
             mocks.claim.mockResolvedValueOnce({ ticket, changed: true, notificationIntentsEnqueued: false });
-            await call(patchClaim, "claim", { expectedVersion: 2 });
-            expect(mocks.wakeOutbox).not.toHaveBeenCalled();
-        });
-
-        it("never wakes for category changes", async () => {
-            mocks.setCategory.mockResolvedValue({ ticket, changed: true });
-
-            await call(patchCategory, "category", { categoryId: 3, expectedVersion: 2 });
+            expect((await call(patchClaim, "claim", { expectedVersion: 2 })).status).toBe(200);
             expect(mocks.wakeOutbox).not.toHaveBeenCalled();
         });
     });
@@ -228,35 +200,20 @@ describe("IT operator mutation outbox wakeup", () => {
 describe("IT operator PATCH body limits", () => {
     const routes = [
         {
-            path: "priority",
-            handler: patchPriority,
-            command: mocks.setPriority,
-            body: { priority: "P0", reason: "ระบบหลักล่มทั้งองค์กร", expectedVersion: 2 },
-        },
-        {
             path: "status",
             handler: patchStatus,
             command: mocks.transitionStatus,
             body: { targetStatus: "IN_PROGRESS", expectedVersion: 2 },
-        },
-        {
-            path: "assignee",
-            handler: patchAssignee,
-            command: mocks.assign,
-            body: { assigneeUserId: 52, expectedVersion: 2 },
-        },
-        {
-            path: "category",
-            handler: patchCategory,
-            command: mocks.setCategory,
-            body: { categoryId: 3, expectedVersion: 2 },
         },
         { path: "claim", handler: patchClaim, command: mocks.claim, body: { expectedVersion: 2 } },
         {
             path: "triage",
             handler: patchTriage,
             command: mocks.triage,
-            body: { categoryId: 3, assigneeUserId: null, expectedVersion: 2 },
+            body: {
+                priority: "P0", reason: "ระบบหลักล่มทั้งองค์กร", categoryId: 3,
+                assigneeUserId: null, expectedVersion: 2,
+            },
         },
     ] as const;
 

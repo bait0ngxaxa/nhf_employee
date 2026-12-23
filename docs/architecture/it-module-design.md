@@ -449,7 +449,7 @@ At the IT3 closure boundary, its requester/API slice had no operator queue or AL
 
 ## 20. IT4 closure
 
-Historical IT4 phase boundary: the transition controls listed below describe IT4's implementation. The approved lifecycle is now defined in Section 5.
+Historical IT4 phase boundary: the transition controls listed below describe IT4's implementation. The approved lifecycle is now defined in Section 5. Since 2026-12-23, `triageITTicket()` and PATCH `/api/it/operator/tickets/[ticketId]/triage` replace the assignment and category commands and endpoints named below.
 
 IT4 is **CLOSED**. It adds separate organization-wide operator reads under `modules/it/application/ticket-queries.ts`; each queue, detail, and reference query validates current workforce and effective `it.ticket.read / ALL` in the transaction before querying Ticket/category rows. IT3 requester queries remain owner-scoped and unchanged. The explicit operator DTO contains only Ticket processing fields and requester/assignee/category presentation; it does not expose raw relations, events, comments, or notification state.
 
@@ -737,12 +737,15 @@ priority contract adds typed Activity fields and continues using the existing
 | Ticket command | Audit action | Entity | Recorded meaning |
 | --- | --- | --- | --- |
 | `createITTicket` | `TICKET_CREATE` | `ITTicket` | Persisted type, status, initial priority and untriaged state, requester, assignee, category, requester Department, and attachment count. |
-| `assignITTicket` | `TICKET_ASSIGN` | `ITTicket` | Persisted `assignedToUserId` before and after assignment, reassignment, or unassignment. |
+| `triageITTicket` (assignee) | `TICKET_ASSIGN` | `ITTicket` | Persisted `assignedToUserId` before and after assignment, reassignment, or unassignment. |
 | `transitionITTicketStatus` | `TICKET_STATUS_CHANGE` | `ITTicket` | Persisted status and `resolvedAt` before and after transition. |
-| `setITTicketCategory` | `TICKET_UPDATE` | `ITTicket` | Persisted `categoryId` before and after, with `metadata.change = CATEGORY`. |
-| `setITTicketPriority` | `TICKET_UPDATE` | `ITTicket` | Priority and triage state before and after; actual priority changes include the operator reason. |
+| `triageITTicket` (category) | `TICKET_UPDATE` | `ITTicket` | Persisted `categoryId` before and after, with `metadata.change = CATEGORY`. |
+| `triageITTicket` (priority) | `TICKET_UPDATE` | `ITTicket` | Priority and triage state before and after; actual priority changes include the operator reason. |
 | `postITRequesterTicketComment` | `TICKET_COMMENT` | `ITTicket` | Comment ID, `REQUESTER` author side, and attachment count. |
 | `postITOperatorTicketComment` | `TICKET_COMMENT` | `ITTicket` | Comment ID, `OPERATOR` author side, and attachment count. |
+
+One triage writes one record for each field it changes. `claimITTicket` writes
+`TICKET_ASSIGN`, and also `TICKET_STATUS_CHANGE` when it starts an `OPEN` Ticket.
 
 Each append uses `appendAuditInTransaction(...)` from `@/modules/audit` in
 the command's existing transaction. An Audit persistence failure rolls back
@@ -849,10 +852,10 @@ recipient is manufactured, and the server logs
 priority, and audience. Escalations are enqueued only while the Ticket is active
 work (`OPEN`, `IN_PROGRESS`, `WAITING_REQUESTER`).
 
-**Wakeup.** `setITTicketPriority` and `triageITTicket` report
+**Wakeup.** `triageITTicket` reports
 `notificationIntentsEnqueued` from the transactional outbox insert count. The shared operator mutation adapter wakes
 the existing processor through `after()` only when the committed result reports
-new intents (or the existing status/assignment predicates match). Rejected,
+new intents (or the status route's predicate matches). Rejected,
 failed, or rolled-back commands throw before the wakeup point. No-op
 confirmations, first triage, downgrades, escalations of non-active Tickets,
 and escalations with no recipient do not wake the outbox. No worker is added;

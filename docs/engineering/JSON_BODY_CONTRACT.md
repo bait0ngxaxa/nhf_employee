@@ -22,7 +22,7 @@ Inventory baseline: `6b54d26ec61e01e73349f5ac20362d3c341a64eb` (main). Paths bel
 | PATCH `/stock/items/[id]` | 500 E(`Internal server error`) | 400 E(M) |
 | POST `/stock/items/[id]/adjust` | 500 E(`Internal server error`) | 400 E(M) |
 | POST `/stock/categories` | 500 E(`Internal server error`) | 400 E(M) |
-| `app/api/it/operator/_lib/mutation.ts`: PATCH `/it/operator/tickets/[ticketId]/{status,priority,assignee,category}` | 400 F(M) | Identical 400 F(M) |
+| `app/api/it/operator/_lib/mutation.ts`: PATCH `/it/operator/tickets/[ticketId]/{status,claim,triage}` | 400 F(M) | Identical 400 F(M) |
 | `app/api/authorization/administration/_lib/mutation-route.ts`: administration JSON mutations listed below | 400 `{"error":"Bad request","code":"INVALID_INPUT"}` | Byte-identical; explicit message override |
 
 Administration consumers (13 handlers): POST `/authorization/administration`; PATCH `/authorization/administration/teams/[id]`; POST `teams/[id]/members`; PATCH `teams/[id]/members/[userId]`; POST `teams/[id]/roles`; PATCH `teams/[id]/roles/[roleId]`; POST and PATCH `teams/[id]/grants`; POST and PATCH `teams/[id]/roles/[roleId]/grants`; POST and PATCH `users/[id]/grants`; PATCH `users/[id]/system-role`. All abbreviated paths share `/authorization/administration/`.

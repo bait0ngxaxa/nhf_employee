@@ -22,20 +22,14 @@ export type {
 } from "./application/authorization";
 export { evaluateITAssigneeEligibility } from "./application/assignee-eligibility";
 export {
-    assignITTicketBodySchema,
     claimITTicketBodySchema,
     createITTicketInputSchema,
-    setITTicketCategoryBodySchema,
-    setITTicketPriorityBodySchema,
     transitionITTicketStatusBodySchema,
     triageITTicketBodySchema,
 } from "./application/ticket-schemas";
 export {
-    assignITTicket,
     claimITTicket,
     createITTicket,
-    setITTicketCategory,
-    setITTicketPriority,
     transitionITTicketStatus,
     triageITTicket,
 } from "./application/ticket-commands";
@@ -189,11 +183,8 @@ export type {
     ITTicketOperatorIdentity,
 } from "./contracts";
 export type {
-    AssignITTicketInput,
     ClaimITTicketInput,
     CreateITTicketInput,
-    SetITTicketCategoryInput,
-    SetITTicketPriorityInput,
     TransitionITTicketStatusInput,
     TriageITTicketInput,
 } from "./application/ticket-schemas";

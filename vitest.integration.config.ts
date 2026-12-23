@@ -9,6 +9,7 @@ export default defineConfig({
     },
     test: {
         globalSetup: ["./scripts/mysql-integration-safety.mjs"],
+        setupFiles: ["./__tests__/helpers/integration-account-guard.ts"],
         environment: "node",
         globals: true,
         include: [

@@ -28,7 +28,7 @@ vi.mock("../infrastructure/notifications/outbox", () => ({
 }));
 vi.mock("@/modules/audit", () => ({ appendAuditInTransaction: mocks.audit }));
 
-import { assignITTicket, claimITTicket, triageITTicket } from "./ticket-commands";
+import { claimITTicket, triageITTicket } from "./ticket-commands";
 import {
     ITTicketAlreadyAssignedError,
     ITTicketAssigneeNotEligibleError,
@@ -283,14 +283,14 @@ describe("terminal Tickets", () => {
         useTicket({ ...TRIAGED, status, assignedToUserId: ASSIGNEE });
 
         for (const assigneeUserId of [PEER, null]) {
-            await expect(assignITTicket(context, { ...command, assigneeUserId }))
+            await expect(triageITTicket(context, { ...command, assigneeUserId }))
                 .rejects.toBeInstanceOf(ITTicketAssignmentTerminalError);
             await expect(triageITTicket(context, { ...command, categoryId: 7, assigneeUserId }))
                 .rejects.toBeInstanceOf(ITTicketAssignmentTerminalError);
         }
         await expect(triageITTicket(context, { ...command, priority: "P1", reason: "เหตุผล" }))
             .rejects.toBeInstanceOf(ITTicketPriorityTerminalError);
-        await expect(assignITTicket(context, { ...command, assigneeUserId: ASSIGNEE }))
+        await expect(triageITTicket(context, { ...command, assigneeUserId: ASSIGNEE }))
             .resolves.toMatchObject({ changed: false });
         expectNothingWritten();
 

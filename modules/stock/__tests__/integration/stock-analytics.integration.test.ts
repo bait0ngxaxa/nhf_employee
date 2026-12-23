@@ -5,7 +5,7 @@ import { getStockAnalytics } from "../../application/queries/analytics";
 import ExcelJS from "exceljs";
 import { createStockRequestReportXlsxResponse } from "../../infrastructure/reports/report-export";
 import { createStockBalanceReportXlsxResponse } from "../../infrastructure/reports/balance-export";
-import { createStockFixture } from "./stock-fixtures";
+import { cleanIntegrationDatabase, createStockFixture } from "./stock-fixtures";
 
 const alertRead = vi.hoisted(() => ({ before: undefined as (() => Promise<void>) | undefined }));
 
@@ -31,14 +31,12 @@ vi.mock("@/lib/db/prisma", async (importOriginal) => {
 });
 
 describe("Stock analytics MySQL aggregation", () => {
-    const fixtureIssuerIds: number[] = [];
     let fixture: Awaited<ReturnType<typeof createStockFixture>>;
     let secondVariantId: number;
     beforeAll(async () => {
         const url = new URL(process.env.DATABASE_URL ?? "invalid:");
         if (url.protocol !== "mysql:" || !/(?:_test|_integration)$/.test(url.pathname)) throw new Error("Dedicated test database required");
         fixture = await createStockFixture(prisma, { suffix: `analytics-${Date.now()}` });
-        fixtureIssuerIds.push(fixture.issuer.id);
         const variant = await prisma.stockItemVariant.create({ data: { stockItemId: fixture.item.id, sku: `${fixture.item.sku}-2`, unit: "กล่อง", quantity: 0, minStock: 0 } });
         secondVariantId = variant.id;
         await prisma.stockRequest.create({ data: { requestedBy: fixture.requester.id, idempotencyKey: "analytics-issued", requestHash: "0".repeat(64), projectCode: fixture.request.projectCode, status: StockRequestStatus.ISSUED, issuedAt: new Date("2024-01-31T17:00:00Z"), items: { create: [
@@ -55,8 +53,7 @@ describe("Stock analytics MySQL aggregation", () => {
     });
     afterAll(async () => {
         try {
-            // Recipient integration tests query configured grants across the shared database.
-            await prisma.userCapabilityGrant.deleteMany({ where: { userId: { in: fixtureIssuerIds } } });
+            await cleanIntegrationDatabase(prisma);
         } finally {
             await prisma.$disconnect();
         }
@@ -131,7 +128,6 @@ describe("Stock analytics MySQL aggregation", () => {
 
     it("reads alert labels, reservations, stock health and issued counts from one snapshot during a writer commit", async () => {
         const state = await createStockFixture(prisma, { suffix: "analytics-snapshot", quantity: 5, minStock: 2 });
-        fixtureIssuerIds.push(state.issuer.id);
         const input = { year: 2024, projectCode: state.request.projectCode };
         const label = await prisma.stockAttribute.create({ data: { name: "สี" } });
         const value = await prisma.stockAttributeValue.create({ data: { attributeId: label.id, value: "เขียว" } });

@@ -30,8 +30,8 @@ export function getAllowedITTicketTransitions(
 }
 
 /**
- * Statuses that represent work IT is still actively carrying. `RESOLVED`
- * awaits explicit operator closure but is not active work.
+ * Statuses that represent work IT is still actively carrying. `RESOLVED` is not
+ * active work: it closes automatically unless the requester reopens it first.
  */
 export const IT_TICKET_ACTIVE_WORK_STATUSES = Object.freeze([
     "OPEN",
