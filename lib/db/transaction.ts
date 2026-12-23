@@ -2,9 +2,9 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db/prisma";
 
-const MAX_TRANSACTION_RETRIES = 4;
-const RETRY_BASE_DELAY_MS = 25;
-const RETRY_MAX_DELAY_MS = 200;
+const MAX_TRANSACTION_RETRIES = 8;
+const RETRY_BASE_DELAY_MS = 50;
+const RETRY_MAX_DELAY_MS = 400;
 const MYSQL_DEADLOCK_ERROR_CODE = "1213";
 
 export function hasPrismaErrorCode(error: unknown, code: string): boolean {
@@ -30,14 +30,14 @@ export function isRetryableTransactionError(error: unknown): boolean {
     );
 }
 
+// The whole delay is random. With nearly equal delays, the transactions that lost a
+// deadlock come back together and collide again.
 function getRetryDelayMs(attempt: number): number {
-    const exponentialDelayMs = Math.min(
+    const delayLimitMs = Math.min(
         RETRY_MAX_DELAY_MS,
         RETRY_BASE_DELAY_MS * 2 ** attempt,
     );
-    const jitterLimitMs = Math.floor(exponentialDelayMs * 0.2);
-    const jitterMs = Math.round(Math.random() * jitterLimitMs);
-    return Math.min(RETRY_MAX_DELAY_MS, exponentialDelayMs + jitterMs);
+    return Math.round(Math.random() * delayLimitMs);
 }
 
 function waitForRetry(delayMs: number): Promise<void> {
