@@ -1294,6 +1294,8 @@ storage abstractions.
 | `setITTicketCategory` | `TICKET_UPDATE` | `ITTicket` | Persisted `categoryId` before and after; `metadata.change = CATEGORY`. |
 | Requester/operator comment commands | `TICKET_COMMENT` | `ITTicket` | Comment ID, `REQUESTER`/`OPERATOR` author side, and attachment count. |
 
+Since 2026-12-23, `triageITTicket` writes the assignment and category records; `assignITTicket` and `setITTicketCategory` no longer exist.
+
 The IT application owns this mapping and calls the public
 `appendAuditInTransaction(...)` contract in each command's existing
 transaction. Persistence failure aborts the transaction. Creation/comment
