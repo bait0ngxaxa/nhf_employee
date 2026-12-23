@@ -187,6 +187,7 @@ endpoint ต่อไปนี้ถูกเรียกโดย crontab บ�
 | --- | --- | --- |
 | `POST /api/cron/notification-outbox` | `x-outbox-secret` | `NOTIFICATION_OUTBOX_CRON_SECRET` |
 | `POST /api/cron/routine-scheduler` | `x-routine-secret` | `ROUTINE_SCHEDULER_CRON_SECRET` |
+| `POST /api/cron/it-ticket-auto-close` | `x-it-ticket-secret` | `IT_TICKET_AUTO_CLOSE_CRON_SECRET` |
 | `POST /api/auth/cleanup` | `x-cleanup-secret` | `AUTH_CLEANUP_SECRET` |
 | `POST /api/audit-logs/cleanup` | `x-cleanup-secret` | `AUDIT_LOG_CLEANUP_SECRET` |
 | `POST /api/it/attachments/cleanup` | `x-cleanup-secret` | `IT_ATTACHMENT_CLEANUP_SECRET` |
@@ -222,7 +223,8 @@ endpoint ต่อไปนี้ถูกเรียกโดย crontab บ�
 cloudflared tunnel --config <CONFIG_PATH> ingress validate
 
 # ทุก endpoint ในตารางต้อง match rule แรก (Matched rule #0, service: http_status:404)
-for p in /api/cron/notification-outbox /api/cron/routine-scheduler /api/auth/cleanup \
+for p in /api/cron/notification-outbox /api/cron/routine-scheduler \
+         /api/cron/it-ticket-auto-close /api/auth/cleanup \
          /api/audit-logs/cleanup /api/it/attachments/cleanup /api/leave/attachments/cleanup; do
   cloudflared tunnel --config <CONFIG_PATH> ingress rule "https://<PUBLIC_HOSTNAME>$p"
 done
@@ -311,7 +313,8 @@ application authentication และ authorization ที่กำหนดไ�
 maintenance/cron endpoint ต้องได้ `404` จากภายนอก (ไม่ส่ง secret ใด ๆ):
 
 ```bash
-for p in /api/cron/notification-outbox /api/cron/routine-scheduler /api/auth/cleanup \
+for p in /api/cron/notification-outbox /api/cron/routine-scheduler \
+         /api/cron/it-ticket-auto-close /api/auth/cleanup \
          /api/audit-logs/cleanup /api/it/attachments/cleanup /api/leave/attachments/cleanup; do
   printf '%s ' "$p"
   curl -s -o /dev/null -w '%{http_code}\n' -X POST "https://<PUBLIC_HOSTNAME>$p"
