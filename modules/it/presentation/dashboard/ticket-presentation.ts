@@ -43,6 +43,19 @@ const IT_TICKET_ACTIVITY_DATE_FORMATTER = new Intl.DateTimeFormat("th-TH", {
     timeZone: "Asia/Bangkok",
 });
 
+/** Shown to a requester while IT waits for them: any message they send ends the wait. */
+export const IT_TICKET_REPLY_RESUMES_HINT =
+    `เมื่อคุณส่งข้อความ คำขอจะกลับไปเป็น “${IT_TICKET_STATUS_LABELS.IN_PROGRESS}”`;
+export const IT_TICKET_REPLY_RESUMED_MESSAGE =
+    `ส่งข้อความแล้ว คำขอกลับไปเป็น “${IT_TICKET_STATUS_LABELS.IN_PROGRESS}”`;
+
+/** Tells an operator that the requester wrote last. */
+export function getITTicketRequesterMessageLabel(
+    { isReply }: NonNullable<ITOperatorTicket["latestRequesterMessage"]>,
+): string {
+    return isReply ? "ผู้แจ้งตอบแล้ว" : "ผู้แจ้งส่งข้อความเพิ่ม";
+}
+
 export function isITTicketResponseRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -131,6 +144,18 @@ function parseOperatorIdentity(value: unknown): {
     return { userId: value.userId, displayName: value.displayName };
 }
 
+/** `undefined` marks an invalid value, because `null` is a valid one. */
+function parseLatestRequesterMessage(
+    value: unknown,
+): ITOperatorTicket["latestRequesterMessage"] | undefined {
+    if (value === null) return null;
+    return isITTicketResponseRecord(value)
+        && isISODateTime(value.createdAt)
+        && typeof value.isReply === "boolean"
+        ? { createdAt: value.createdAt, isReply: value.isReply }
+        : undefined;
+}
+
 export function parseITOperatorTicket(value: unknown): ITOperatorTicket | null {
     if (!isITTicketResponseRecord(value)
         || !isPositiveSafeInteger(value.id)
@@ -154,6 +179,8 @@ export function parseITOperatorTicket(value: unknown): ITOperatorTicket | null {
 
     const requesterIdentity = parseOperatorIdentity(value.requester);
     if (requesterIdentity === null) return null;
+    const latestRequesterMessage = parseLatestRequesterMessage(value.latestRequesterMessage);
+    if (latestRequesterMessage === undefined) return null;
 
     let assignee: ITOperatorTicket["assignee"] = null;
     if (value.assignee !== null) {
@@ -210,6 +237,7 @@ export function parseITOperatorTicket(value: unknown): ITOperatorTicket | null {
         createdAt: value.createdAt,
         updatedAt: value.updatedAt,
         resolvedAt: value.resolvedAt,
+        latestRequesterMessage,
     };
 }
 
@@ -574,7 +602,8 @@ export function parseITTicketActivityItem(value: unknown): ITTicketActivityItem 
     }
     if (value.type === "STATUS_CHANGED") {
         if (!isNullableITTicketStatus(value.fromStatus)
-            || !isNullableITTicketStatus(value.toStatus)) {
+            || !isNullableITTicketStatus(value.toStatus)
+            || typeof value.resumedByRequester !== "boolean") {
             return null;
         }
         return {
@@ -582,6 +611,7 @@ export function parseITTicketActivityItem(value: unknown): ITTicketActivityItem 
             ...base,
             fromStatus: value.fromStatus,
             toStatus: value.toStatus,
+            resumedByRequester: value.resumedByRequester,
         };
     }
     if (value.type === "CATEGORY_CHANGED") {
@@ -640,7 +670,11 @@ export function describeITTicketActivityItem(
                     : `นำ ${item.fromAssigneeDisplayName} ออกจากผู้รับผิดชอบ`;
             break;
         case "STATUS_CHANGED":
-            if (item.fromStatus === "RESOLVED" && item.toStatus === "IN_PROGRESS") {
+            if (item.resumedByRequester) {
+                description = audience === "LIFF"
+                    ? "กลับมาดำเนินการหลังคุณตอบกลับ"
+                    : "กลับมาดำเนินการหลังผู้แจ้งตอบ";
+            } else if (item.fromStatus === "RESOLVED" && item.toStatus === "IN_PROGRESS") {
                 description = "เปิดงานอีกครั้ง";
             } else if (item.toStatus === "IN_PROGRESS" && item.fromStatus === "WAITING_REQUESTER") {
                 description = "กลับมาดำเนินการ";
@@ -680,7 +714,9 @@ export function describeITTicketActivityActor(
     audience: "DASHBOARD" | "LIFF",
 ): string {
     if (audience === "DASHBOARD") return item.actorDisplayName;
-    return item.type === "CREATED" ? "คุณ" : "เจ้าหน้าที่ IT";
+    const actedByRequester = item.type === "CREATED"
+        || (item.type === "STATUS_CHANGED" && item.resumedByRequester);
+    return actedByRequester ? "คุณ" : "เจ้าหน้าที่ IT";
 }
 
 function parseITTicketAttachmentSummary(value: unknown): ITTicketAttachmentSummary | null {

@@ -86,6 +86,7 @@ function buildTicket(
         createdAt: "2026-10-01T03:00:00.000Z",
         updatedAt: "2026-10-01T03:30:00.000Z",
         resolvedAt: status === "RESOLVED" ? "2026-10-01T03:30:00.000Z" : null,
+        latestRequesterMessage: null,
         initialAttachments: [],
     };
 }

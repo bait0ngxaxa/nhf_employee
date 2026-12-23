@@ -24,6 +24,7 @@ function row(id: number, priority: ITOperatorTicket["priority"]): ITOperatorTick
         createdAt: "2026-11-01T00:00:00.000Z",
         updatedAt: "2026-11-01T00:00:00.000Z",
         resolvedAt: null,
+        latestRequesterMessage: null,
     };
 }
 

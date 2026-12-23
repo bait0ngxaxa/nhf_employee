@@ -181,6 +181,19 @@ async function createTicket(requester: WorkforceUser, label: string) {
     }, { idempotencyKey: nextFixtureKey(`${label}-create`) });
 }
 
+/** Starts the Ticket and asks the requester a question. */
+async function waitForAnswer(fixture: Fixture, ticketId: number) {
+    await transitionITTicketStatus(fixture.operator.context, {
+        ticketId, targetStatus: ITTicketStatus.IN_PROGRESS, expectedVersion: 1,
+    });
+    await postITOperatorTicketComment(
+        fixture.operator.context,
+        { ticketId, body: "ขอรุ่นเครื่องพิมพ์ค่ะ", waitForRequester: true },
+        { idempotencyKey: nextFixtureKey("wait-for-answer") },
+    );
+    return prisma.iTTicket.findUniqueOrThrow({ where: { id: ticketId } });
+}
+
 async function imageSource(
     name: string,
     background: { readonly r: number; readonly g: number; readonly b: number },
@@ -501,6 +514,61 @@ describe.sequential("IT5B private Ticket attachments with real MySQL", () => {
         expect(await filesForTicket(ticket.id)).toEqual([]);
     });
 
+    it("resumes once for concurrent sends of the same reply with an image", async () => {
+        const fixture = await createFixture("answer-image");
+        await grant(fixture.operator.userId, "it.ticket.manage");
+        const { ticket } = await createTicket(fixture.requester, "answer-image");
+        const waiting = await waitForAnswer(fixture, ticket.id);
+        const image = await imageSource("คำตอบ.png", { r: 90, g: 20, b: 60 });
+        const idempotencyKey = nextFixtureKey("answer-image");
+        const answer = () => postITRequesterTicketComment(
+            fixture.requester.context,
+            { ticketId: ticket.id, body: "รุ่นตามภาพค่ะ" },
+            { idempotencyKey, attachments: [image] },
+        );
+        const results = [...await Promise.all([answer(), answer()]), await answer()];
+
+        expect(results.filter(({ replayed }) => !replayed)).toHaveLength(1);
+        expect(new Set(results.map(({ comment }) => comment.id)).size).toBe(1);
+        await expect(prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.id } }))
+            .resolves.toMatchObject({ status: "IN_PROGRESS", version: waiting.version + 1 });
+        expect(await prisma.iTTicketEvent.count({
+            where: { ticketId: ticket.id, fromStatus: "WAITING_REQUESTER" },
+        })).toBe(1);
+        expect(await prisma.iTTicketAttachment.count({ where: { ticketId: ticket.id } })).toBe(1);
+        expect(await filesForTicket(ticket.id)).toHaveLength(1);
+    });
+
+    it("rolls back the reply, the resume, and the files when replying fails late", async () => {
+        const fixture = await createFixture("answer-rollback");
+        await grant(fixture.operator.userId, "it.ticket.manage");
+        const { ticket } = await createTicket(fixture.requester, "answer-rollback");
+        const waiting = await waitForAnswer(fixture, ticket.id);
+        const eventsBefore = await prisma.iTTicketEvent.count({ where: { ticketId: ticket.id } });
+        const outboxBefore = await prisma.notificationOutbox.count();
+        const audit = vi.spyOn(ticketAudit, "createITTicketCommentAudit")
+            .mockRejectedValueOnce(new Error("simulated comment audit failure"));
+        try {
+            await expect(postITRequesterTicketComment(
+                fixture.requester.context,
+                { ticketId: ticket.id, body: "คำตอบที่ต้องไม่ค้าง" },
+                {
+                    idempotencyKey: nextFixtureKey("answer-rollback"),
+                    attachments: [await imageSource("ค้าง.png", { r: 7, g: 6, b: 5 })],
+                },
+            )).rejects.toThrow("simulated comment audit failure");
+        } finally {
+            audit.mockRestore();
+        }
+
+        await expect(prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.id } }))
+            .resolves.toMatchObject({ status: "WAITING_REQUESTER", version: waiting.version });
+        expect(await prisma.iTTicketComment.count({ where: { ticketId: ticket.id, kind: "REQUESTER" } })).toBe(0);
+        expect(await prisma.iTTicketEvent.count({ where: { ticketId: ticket.id } })).toBe(eventsBefore);
+        expect(await prisma.notificationOutbox.count()).toBe(outboxBefore);
+        expect(await filesForTicket(ticket.id)).toEqual([]);
+    });
+
     it("stores requester images under their own comment with deterministic metadata and private bytes", async () => {
         const fixture = await createFixture("requester-upload");
         await grant(fixture.operator.userId, "it.ticket.manage");
@@ -579,7 +647,7 @@ describe.sequential("IT5B private Ticket attachments with real MySQL", () => {
             attachments: result.comment.attachments,
         });
         await expect(prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.ticket.id } }))
-            .resolves.toMatchObject({ status: ITTicketStatus.WAITING_REQUESTER, version: 3 });
+            .resolves.toMatchObject({ status: ITTicketStatus.IN_PROGRESS, version: 4 });
         expect((await filesForTicket(ticket.ticket.id))).toHaveLength(2);
     });
 

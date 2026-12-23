@@ -28,7 +28,7 @@ function buildTicket(overrides: Partial<ITOperatorTicketDetail> = {}): ITOperato
         priority: "P2", triagedAt: null, isTriaged: false, triagedBy: null,
         requester: { userId: 41, displayName: "อารี ใจเย็น", departmentId: 9, departmentNameSnapshot: "การเงิน" },
         assignee: OPERATOR, category: null, version: 4,
-        createdAt: "2026-12-20T05:00:00.000Z", updatedAt: "2026-12-21T05:00:00.000Z", resolvedAt: null,
+        createdAt: "2026-12-20T05:00:00.000Z", updatedAt: "2026-12-21T05:00:00.000Z", resolvedAt: null, latestRequesterMessage: null,
         initialAttachments: [],
         ...overrides,
     };
@@ -281,14 +281,26 @@ describe("operator reply composer", () => {
         await waitFor(() => expect(reads).toEqual({ detail: 2, activity: 2, conversation: 1 }));
     });
 
-    it("sends only a message without the flag and without a Ticket refresh", async () => {
-        await renderDetail(buildTicket());
+    it("sends only a message without the flag, then clears the unanswered-message signal", async () => {
+        await renderDetail(buildTicket({
+            latestRequesterMessage: { createdAt: "2026-12-22T03:00:00.000Z", isReply: true },
+        }));
+        expect(screen.getByText(/^ผู้แจ้งตอบแล้ว/)).toBeInTheDocument();
+        fireEvent.change(field("หมวดหมู่"), { target: { value: "4" } });
         type("ตอบกลับ", "กำลังตรวจสอบ");
-        answer = sent("กำลังตรวจสอบ");
+        const answered = sent("กำลังตรวจสอบ");
+        answer = () => {
+            // A plain message does not change the Ticket version.
+            ticket = { ...ticket, latestRequesterMessage: null };
+            return answered();
+        };
         fireEvent.click(button("ส่งข้อความอย่างเดียว"));
         expect(await screen.findByText("ส่งข้อความเรียบร้อยแล้ว")).toBeInTheDocument();
         expect(commands[0]?.body).toEqual({ body: "กำลังตรวจสอบ" });
-        expect(reads.detail).toBe(1);
+        await waitFor(() => expect(screen.queryByText(/^ผู้แจ้งตอบแล้ว/)).not.toBeInTheDocument());
+        expect(reads).toEqual({ detail: 2, activity: 1, conversation: 1 });
+        expect(field("หมวดหมู่")).toHaveValue("4");
+        expect(screen.getByText("ส่งข้อความเรียบร้อยแล้ว")).toBeInTheDocument();
     });
 
     it.each([
@@ -302,9 +314,9 @@ describe("operator reply composer", () => {
     });
 
     it.each([
-        ["ส่งและรอผู้แจ้งตอบ", { waitForRequester: true }, 2],
-        ["ส่งข้อความอย่างเดียว", {}, 1],
-    ] as const)("retries an unconfirmed %s with the same mode and key", async (action, flag, detailReads) => {
+        ["ส่งและรอผู้แจ้งตอบ", { waitForRequester: true }],
+        ["ส่งข้อความอย่างเดียว", {}],
+    ] as const)("retries an unconfirmed %s with the same mode and key", async (action, flag) => {
         await renderDetail(buildTicket());
         type("ตอบกลับ", "ขอหมายเลขเครื่อง");
         answer = () => json({}, 503);
@@ -320,7 +332,7 @@ describe("operator reply composer", () => {
         expect(commands).toHaveLength(2);
         expect(commands[1]).toEqual(commands[0]);
         expect(commands[0]?.body).toEqual({ body: "ขอหมายเลขเครื่อง", ...flag });
-        await waitFor(() => expect(reads.detail).toBe(detailReads));
+        await waitFor(() => expect(reads.detail).toBe(2));
     });
 
     it("uses a new key when the same text is sent in the other mode", async () => {

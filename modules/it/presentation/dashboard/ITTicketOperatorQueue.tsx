@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ITOperatorQueueList } from "./ITOperatorQueueList";
 import { ITOperatorQueueToolbar } from "./ITOperatorQueueToolbar";
 import { ITOperatorQueueViews } from "./ITOperatorQueueViews";
+import { isKeyboardFocusLost } from "./focus-recovery";
 import {
     clearITOperatorQueueFilters,
     getITOperatorQueueFilterChips,
@@ -107,13 +108,13 @@ function QueueEmpty({ filters, onClear, onSearchAll }: {
 
 export function ITTicketOperatorQueue({
     embedded = false,
-    canManageTickets = false,
+    canClaimTickets = false,
     filters,
     onFiltersChange,
 }: {
     readonly embedded?: boolean;
-    /** Shows the claim buttons; the claim API still authorizes every request. */
-    readonly canManageTickets?: boolean;
+    /** Manage and comment ALL, which an assignee needs; the claim API still authorizes every request. */
+    readonly canClaimTickets?: boolean;
     /** Validated URL filters; the queue API still validates and authorizes them. */
     readonly filters: ITOperatorQueueFilters;
     readonly onFiltersChange: (next: ITOperatorQueueFilters, history: "push" | "replace") => void;
@@ -126,7 +127,7 @@ export function ITTicketOperatorQueue({
     const headingRef = useRef<HTMLHeadingElement>(null);
     const { claimingTicketId, denied: claimDenied, claim } = useITTicketClaim((result) => {
         // The pressed button was disabled while pending and its row may be gone.
-        headingRef.current?.focus();
+        if (isKeyboardFocusLost()) headingRef.current?.focus();
         if (result.reload) reload();
     });
     // The URL follows a change asynchronously; the next change builds on the latest request.
@@ -244,7 +245,7 @@ export function ITTicketOperatorQueue({
                                     tickets={queue.tickets}
                                     filters={queue.filters}
                                     nowMs={queue.loadedAtMs}
-                                    claim={canManageTickets && !claimDenied ? {
+                                    claim={canClaimTickets && !claimDenied ? {
                                         claimingTicketId,
                                         disabled: claimingTicketId !== null || refreshing,
                                         onClaim: claim,

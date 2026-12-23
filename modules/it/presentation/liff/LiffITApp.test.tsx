@@ -511,8 +511,10 @@ describe("LiffITApp requester experience", () => {
         expect(mocks.createTicket).toHaveBeenCalledTimes(1);
     });
 
-    it("loads requester detail and conversation, keeps WAITING_REQUESTER unchanged after a reply", async () => {
-        mocks.fetchTicket.mockResolvedValue(TICKET_DETAIL);
+    it("loads requester detail and conversation, and shows that a reply resumed WAITING_REQUESTER", async () => {
+        mocks.fetchTicket
+            .mockResolvedValueOnce(TICKET_DETAIL)
+            .mockResolvedValueOnce({ ...TICKET_DETAIL, status: "IN_PROGRESS" });
         mocks.fetchActivity.mockResolvedValue({
             items: [{
                 type: "STATUS_CHANGED",
@@ -521,6 +523,7 @@ describe("LiffITApp requester experience", () => {
                 actorDisplayName: "เจ้าหน้าที่ภายใน",
                 fromStatus: "OPEN",
                 toStatus: "IN_PROGRESS",
+                resumedByRequester: false,
             }],
             olderCursor: null,
             hasMore: false,
@@ -569,16 +572,50 @@ describe("LiffITApp requester experience", () => {
             name: "ประวัติการดำเนินการ #42",
         });
         expect(within(activity).getByText("เริ่มดำเนินการ")).toBeInTheDocument();
-        expect(screen.getByText("การตอบกลับของคุณจะไม่เปลี่ยนสถานะคำขอโดยอัตโนมัติ")).toBeInTheDocument();
+        expect(screen.getByText("เมื่อคุณส่งข้อความ คำขอจะกลับไปเป็น “กำลังดำเนินการ”")).toBeInTheDocument();
 
         fireEvent.change(screen.getByRole("textbox", { name: "ตอบกลับ" }), {
             target: { value: "ยังพบปัญหา" },
         });
         fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
-        expect(await screen.findByText("ส่งข้อความเรียบร้อยแล้ว")).toBeInTheDocument();
-        expect(screen.getByText("รอข้อมูลจากผู้แจ้ง")).toBeInTheDocument();
-        expect(screen.getByText("ยังพบปัญหา")).toBeInTheDocument();
-        expect(mocks.fetchTicket).toHaveBeenCalledTimes(1);
+        expect(await screen.findByText("ส่งข้อความแล้ว คำขอกลับไปเป็น “กำลังดำเนินการ”")).toBeInTheDocument();
+        expect(await screen.findByText("กำลังดำเนินการ")).toBeInTheDocument();
+        expect(screen.queryByText("รอข้อมูลจากผู้แจ้ง")).not.toBeInTheDocument();
+        expect(screen.queryByText(/เมื่อคุณส่งข้อความ คำขอจะกลับไปเป็น/)).not.toBeInTheDocument();
+        expect(mocks.fetchTicket).toHaveBeenCalledTimes(2);
+        expect(mocks.fetchActivity).toHaveBeenCalledTimes(2);
+        expect(mocks.fetchConversation).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the reply confirmation while the Ticket refreshes and after the refresh fails", async () => {
+        const refresh = deferred<typeof TICKET_DETAIL>();
+        mocks.fetchTicket.mockResolvedValueOnce(TICKET_DETAIL).mockReturnValueOnce(refresh.promise);
+        mocks.postComment.mockResolvedValue({
+            comment: {
+                id: "requester-note",
+                createdAt: "2026-09-26T04:00:00.000Z",
+                authorDisplayName: "พนักงาน",
+                authorSide: "REQUESTER",
+                body: "ยังพบปัญหา",
+                attachments: [],
+            },
+            replayed: false,
+        });
+        render(<LiffITApp ticketId="42" />);
+        fireEvent.change(await screen.findByRole("textbox", { name: "ตอบกลับ" }), {
+            target: { value: "ยังพบปัญหา" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
+
+        const confirmation = await screen.findByText("ส่งข้อความแล้ว คำขอกลับไปเป็น “กำลังดำเนินการ”");
+        expect(screen.getByText("กำลังโหลดสถานะคำขอล่าสุด…")).toBeInTheDocument();
+        expect(screen.queryByRole("textbox", { name: "ตอบกลับ" })).not.toBeInTheDocument();
+        await act(async () => refresh.reject(new LiffApiError("ระบบ Ticket ขัดข้องชั่วคราว", 503)));
+
+        expect(await screen.findByText("ระบบ Ticket ขัดข้องชั่วคราว")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: TICKET.title })).toBeInTheDocument();
+        expect(confirmation).toBeInTheDocument();
+        expect(screen.queryByRole("textbox", { name: "ตอบกลับ" })).not.toBeInTheDocument();
     });
 
     it("shows initial creation images through the authenticated Blob loader", async () => {

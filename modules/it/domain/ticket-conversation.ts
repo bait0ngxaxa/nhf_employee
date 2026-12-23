@@ -19,6 +19,22 @@ export function isITTicketCommentableStatus(status: ITTicketStatus): boolean {
     return IT_TICKET_COMMENTABLE_STATUSES.some((candidate) => candidate === status);
 }
 
+/**
+ * The status a new comment moves its Ticket to, or `null` when the comment
+ * leaves the status alone. A requester's answer ends the wait by itself; an
+ * operator changes the status only by asking and waiting.
+ */
+export function getITTicketStatusAfterComment(input: {
+    readonly authorSide: ITTicketCommentKind;
+    readonly status: ITTicketStatus;
+    readonly waitForRequester: boolean;
+}): ITTicketStatus | null {
+    if (input.authorSide === "OPERATOR") {
+        return input.waitForRequester ? "WAITING_REQUESTER" : null;
+    }
+    return input.status === "WAITING_REQUESTER" ? "IN_PROGRESS" : null;
+}
+
 export function createITTicketCommentRequestHash(
     input: CanonicalITTicketCommentInput,
 ): string {

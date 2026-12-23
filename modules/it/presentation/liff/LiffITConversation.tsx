@@ -41,6 +41,8 @@ import {
 } from "../dashboard/ticket-attachment-client";
 import {
     formatITTicketDate,
+    IT_TICKET_REPLY_RESUMED_MESSAGE,
+    IT_TICKET_REPLY_RESUMES_HINT,
     mergeITTicketConversationItems,
 } from "../dashboard/ticket-presentation";
 import {
@@ -444,7 +446,11 @@ export function LiffITConversation({
             updateSelectedAttachments([]);
             setAttachmentError(null);
             commentAttemptRef.current = null;
-            setPostMessage(result.replayed ? "ข้อความนี้ส่งเรียบร้อยแล้ว" : "ส่งข้อความเรียบร้อยแล้ว");
+            const endedWait = status === "WAITING_REQUESTER";
+            setPostMessage(result.replayed
+                ? "ข้อความนี้ส่งเรียบร้อยแล้ว"
+                : endedWait ? IT_TICKET_REPLY_RESUMED_MESSAGE : "ส่งข้อความเรียบร้อยแล้ว");
+            if (endedWait) onTicketRefresh();
         } catch (error) {
             if (!mountedRef.current) return;
             if (error instanceof LiffApiError && [403, 404, 409].includes(error.status ?? 0)) {
@@ -520,9 +526,9 @@ export function LiffITConversation({
                     คำขอนี้อยู่ในสถานะ {IT_TICKET_STATUS_LABELS[status]} จึงอ่านบทสนทนาได้ แต่ไม่สามารถส่งข้อความตอบกลับได้
                 </p>
             ) : null}
-            {commentable && status === "WAITING_REQUESTER" ? (
+            {canReply && status === "WAITING_REQUESTER" ? (
                 <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
-                    การตอบกลับของคุณจะไม่เปลี่ยนสถานะคำขอโดยอัตโนมัติ
+                    {IT_TICKET_REPLY_RESUMES_HINT}
                 </p>
             ) : null}
             {postError && !canReply ? (
@@ -604,13 +610,14 @@ export function LiffITConversation({
                             ) : null}
                         </div>
                     ) : null}
-                    {postMessage ? <p role="status" className="text-sm font-medium text-emerald-800 dark:text-emerald-200">{postMessage}</p> : null}
                     <Button type="submit" disabled={posting || !draft.trim()} className="min-h-12 w-full text-base">
                         {posting ? <RefreshCw aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> : <Send aria-hidden="true" className="size-4" />}
                         {posting ? "กำลังส่งข้อความ…" : "ส่งข้อความ"}
                     </Button>
                 </form>
             ) : null}
+            {/* Outside the form, which is hidden while the Ticket refreshes and after a failed refresh. */}
+            {postMessage ? <p role="status" className="text-sm font-medium leading-6 text-emerald-800 dark:text-emerald-200">{postMessage}</p> : null}
         </div>
     );
 }

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ITTicketDetail, ITTicketSelfService } from "@/modules/it/client";
@@ -432,7 +432,7 @@ describe("IT Ticket requester detail", () => {
                     { type: "CREATED", id: 1, occurredAt: ticket.createdAt, actorDisplayName: "สมชาย" },
                     { type: "ASSIGNED", id: 2, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromAssigneeDisplayName: null, toAssigneeDisplayName: "วิชัย" },
                     { type: "UNASSIGNED", id: 3, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromAssigneeDisplayName: "วิชัย", toAssigneeDisplayName: null },
-                    { type: "STATUS_CHANGED", id: 4, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromStatus: "OPEN", toStatus: "IN_PROGRESS" },
+                    { type: "STATUS_CHANGED", id: 4, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromStatus: "OPEN", toStatus: "IN_PROGRESS", resumedByRequester: false },
                     { type: "CATEGORY_CHANGED", id: 5, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromCategoryName: null, toCategoryName: "ระบบเครือข่าย" },
                 ])
                 : apiResponse({ success: true, ticket: ticketDetail });
@@ -486,8 +486,10 @@ describe("IT Ticket requester detail", () => {
     });
 
     it("reuses the idempotency key after an uncertain retry of the same canonical body", async () => {
+        let ticketStatus = "WAITING_REQUESTER";
         mockApiImplementation(async (input, init) => {
             if (init?.method === "POST") {
+                ticketStatus = "IN_PROGRESS";
                 return fetchMock.mock.calls.filter(([, options]) => options?.method === "POST").length === 1
                     ? Promise.reject(new Error("network result uncertain"))
                     : postedCommentResponse(true);
@@ -495,7 +497,7 @@ describe("IT Ticket requester detail", () => {
             if (String(input).includes("/conversation")) return conversationResponse();
             return String(input).includes("/activity")
                 ? activityResponse()
-                : apiResponse({ success: true, ticket: { ...ticketDetail, status: "WAITING_REQUESTER" } });
+                : apiResponse({ success: true, ticket: { ...ticketDetail, status: ticketStatus } });
         });
 
         render(<ITTicketDetail ticketId={19} canCommentOwnTickets />);
@@ -504,18 +506,92 @@ describe("IT Ticket requester detail", () => {
         fireEvent.change(composer, { target: { value: "  ขออัปเดตผลตรวจสอบค่ะ  " } });
         fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
         expect(await screen.findByRole("alert")).toHaveTextContent("network result uncertain");
-        expect(screen.getByText("การตอบกลับจะไม่เปลี่ยนสถานะ Ticket อัตโนมัติ"))
+        expect(screen.getByText("เมื่อคุณส่งข้อความ คำขอจะกลับไปเป็น “กำลังดำเนินการ”"))
             .toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความเดิมอีกครั้ง" }));
 
         expect(await screen.findByText("ข้อความนี้ถูกส่งเรียบร้อยแล้ว")).toBeInTheDocument();
         expect(screen.getByText("ขออัปเดตผลตรวจสอบค่ะ")).toBeInTheDocument();
-        expect(screen.getByText("รอข้อมูลจากผู้แจ้ง")).toBeInTheDocument();
+        // The first attempt was stored, so the confirmed replay shows the resumed status.
+        expect(await screen.findByText("กำลังดำเนินการ")).toBeInTheDocument();
+        expect(screen.queryByText("รอข้อมูลจากผู้แจ้ง")).not.toBeInTheDocument();
         const postCalls = fetchMock.mock.calls.filter(([, options]) => options?.method === "POST");
         expect(postCalls).toHaveLength(2);
         expect((postCalls[0][1]?.headers as Headers).get("Idempotency-Key"))
             .toBe((postCalls[1][1]?.headers as Headers).get("Idempotency-Key"));
         expect(JSON.parse(String(postCalls[0][1]?.body))).toEqual({ body: "ขออัปเดตผลตรวจสอบค่ะ" });
+    });
+
+    describe("after a reply", () => {
+        const RESUMED = "ส่งข้อความแล้ว คำขอกลับไปเป็น “กำลังดำเนินการ”";
+        const countRequests = (path: string): number => fetchMock.mock.calls.filter(([input, init]) =>
+            init?.method !== "POST" && new URL(String(input), "http://localhost").pathname === path).length;
+
+        /** `refreshes` answers each Ticket request after the first one. */
+        async function reply(status: string, refreshes: readonly (() => Response | Promise<Response>)[]) {
+            mockApiImplementation(async (input, init) => {
+                if (init?.method === "POST") return postedCommentResponse();
+                if (String(input).includes("/activity")) return activityResponse();
+                const count = countRequests("/api/it/tickets/19");
+                return count === 1
+                    ? apiResponse({ success: true, ticket: { ...ticketDetail, status } })
+                    : refreshes[count - 2]?.() ?? Promise.reject(new Error("unexpected Ticket request"));
+            });
+            render(<ITTicketDetail ticketId={19} canCommentOwnTickets />);
+            await screen.findByText("ยังไม่มีข้อความในบทสนทนา");
+            fireEvent.change(screen.getByLabelText("ตอบกลับ"), { target: { value: "ขออัปเดตผลตรวจสอบค่ะ" } });
+            fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
+        }
+        const resumedTicket = (): Response =>
+            apiResponse({ success: true, ticket: { ...ticketDetail, status: "IN_PROGRESS" } });
+
+        it("keeps the page and the confirmation while the resumed Ticket and its Activity load", async () => {
+            let answer!: (response: Response) => void;
+            await reply("WAITING_REQUESTER", [() => new Promise<Response>((resolve) => { answer = resolve; })]);
+
+            expect(await screen.findByText(RESUMED)).toBeInTheDocument();
+            const composer = screen.getByLabelText("ตอบกลับ");
+            expect(screen.queryByRole("status", { name: "กำลังโหลดคำขอ" })).not.toBeInTheDocument();
+            await waitFor(() => expect(countRequests("/api/it/tickets/19")).toBe(2));
+            answer(resumedTicket());
+
+            expect(await screen.findByText("กำลังดำเนินการ")).toBeInTheDocument();
+            expect(screen.getByLabelText("ตอบกลับ")).toBe(composer);
+            expect(screen.getByText(RESUMED)).toBeInTheDocument();
+            expect(screen.getByText("ขออัปเดตผลตรวจสอบค่ะ")).toBeInTheDocument();
+            expect(screen.queryByText(/เมื่อคุณส่งข้อความ คำขอจะกลับไปเป็น/)).not.toBeInTheDocument();
+            expect(countRequests("/api/it/tickets/19/conversation")).toBe(1);
+            expect(countRequests("/api/it/tickets/19/activity")).toBe(2);
+        });
+
+        it("keeps the page after a transient refresh failure and retries in place", async () => {
+            await reply("WAITING_REQUESTER", [() => apiResponse({}, 503), resumedTicket]);
+
+            const alert = await screen.findByRole("alert");
+            expect(alert).toHaveTextContent("ยังโหลดสถานะล่าสุดไม่ได้");
+            expect(screen.getByRole("heading", { name: ticket.title })).toBeInTheDocument();
+            expect(screen.getByText(RESUMED)).toBeInTheDocument();
+            expect(screen.getByText("ขออัปเดตผลตรวจสอบค่ะ")).toBeInTheDocument();
+
+            fireEvent.click(within(alert).getByRole("button", { name: "ลองอีกครั้ง" }));
+            expect(await screen.findByText("กำลังดำเนินการ")).toBeInTheDocument();
+            expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+            expect(screen.getByText(RESUMED)).toBeInTheDocument();
+        });
+
+        it.each([401, 403, 404])("replaces the page when the refresh answers %s", async (status) => {
+            await reply("WAITING_REQUESTER", [() => apiResponse({}, status)]);
+            expect(await screen.findByRole("alert")).toBeInTheDocument();
+            expect(screen.queryByRole("heading", { name: ticket.title })).not.toBeInTheDocument();
+            expect(screen.queryByLabelText("ตอบกลับ")).not.toBeInTheDocument();
+        });
+
+        it.each(["OPEN", "IN_PROGRESS"])("sends no extra request while %s", async (status) => {
+            await reply(status, []);
+            expect(await screen.findByText("ส่งข้อความเรียบร้อยแล้ว")).toBeInTheDocument();
+            expect(countRequests("/api/it/tickets/19")).toBe(1);
+            expect(countRequests("/api/it/tickets/19/activity")).toBe(1);
+        });
     });
 
     it("keeps the original body and idempotency key when the draft changes after uncertainty", async () => {

@@ -28,7 +28,11 @@ import {
     createITTicketCommentInputSchema,
 } from "./ticket-schemas";
 import { applyITTicketMutationFacts, prepareITTicketStatus } from "./ticket-mutation-facts";
-import { createITTicketCommentRequestHash, isITTicketCommentableStatus } from "../domain/ticket-conversation";
+import {
+    createITTicketCommentRequestHash,
+    getITTicketStatusAfterComment,
+    isITTicketCommentableStatus,
+} from "../domain/ticket-conversation";
 import { isAllowedITTicketTransition } from "../domain/ticket-workflow";
 import {
     ITTicketAttachmentValidationError,
@@ -135,21 +139,25 @@ function assertITTicketAcceptsComment(
 }
 
 /**
- * Moves the Ticket to WAITING_REQUESTER with the question just posted. There is
- * no client version: the status read in this Serializable transaction is the
- * precondition, so an unrelated concurrent edit does not reject the question.
+ * Moves the Ticket with the comment just posted: to WAITING_REQUESTER with an
+ * operator's question, or back to IN_PROGRESS with the requester's answer. There
+ * is no client version: the status read in this Serializable transaction is the
+ * precondition, so an unrelated concurrent edit does not reject the comment.
+ * The actor needs no manage authority of its own here; the caller decides which
+ * target a comment may have.
  */
-async function waitForITTicketRequester(
+async function moveITTicketWithComment(
     tx: Prisma.TransactionClient,
     context: ITAuthorizationContext,
     requestMetadata: ITCommandRequestMetadata | undefined,
     ticketId: number,
+    targetStatus: ITTicketStatus,
     occurredAt: Date,
 ): Promise<void> {
     const ticket = await findITTicketForMutation(tx, ticketId);
     if (ticket === null) throw new ITTicketNotFoundError();
     const scope = { tx, context, requestMetadata, ticket, occurredAt };
-    await applyITTicketMutationFacts(scope, [prepareITTicketStatus(scope, "WAITING_REQUESTER")]);
+    await applyITTicketMutationFacts(scope, [prepareITTicketStatus(scope, targetStatus)]);
 }
 
 async function findConversationTicket(
@@ -367,16 +375,23 @@ async function postITTicketComment(
                 throw error;
             }
 
-            // Waiting sends its own notification, so the question is not announced twice.
-            if (waitForRequester) {
-                await waitForITTicketRequester(
+            const targetStatus = getITTicketStatusAfterComment({
+                authorSide: side,
+                status: ticket.status,
+                waitForRequester,
+            });
+            if (targetStatus !== null) {
+                await moveITTicketWithComment(
                     tx,
                     context,
                     options.requestMetadata,
                     ticketId,
+                    targetStatus,
                     comment.createdAt,
                 );
-            } else {
+            }
+            // Waiting sends its own notification, so the question is not announced twice.
+            if (!waitForRequester) {
                 await enqueueCommentNotificationIntents(
                     tx,
                     ticket,
@@ -428,7 +443,11 @@ async function postITTicketComment(
     }
 }
 
-/** Requester entry point always enforces requester ownership, even with comment ALL. */
+/**
+ * Requester entry point always enforces requester ownership, even with comment
+ * ALL. A reply also resumes a Ticket that waits for the requester; that is a
+ * server rule, not workflow authority of the requester.
+ */
 export function postITRequesterTicketComment(
     context: ITAuthorizationContext,
     input: unknown,

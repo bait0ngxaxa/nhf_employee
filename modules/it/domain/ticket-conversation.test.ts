@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 
 import {
     createITTicketCommentRequestHash,
+    getITTicketStatusAfterComment,
     isITTicketCommentableStatus,
 } from "./ticket-conversation";
 
@@ -16,6 +17,23 @@ describe("IT Ticket conversation policy", () => {
         "rejects comments while %s",
         (status) => expect(isITTicketCommentableStatus(status)).toBe(false),
     );
+
+    it.each([
+        ["REQUESTER", "OPEN", null],
+        ["REQUESTER", "IN_PROGRESS", null],
+        ["REQUESTER", "WAITING_REQUESTER", "IN_PROGRESS"],
+        ["OPERATOR", "OPEN", null],
+        ["OPERATOR", "IN_PROGRESS", null],
+        ["OPERATOR", "WAITING_REQUESTER", null],
+    ] as const)("moves a Ticket after a %s comment while %s to %s", (authorSide, status, expected) => {
+        expect(getITTicketStatusAfterComment({ authorSide, status, waitForRequester: false })).toBe(expected);
+    });
+
+    it("waits for the requester only when an operator asks", () => {
+        expect(getITTicketStatusAfterComment({
+            authorSide: "OPERATOR", status: "IN_PROGRESS", waitForRequester: true,
+        })).toBe("WAITING_REQUESTER");
+    });
 
     it("hashes canonical comment context including Ticket and author side", () => {
         const canonical = {

@@ -4,6 +4,7 @@ import type {
     ITTicketAttachmentSummary,
 } from "../contracts";
 import type { ITOperatorTicket, ITOperatorTicketDetail } from "../contracts";
+import { isActiveWorkITTicketStatus } from "../domain/ticket-workflow";
 import { getUserDisplayName } from "@/shared/identity/display";
 import type {
     ITOperatorTicketDetailRecord,
@@ -66,6 +67,18 @@ export function toITRequesterTicketDetail(
     };
 }
 
+/** Derived on read, so a requester's message never has to touch the Ticket row. */
+function toLatestRequesterMessage(
+    ticket: Pick<ITOperatorTicketRecord, "status" | "firstRespondedAt" | "comments">,
+): ITOperatorTicket["latestRequesterMessage"] {
+    const newest = ticket.comments.at(0);
+    if (newest?.kind !== "REQUESTER" || !isActiveWorkITTicketStatus(ticket.status)) return null;
+    return Object.freeze({
+        createdAt: newest.createdAt.toISOString(),
+        isReply: ticket.firstRespondedAt !== null,
+    });
+}
+
 /** Projects only the operator fields needed to process a Ticket. */
 export function toITOperatorTicket(
     ticket: ITOperatorTicketRecord,
@@ -110,6 +123,7 @@ export function toITOperatorTicket(
         createdAt: ticket.createdAt.toISOString(),
         updatedAt: ticket.updatedAt.toISOString(),
         resolvedAt: ticket.resolvedAt?.toISOString() ?? null,
+        latestRequesterMessage: toLatestRequesterMessage(ticket),
     });
 }
 

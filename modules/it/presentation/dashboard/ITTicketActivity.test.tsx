@@ -61,6 +61,7 @@ describe("IT Ticket Activity", () => {
                     actorDisplayName: "ผู้แจ้งทดสอบ",
                     fromStatus: "OPEN",
                     toStatus: "IN_PROGRESS",
+                    resumedByRequester: false,
                 }])
                 : response([created], { cursor: "activity-cursor", hasMore: true });
         });

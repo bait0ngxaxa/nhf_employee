@@ -37,9 +37,16 @@ export const IT_OPERATOR_TICKET_SELECT = {
     requesterDepartmentId: true,
     requesterDepartmentNameSnapshot: true,
     version: true,
+    firstRespondedAt: true,
     resolvedAt: true,
     createdAt: true,
     updatedAt: true,
+    // Only who wrote last and when; the message body never reaches the queue.
+    comments: {
+        select: { kind: true, createdAt: true },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 1,
+    },
     requester: {
         select: {
             id: true,

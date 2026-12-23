@@ -73,6 +73,7 @@ const ticket: ITOperatorTicket = {
     createdAt: "2026-09-01T01:00:00.000Z",
     updatedAt: "2026-09-02T02:00:00.000Z",
     resolvedAt: null,
+    latestRequesterMessage: null,
 };
 
 const triaged = {
@@ -144,6 +145,7 @@ function activityResponse(withStatusChange = false): Response {
             actorDisplayName: "เจ้าหน้าที่อีกคน",
             fromStatus: "OPEN",
             toStatus: "IN_PROGRESS",
+            resumedByRequester: false,
         });
     }
     return apiResponse({

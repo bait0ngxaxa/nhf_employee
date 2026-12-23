@@ -793,6 +793,66 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
         expect(inbox[0]?.message).not.toContain("รายละเอียดส่วนตัว");
     });
 
+    it.each([true, false])("announces a reply that resumes once per channel (assigned: %s)", async (assigned) => {
+        const fixture = await createTicketFixture("resume-reply");
+        const operator = await createOperator(fixture, "resume-reply-operator");
+        const colleague = await createOperator(fixture, "resume-reply-colleague");
+        const created = await createTicket(fixture.requester, "resume-reply");
+        const started = await transitionITTicketStatus(operator.context, {
+            ticketId: created.ticket.id,
+            expectedVersion: created.ticket.version,
+            targetStatus: "IN_PROGRESS",
+        });
+        const ready = assigned
+            ? await assignITTicket(operator.context, {
+                ticketId: created.ticket.id,
+                expectedVersion: started.ticket.version,
+                assigneeUserId: operator.userId,
+            })
+            : started;
+        await moveITTicketStatus(operator.context, {
+            ticketId: created.ticket.id,
+            expectedVersion: ready.ticket.version,
+            targetStatus: "WAITING_REQUESTER",
+        });
+        const waitingRows = [
+            ...await getOutboxRows(created.ticket.id),
+            ...await getLineOutboxRows(created.ticket.id),
+        ].filter(({ payload }) => payload.event === "WAITING_REQUESTER");
+        expect(waitingRows).toHaveLength(2);
+        const before = new Set((await getTicketChannelOutboxIdentity(created.ticket.id)).map(({ id }) => id));
+
+        await postITRequesterTicketComment(
+            fixture.requester.context,
+            { ticketId: created.ticket.id, body: "ตอบคำถามแล้วค่ะ" },
+            { idempotencyKey: nextFixtureKey("resume-reply") },
+        );
+
+        expect(await latestTicket(created.ticket.id)).toMatchObject({ status: "IN_PROGRESS" });
+        const added = await prisma.notificationOutbox.findMany({
+            where: {
+                eventKey: { startsWith: `it:ticket:${created.ticket.id}:` },
+                id: { notIn: [...before] },
+            },
+        });
+        const recipients = assigned ? [operator.userId] : [operator.userId, colleague.userId];
+        const sent = added.map(({ type, payload }) => {
+            const parsed = parseITTicketNotificationPayload(JSON.parse(payload));
+            expect(parsed.event).toBe("REQUESTER_COMMENTED");
+            return `${type}:${parsed.recipientUserId}`;
+        });
+        const channels = [...new Set(added.map(({ type }) => type))];
+        expect(channels).toContain("IT_TICKET_IN_APP");
+        expect(sent.sort()).toEqual(channels.flatMap((channel) =>
+            recipients.map((userId) => `${channel}:${userId}`)).sort());
+
+        // The question no longer waits, so its pending deliveries are dropped.
+        for (const { row } of waitingRows) {
+            await expect(dispatchITTicketNotificationOutbox(row)).resolves.toBe("SUPERSEDED");
+        }
+        expect(lineTransport.send).not.toHaveBeenCalled();
+    });
+
     it("notifies cancellation once per channel and supersedes a pending waiting delivery", async () => {
         const fixture = await createTicketFixture("cancel-status");
         const operator = await createOperator(fixture, "cancel-status-operator");

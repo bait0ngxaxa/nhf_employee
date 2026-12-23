@@ -300,6 +300,12 @@ export interface ITOperatorTicket {
     readonly createdAt: string;
     readonly updatedAt: string;
     readonly resolvedAt: string | null;
+    /** The unanswered last message of an active Ticket; null when an operator wrote last. */
+    readonly latestRequesterMessage: {
+        readonly createdAt: string;
+        /** An operator had already written to the requester. */
+        readonly isReply: boolean;
+    } | null;
 }
 
 export interface ITOperatorTicketDetail extends ITOperatorTicket {
@@ -381,6 +387,8 @@ export type ITTicketActivityItem =
         readonly actorDisplayName: string;
         readonly fromStatus: ITTicketStatus | null;
         readonly toStatus: ITTicketStatus | null;
+        /** The requester's own reply ended the wait, not an operator. */
+        readonly resumedByRequester: boolean;
     }
     | {
         readonly type: "CATEGORY_CHANGED";

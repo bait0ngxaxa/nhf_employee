@@ -46,6 +46,7 @@ const operatorTicket = {
     createdAt: "2026-09-01T01:00:00.000Z",
     updatedAt: "2026-09-02T02:00:00.000Z",
     resolvedAt: null,
+    latestRequesterMessage: null,
 };
 
 describe("IT operator presentation contracts", () => {
@@ -101,6 +102,23 @@ describe("IT operator presentation contracts", () => {
     it("parses the operator DTO including a historical inactive category", () => {
         expect(parseITOperatorTicket(operatorTicket)).toEqual(operatorTicket);
         expect(parseITOperatorTicket(operatorTicket)).not.toHaveProperty("events");
+    });
+
+    it("accepts a requester's latest message and rejects an incomplete one", () => {
+        const latestRequesterMessage = { createdAt: "2026-09-02T02:00:00.000Z", isReply: true };
+        expect(parseITOperatorTicket({
+            ...operatorTicket,
+            latestRequesterMessage: { ...latestRequesterMessage, body: "ข้อความที่ไม่ควรผ่าน" },
+        })).toEqual({ ...operatorTicket, latestRequesterMessage });
+        for (const invalid of [
+            undefined,
+            "2026-09-02T02:00:00.000Z",
+            { isReply: true },
+            { ...latestRequesterMessage, createdAt: "เมื่อวาน" },
+            { ...latestRequesterMessage, isReply: null },
+        ]) {
+            expect(parseITOperatorTicket({ ...operatorTicket, latestRequesterMessage: invalid })).toBeNull();
+        }
     });
 
     it("rejects incomplete identities and invalid versions", () => {
@@ -330,6 +348,7 @@ describe("IT Ticket conversation and activity presentation contracts", () => {
             actorDisplayName: "สมชาย",
             fromStatus: "RESOLVED",
             toStatus: "IN_PROGRESS",
+            resumedByRequester: false,
         } as const;
         const assigned = {
             type: "ASSIGNED",
@@ -357,6 +376,32 @@ describe("IT Ticket conversation and activity presentation contracts", () => {
         expect(describeITTicketActivityItem(assigned, "LIFF")).not.toContain("อารี ใจเย็น");
         expect(describeITTicketActivityItem(category, "LIFF")).not.toContain("ข้อมูลภายใน");
         expect(describeITTicketActivityItem(category, "DASHBOARD")).toContain("ข้อมูลภายใน");
+    });
+
+    it("credits the requester, not IT, with a resume caused by their reply", () => {
+        const resumed = {
+            type: "STATUS_CHANGED",
+            id: 12,
+            occurredAt: "2026-09-01T02:03:00.000Z",
+            actorDisplayName: "อารี",
+            fromStatus: "WAITING_REQUESTER",
+            toStatus: "IN_PROGRESS",
+            resumedByRequester: true,
+        } as const;
+        expect(parseITTicketActivityItem(resumed)).toEqual(resumed);
+        expect(describeITTicketActivityItem(resumed, "DASHBOARD")).toBe("กลับมาดำเนินการหลังผู้แจ้งตอบ");
+        expect(describeITTicketActivityActor(resumed, "DASHBOARD")).toBe("อารี");
+        expect(describeITTicketActivityItem(resumed, "LIFF")).toBe("กลับมาดำเนินการหลังคุณตอบกลับ");
+        expect(describeITTicketActivityActor(resumed, "LIFF")).toBe("คุณ");
+
+        const byOperator = { ...resumed, resumedByRequester: false };
+        for (const surface of ["DASHBOARD", "LIFF"] as const) {
+            expect(describeITTicketActivityItem(byOperator, surface)).toBe("กลับมาดำเนินการ");
+        }
+        expect(describeITTicketActivityActor(byOperator, "LIFF")).toBe("เจ้าหน้าที่ IT");
+        for (const resumedByRequester of [undefined, null, "true"]) {
+            expect(parseITTicketActivityItem({ ...resumed, resumedByRequester })).toBeNull();
+        }
     });
 
     it("validates attachment summaries before exposing private image URLs to presentation", () => {

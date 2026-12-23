@@ -156,9 +156,13 @@ describe("IT unified workspace presentation", () => {
         ));
     });
 
-    it.each([true, false])("passes manage permission %s to the queue", (canManageTickets) => {
-        render(<ITWorkspace capabilities={{ ...none, canReadAllTickets: true, canManageTickets }} />);
-        expect(mocks.queueProps).toHaveBeenLastCalledWith(expect.objectContaining({ canManageTickets }));
+    it.each([
+        { canManageTickets: true, canCommentAllTickets: true, canClaimTickets: true },
+        { canManageTickets: true, canCommentAllTickets: false, canClaimTickets: false },
+        { canManageTickets: false, canCommentAllTickets: true, canClaimTickets: false },
+    ])("lets the queue claim only with manage and comment ALL: %o", ({ canClaimTickets, ...granted }) => {
+        render(<ITWorkspace capabilities={{ ...none, canReadAllTickets: true, ...granted }} />);
+        expect(mocks.queueProps).toHaveBeenLastCalledWith(expect.objectContaining({ canClaimTickets }));
     });
 
     it("shows all entitled tabs and pushes canonical URL state when switching", () => {
