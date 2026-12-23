@@ -49,6 +49,13 @@ export const IT_TICKET_REPLY_RESUMES_HINT =
 export const IT_TICKET_REPLY_RESUMED_MESSAGE =
     `ส่งข้อความแล้ว คำขอกลับไปเป็น “${IT_TICKET_STATUS_LABELS.IN_PROGRESS}”`;
 
+/** Tells an operator that the requester wrote last. */
+export function getITTicketRequesterMessageLabel(
+    { isReply }: NonNullable<ITOperatorTicket["latestRequesterMessage"]>,
+): string {
+    return isReply ? "ผู้แจ้งตอบแล้ว" : "ผู้แจ้งส่งข้อความเพิ่ม";
+}
+
 export function isITTicketResponseRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -137,6 +144,18 @@ function parseOperatorIdentity(value: unknown): {
     return { userId: value.userId, displayName: value.displayName };
 }
 
+/** `undefined` marks an invalid value, because `null` is a valid one. */
+function parseLatestRequesterMessage(
+    value: unknown,
+): ITOperatorTicket["latestRequesterMessage"] | undefined {
+    if (value === null) return null;
+    return isITTicketResponseRecord(value)
+        && isISODateTime(value.createdAt)
+        && typeof value.isReply === "boolean"
+        ? { createdAt: value.createdAt, isReply: value.isReply }
+        : undefined;
+}
+
 export function parseITOperatorTicket(value: unknown): ITOperatorTicket | null {
     if (!isITTicketResponseRecord(value)
         || !isPositiveSafeInteger(value.id)
@@ -160,6 +179,8 @@ export function parseITOperatorTicket(value: unknown): ITOperatorTicket | null {
 
     const requesterIdentity = parseOperatorIdentity(value.requester);
     if (requesterIdentity === null) return null;
+    const latestRequesterMessage = parseLatestRequesterMessage(value.latestRequesterMessage);
+    if (latestRequesterMessage === undefined) return null;
 
     let assignee: ITOperatorTicket["assignee"] = null;
     if (value.assignee !== null) {
@@ -216,6 +237,7 @@ export function parseITOperatorTicket(value: unknown): ITOperatorTicket | null {
         createdAt: value.createdAt,
         updatedAt: value.updatedAt,
         resolvedAt: value.resolvedAt,
+        latestRequesterMessage,
     };
 }
 

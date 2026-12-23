@@ -4,9 +4,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { ITOperatorTicket } from "../../contracts";
 import { ITTicketNextStep } from "./ITTicketNextStep";
+import { formatITTicketDate } from "./ticket-presentation";
 
 const ASSIGNEE = { userId: 51, displayName: "สมชาย ใจดี" };
-const WAITING_TEXT = "รอข้อมูลจากผู้แจ้ง เมื่อได้คำตอบแล้ว ให้กด “กลับมาดำเนินการ”";
+const MESSAGE_AT = "2026-12-22T03:00:00.000Z";
+const WAITING_TEXT = "รอผู้แจ้งตอบกลับ เมื่อผู้แจ้งส่งข้อความ งานจะกลับมาดำเนินการเอง";
 
 function buildTicket(status: ITTicketStatus, assignee: ITOperatorTicket["assignee"]): ITOperatorTicket {
     return {
@@ -14,7 +16,7 @@ function buildTicket(status: ITTicketStatus, assignee: ITOperatorTicket["assigne
         triagedAt: null, isTriaged: false, triagedBy: null,
         requester: { userId: 41, displayName: "อารี ใจเย็น", departmentId: 9, departmentNameSnapshot: "การเงิน" },
         assignee, category: null, version: 4,
-        createdAt: "2026-12-20T05:00:00.000Z", updatedAt: "2026-12-21T05:00:00.000Z", resolvedAt: null,
+        createdAt: "2026-12-20T05:00:00.000Z", updatedAt: "2026-12-21T05:00:00.000Z", resolvedAt: null, latestRequesterMessage: null,
     };
 }
 
@@ -30,7 +32,7 @@ const labels = (): (string | null)[] => screen.queryAllByRole("button").map(({ t
 const panelText = (): string => (screen.getByRole("region", { name: "ขั้นต่อไป" }).textContent ?? "").replace(/\u200b/g, "");
 
 describe("ITTicketNextStep", () => {
-    // The first button is the only primary action; the last active-work button is the cancellation.
+    // The first button is the only primary action, except while waiting for an answer; the last active-work button is the cancellation.
     it.each<[ITTicketStatus, boolean, string, readonly string[]]>([
         ["OPEN", false, "ยังไม่มีผู้รับผิดชอบ", ["รับงานและเริ่มดำเนินการ", "ยกเลิก Ticket"]],
         ["OPEN", true, "มอบหมายให้ สมชาย ใจดี แล้ว ยังไม่เริ่มดำเนินการ", ["เริ่มดำเนินการ", "ยกเลิก Ticket"]],
@@ -49,7 +51,8 @@ describe("ITTicketNextStep", () => {
         expect(panelText()).toContain(text);
         expect(labels()).toEqual(actions);
         const primary = screen.queryAllByRole("button").filter((button) => button.dataset.variant === "default");
-        expect(primary.map(({ textContent }) => textContent)).toEqual(actions.slice(0, 1));
+        expect(primary.map(({ textContent }) => textContent))
+            .toEqual(status === "WAITING_REQUESTER" ? [] : actions.slice(0, 1));
         expect(screen.queryByText(/ไม่มีสิทธิ์ตอบกลับ/)).not.toBeInTheDocument();
     });
 
@@ -62,6 +65,34 @@ describe("ITTicketNextStep", () => {
         renderStep(buildTicket(status, assigned ? ASSIGNEE : null), false);
         expect(labels()).toEqual(actions);
         expect(screen.getByText(`บัญชีนี้ไม่มีสิทธิ์ตอบกลับ จึงใช้ ${hidden} ไม่ได้`)).toBeInTheDocument();
+    });
+
+    it.each([
+        [ASSIGNEE, ["กลับมาดำเนินการ", "ยกเลิก Ticket"]],
+        [null, ["กลับมาดำเนินการ", "รับงาน", "ยกเลิก Ticket"]],
+    ])("asks to resume by hand when an earlier answer left the Ticket waiting", (assignee, actions) => {
+        renderStep({
+            ...buildTicket("WAITING_REQUESTER", assignee),
+            latestRequesterMessage: { createdAt: MESSAGE_AT, isReply: true },
+        });
+        expect(panelText()).toContain("ผู้แจ้งตอบแล้ว ให้กด “กลับมาดำเนินการ”");
+        expect(panelText()).toContain(`ผู้แจ้งตอบแล้ว · ${formatITTicketDate(MESSAGE_AT)}`);
+        expect(panelText()).not.toContain(WAITING_TEXT);
+        expect(labels()).toEqual(actions);
+        expect(screen.queryAllByRole("button")
+            .filter((button) => button.dataset.variant === "default")
+            .map(({ textContent }) => textContent)).toEqual(["กลับมาดำเนินการ"]);
+    });
+
+    it.each([
+        [true, "ผู้แจ้งตอบแล้ว"],
+        [false, "ผู้แจ้งส่งข้อความเพิ่ม"],
+    ])("dates the requester's last message under the status (reply: %s)", (isReply, label) => {
+        renderStep({
+            ...buildTicket("IN_PROGRESS", ASSIGNEE),
+            latestRequesterMessage: { createdAt: MESSAGE_AT, isReply },
+        });
+        expect(panelText()).toContain(`สมชาย ใจดี กำลังดำเนินการ${label} · ${formatITTicketDate(MESSAGE_AT)}`);
     });
 
     it("has nothing to explain without comment ALL once work is resolved", () => {

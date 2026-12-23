@@ -161,7 +161,7 @@ export function ITTicketConversation({
     readonly canManage?: boolean;
     /** Changes when another command posted a message; the reply draft is kept. */
     readonly reloadKey?: number;
-    /** The Ticket on screen no longer matches the server: its status changed, or refused the message. */
+    /** The Ticket on screen no longer matches the server: a message changed it, or its status refused one. */
     readonly onTicketOutdated?: () => void;
 }): ReactElement {
     const [conversationState, setConversationState] = useState<ConversationState | null>(null);
@@ -434,7 +434,8 @@ export function ITTicketConversation({
                 : attempt.waitForRequester
                     ? "ส่งข้อความและเปลี่ยนเป็นรอข้อมูลจากผู้แจ้งแล้ว"
                     : endedWait ? IT_TICKET_REPLY_RESUMED_MESSAGE : "ส่งข้อความเรียบร้อยแล้ว");
-            if (attempt.waitForRequester || endedWait) onTicketOutdated?.();
+            // An operator's message also answers the requester, which clears the unanswered-message signal.
+            if (operator || endedWait) onTicketOutdated?.();
         } catch (cause) {
             setPostError(cause instanceof Error
                 ? cause.message

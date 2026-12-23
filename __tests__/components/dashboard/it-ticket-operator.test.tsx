@@ -73,6 +73,7 @@ const ticket: ITOperatorTicket = {
     createdAt: "2026-09-01T01:00:00.000Z",
     updatedAt: "2026-09-02T02:00:00.000Z",
     resolvedAt: null,
+    latestRequesterMessage: null,
 };
 
 const triaged = {

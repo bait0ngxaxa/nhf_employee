@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ITOperatorTicket, ITOperatorTicketList } from "../../contracts";
 import { ITTicketOperatorQueue } from "./ITTicketOperatorQueue";
+import { formatITTicketDate } from "./ticket-presentation";
 import type { ITOperatorQueueFilters } from "./operator-queue-url";
 
 const NOW = Date.parse("2026-12-22T05:00:00.000Z");
@@ -32,6 +33,7 @@ function buildTicket(overrides: Partial<ITOperatorTicket> = {}): ITOperatorTicke
         createdAt: "2026-12-20T05:00:00.000Z",
         updatedAt: "2026-12-21T05:00:00.000Z",
         resolvedAt: null,
+        latestRequesterMessage: null,
         ...overrides,
     };
 }
@@ -622,6 +624,30 @@ describe("IT operator queue rows", () => {
             .toEqual([1, 2]);
         expect(screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent))
             .toEqual(["P0 — วิกฤต", "P2 — ปกติ"]);
+    });
+
+    it("says in the table and the cards that the requester wrote last", async () => {
+        const createdAt = "2026-12-21T03:00:00.000Z";
+        answerQueue(() => page([
+            buildTicket({ id: 1, ...untriaged, latestRequesterMessage: { createdAt, isReply: true } }),
+            buildTicket({ id: 2, latestRequesterMessage: { createdAt, isReply: false } }),
+            buildTicket({ id: 3 }),
+        ]));
+        await renderQueue({ status: "ALL" });
+        for (const [id, label] of [[1, "ผู้แจ้งตอบแล้ว"], [2, "ผู้แจ้งส่งข้อความเพิ่ม"]] as const) {
+            for (const container of [row(id), card(id)]) {
+                const notice = within(container).getByText(label);
+                expect(notice).toHaveAttribute("title", formatITTicketDate(createdAt));
+                expect(notice).toHaveClass("whitespace-nowrap", "text-xs", "font-semibold", "text-status-info-strong");
+            }
+        }
+        for (const container of [row(1), card(1)]) {
+            const order = within(container).getByText("ผู้แจ้งตอบแล้ว")
+                .compareDocumentPosition(within(container).getByText("ยังไม่ประเมิน Priority"));
+            expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        }
+        for (const container of [row(3), card(3)]) expect(container).not.toHaveTextContent(/ผู้แจ้งตอบแล้ว|ผู้แจ้งส่ง/);
+        expect(within(screen.getByRole("table")).getAllByRole("columnheader")).toHaveLength(4);
     });
 
     it("shows the same facts in the table and the cards", async () => {

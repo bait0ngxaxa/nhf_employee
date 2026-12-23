@@ -300,6 +300,12 @@ export interface ITOperatorTicket {
     readonly createdAt: string;
     readonly updatedAt: string;
     readonly resolvedAt: string | null;
+    /** The unanswered last message of an active Ticket; null when an operator wrote last. */
+    readonly latestRequesterMessage: {
+        readonly createdAt: string;
+        /** An operator had already written to the requester. */
+        readonly isReply: boolean;
+    } | null;
 }
 
 export interface ITOperatorTicketDetail extends ITOperatorTicket {

@@ -12,7 +12,12 @@ import { ITTicketPriorityBadge, ITTicketStatusBadge } from "../ITTicketBadges";
 import { WordSafeName } from "../WordSafeName";
 import { buildITOperatorQueueTicketHref, type ITOperatorQueueFilters } from "./operator-queue-url";
 import { findITOperatorQueueView, type ITOperatorQueueViewId } from "./operator-queue-views";
-import { formatITTicketDate, formatITTicketDay, formatITTicketElapsed } from "./ticket-presentation";
+import {
+    formatITTicketDate,
+    formatITTicketDay,
+    formatITTicketElapsed,
+    getITTicketRequesterMessageLabel,
+} from "./ticket-presentation";
 
 interface TicketGroup {
     readonly priority: ITTicketPriority;
@@ -60,6 +65,16 @@ function TicketAssignee({ ticket }: { readonly ticket: ITOperatorTicket }): Reac
     return ticket.assignee === null
         ? <span className="whitespace-nowrap font-medium text-status-warning-strong">ยังไม่มีผู้รับผิดชอบ</span>
         : <WordSafeName value={ticket.assignee.displayName} />;
+}
+
+/** Informational, so it does not look like the untriaged warning beside it. */
+function RequesterMessageNotice({ ticket }: { readonly ticket: ITOperatorTicket }): ReactElement | null {
+    const message = ticket.latestRequesterMessage;
+    return message === null ? null : (
+        <p title={formatITTicketDate(message.createdAt)} className="whitespace-nowrap text-xs font-semibold text-status-info-strong">
+            {getITTicketRequesterMessageLabel(message)}
+        </p>
+    );
 }
 
 function UntriagedNotice({ ticket }: { readonly ticket: ITOperatorTicket }): ReactElement | null {
@@ -170,6 +185,7 @@ export function ITOperatorQueueList({ tickets, filters, nowMs, claim }: {
                                         </td>
                                         <td className="space-y-1 px-3 py-2">
                                             <ITTicketStatusBadge status={ticket.status} />
+                                            <RequesterMessageNotice ticket={ticket} />
                                             <UntriagedNotice ticket={ticket} />
                                         </td>
                                         <td className="min-w-36 break-words px-3 py-2 text-content-body"><TicketAssignee ticket={ticket} /></td>
@@ -206,6 +222,7 @@ export function ITOperatorQueueList({ tickets, filters, nowMs, claim }: {
                                     </p>
                                     <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
                                         <ITTicketStatusBadge status={ticket.status} />
+                                        <RequesterMessageNotice ticket={ticket} />
                                         <UntriagedNotice ticket={ticket} />
                                     </div>
                                     <dl className="mt-3 flex flex-wrap justify-between gap-x-4 gap-y-2 text-sm">

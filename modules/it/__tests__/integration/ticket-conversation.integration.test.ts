@@ -1,4 +1,4 @@
-import { Role } from "@prisma/client";
+import { PrismaClient, Role } from "@prisma/client";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db/prisma";
@@ -27,6 +27,10 @@ import {
     IT_TICKET_COMMENT_MAX_LENGTH,
 } from "@/modules/it";
 import type { ITAuthorizationContext } from "@/modules/it";
+import {
+    findOperatorITTickets,
+    IT_OPERATOR_TICKET_SELECT,
+} from "../../infrastructure/persistence/ticket-query-repository";
 import { moveITTicketStatus } from "./move-ticket-status";
 
 const TEST_PREFIX = "it5a-ticket-conversation";
@@ -718,6 +722,81 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
                 [target]: before[target] + 1,
                 waitingRequester: before.waitingRequester - 1,
             });
+        }
+    });
+
+    it("shows operators who wrote last without exposing the message", async () => {
+        const fixture = await createFixture("latest-message", true);
+        const { ticket } = await createTicket(fixture.requester, "latest-message");
+        const read = async () => {
+            const detail = await getITOperatorTicket(fixture.operator.context, ticket.id);
+            const { tickets } = await listITOperatorTickets(fixture.operator.context, {
+                status: "ALL", search: `#${ticket.id}`,
+            });
+            const listed = tickets.find(({ id }) => id === ticket.id);
+            expect(listed?.latestRequesterMessage).toEqual(detail.latestRequesterMessage);
+            expect(JSON.stringify([detail, tickets])).not.toContain("ข้อความลับ");
+            return detail.latestRequesterMessage;
+        };
+        const post = (side: "requester" | "operator") => (side === "requester"
+            ? postITRequesterTicketComment
+            : postITOperatorTicketComment)(
+            fixture[side].context,
+            { ticketId: ticket.id, body: "ข้อความลับ" },
+            { idempotencyKey: nextFixtureKey("latest-message") },
+        );
+
+        expect(await read()).toBeNull();
+        const first = await post("requester");
+        expect(await read()).toEqual({ createdAt: first.comment.createdAt, isReply: false });
+        await post("operator");
+        expect(await read()).toBeNull();
+        const reply = await post("requester");
+        expect(await read()).toEqual({ createdAt: reply.comment.createdAt, isReply: true });
+        await moveITTicketStatus(fixture.operator.context, {
+            ticketId: ticket.id, targetStatus: ITTicketStatus.IN_PROGRESS, expectedVersion: 1,
+        });
+        await moveITTicketStatus(fixture.operator.context, {
+            ticketId: ticket.id, targetStatus: ITTicketStatus.RESOLVED, expectedVersion: 2,
+        });
+        expect(await read()).toBeNull();
+    });
+
+    it("reads the latest message of a whole queue page with one extra query", async () => {
+        const fixture = await createFixture("latest-message-queries", true);
+        const ticketIds: number[] = [];
+        for (let index = 0; index < 5; index += 1) {
+            const { ticket } = await createTicket(fixture.requester, `latest-message-${index}`);
+            ticketIds.push(ticket.id);
+            for (let reply = 0; reply < 2; reply += 1) {
+                await postITRequesterTicketComment(
+                    fixture.requester.context,
+                    { ticketId: ticket.id, body: "ตามเรื่องค่ะ" },
+                    { idempotencyKey: nextFixtureKey("latest-message-queries") },
+                );
+            }
+        }
+        const client = new PrismaClient({ log: [{ emit: "event", level: "query" }] });
+        const queries: string[] = [];
+        client.$on("query", ({ query }) => queries.push(query));
+        const count = async (read: () => Promise<readonly unknown[]>): Promise<string[]> => {
+            queries.length = 0;
+            expect(await read()).toHaveLength(ticketIds.length);
+            // Query events are emitted asynchronously.
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            return queries.filter((query) => query.startsWith("SELECT"));
+        };
+        try {
+            const where = { id: { in: ticketIds } };
+            const { comments: _comments, ...withoutComments } = IT_OPERATOR_TICKET_SELECT;
+            const before = await count(() => client.iTTicket.findMany({ where, select: withoutComments }));
+            const after = await count(() => findOperatorITTickets(client, where, 100));
+            expect(after).toHaveLength(before.length + 1);
+            const commentQueries = after.filter((query) => query.includes("it_ticket_comments"));
+            expect(commentQueries).toHaveLength(1);
+            expect(commentQueries[0]).not.toContain("body");
+        } finally {
+            await client.$disconnect();
         }
     });
 

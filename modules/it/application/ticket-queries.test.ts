@@ -81,7 +81,9 @@ const ticket = {
     triagedByUserId: null,
     createdAt,
     updatedAt,
+    firstRespondedAt: null as Date | null,
     resolvedAt: null,
+    comments: [] as { readonly kind: "REQUESTER" | "OPERATOR"; readonly createdAt: Date }[],
     requesterUserId: 41,
     assignedToUserId: null,
     categoryId: null,
@@ -162,6 +164,7 @@ describe("IT requester Ticket queries", () => {
         expect(result.tickets[0]).not.toHaveProperty("requesterUserId");
         expect(result.tickets[0]).not.toHaveProperty("assignedToUserId");
         expect(result.tickets[0]).not.toHaveProperty("version");
+        expect(result.tickets[0]).not.toHaveProperty("latestRequesterMessage");
         expect(result.tickets[0]).not.toHaveProperty("priority");
         expect(result.tickets[0]).not.toHaveProperty("triagedAt");
     });
@@ -304,6 +307,44 @@ describe("IT requester Ticket queries", () => {
         expect(result.tickets[0]).not.toHaveProperty("requesterUserId");
         expect(result.tickets[0]).not.toHaveProperty("assignedToUserId");
         expect(result.tickets[0]).not.toHaveProperty("events");
+    });
+
+    describe("latest requester message", () => {
+        const requesterLast = [{ kind: "REQUESTER" as const, createdAt: updatedAt }];
+        const message = (isReply: boolean) => ({ createdAt: updatedAt.toISOString(), isReply });
+
+        it.each([
+            ["no comments", { comments: [] }, null],
+            ["an operator last", { comments: [{ kind: "OPERATOR", createdAt: updatedAt }], firstRespondedAt: createdAt }, null],
+            ["a requester last, unanswered so far", { comments: requesterLast }, message(false)],
+            ["a requester last, after an operator", { comments: requesterLast, firstRespondedAt: createdAt }, message(true)],
+            ["an open Ticket", { comments: requesterLast, status: "OPEN" }, message(false)],
+            ["a waiting Ticket", { comments: requesterLast, status: "WAITING_REQUESTER", firstRespondedAt: createdAt }, message(true)],
+            ["a resolved Ticket", { comments: requesterLast, status: "RESOLVED", firstRespondedAt: createdAt }, null],
+            ["a closed Ticket", { comments: requesterLast, status: "CLOSED", firstRespondedAt: createdAt }, null],
+            ["a cancelled Ticket", { comments: requesterLast, status: "CANCELLED", firstRespondedAt: createdAt }, null],
+        ])("projects %s in the list and the detail", async (_label, facts, expected) => {
+            mocks.authorize.mockResolvedValue({ scopes: ["ALL"] });
+            mocks.findMany.mockResolvedValueOnce([{ ...ticket, ...facts }]);
+            mocks.findFirst.mockResolvedValueOnce({ ...ticket, ...facts, attachments: [] });
+            const list = await listITOperatorTickets(actorContext, { status: "ALL" });
+            const detail = await getITOperatorTicket(actorContext, 19);
+            for (const item of [list.tickets[0], detail]) {
+                expect(item?.latestRequesterMessage).toEqual(expected);
+                expect(item).not.toHaveProperty("comments");
+                expect(item).not.toHaveProperty("firstRespondedAt");
+            }
+        });
+
+        it("reads only the newest comment's side and time", async () => {
+            mocks.authorize.mockResolvedValue({ scopes: ["ALL"] });
+            await listITOperatorTickets(actorContext, {});
+            expect(mocks.findMany.mock.calls.at(-1)?.[0].select.comments).toEqual({
+                select: { kind: true, createdAt: true },
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                take: 1,
+            });
+        });
     });
 
     it("uses priority, createdAt, and id for stable keyset pagination and binds cursors to filters", async () => {

@@ -31,6 +31,7 @@ function buildTicket(overrides: Partial<ITOperatorTicket>): ITOperatorTicket {
         createdAt: "2026-12-20T05:00:00.000Z",
         updatedAt: "2026-12-21T05:00:00.000Z",
         resolvedAt: null,
+        latestRequesterMessage: null,
         ...overrides,
     };
 }

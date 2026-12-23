@@ -46,6 +46,7 @@ const operatorTicket = {
     createdAt: "2026-09-01T01:00:00.000Z",
     updatedAt: "2026-09-02T02:00:00.000Z",
     resolvedAt: null,
+    latestRequesterMessage: null,
 };
 
 describe("IT operator presentation contracts", () => {
@@ -101,6 +102,23 @@ describe("IT operator presentation contracts", () => {
     it("parses the operator DTO including a historical inactive category", () => {
         expect(parseITOperatorTicket(operatorTicket)).toEqual(operatorTicket);
         expect(parseITOperatorTicket(operatorTicket)).not.toHaveProperty("events");
+    });
+
+    it("accepts a requester's latest message and rejects an incomplete one", () => {
+        const latestRequesterMessage = { createdAt: "2026-09-02T02:00:00.000Z", isReply: true };
+        expect(parseITOperatorTicket({
+            ...operatorTicket,
+            latestRequesterMessage: { ...latestRequesterMessage, body: "ข้อความที่ไม่ควรผ่าน" },
+        })).toEqual({ ...operatorTicket, latestRequesterMessage });
+        for (const invalid of [
+            undefined,
+            "2026-09-02T02:00:00.000Z",
+            { isReply: true },
+            { ...latestRequesterMessage, createdAt: "เมื่อวาน" },
+            { ...latestRequesterMessage, isReply: null },
+        ]) {
+            expect(parseITOperatorTicket({ ...operatorTicket, latestRequesterMessage: invalid })).toBeNull();
+        }
     });
 
     it("rejects incomplete identities and invalid versions", () => {

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { IT_TICKET_STATUS_LABELS, type ITOperatorTicket } from "../../contracts";
 import { getAllowedITTicketTransitions, isActiveWorkITTicketStatus } from "../../domain/ticket-workflow";
 import { WordSafeName } from "../WordSafeName";
+import { formatITTicketDate, getITTicketRequesterMessageLabel } from "./ticket-presentation";
 
 const TRANSITION_LABELS: Readonly<Partial<Record<ITTicketStatus, string>>> = {
     RESOLVED: "ทำเครื่องหมายว่าแก้ไขแล้ว",
@@ -20,7 +21,7 @@ function getTransitionLabel(from: ITTicketStatus, to: ITTicketStatus): string {
     return TRANSITION_LABELS[to] ?? IT_TICKET_STATUS_LABELS[to];
 }
 
-function describeNextStep({ status, assignee }: Pick<ITOperatorTicket, "status" | "assignee">): ReactNode {
+function describeNextStep({ status, assignee, latestRequesterMessage }: ITOperatorTicket): ReactNode {
     switch (status) {
         case "OPEN":
             return assignee === null
@@ -31,7 +32,10 @@ function describeNextStep({ status, assignee }: Pick<ITOperatorTicket, "status" 
                 ? "กำลังดำเนินการ แต่ยังไม่มีผู้รับผิดชอบ"
                 : <><WordSafeName value={assignee.displayName} /> กำลังดำเนินการ</>;
         case "WAITING_REQUESTER":
-            return "รอข้อมูลจากผู้แจ้ง เมื่อได้คำตอบแล้ว ให้กด “กลับมาดำเนินการ”";
+            // A reply resumes the Ticket by itself; an unanswered one here predates that rule.
+            return latestRequesterMessage === null
+                ? "รอผู้แจ้งตอบกลับ เมื่อผู้แจ้งส่งข้อความ งานจะกลับมาดำเนินการเอง"
+                : "ผู้แจ้งตอบแล้ว ให้กด “กลับมาดำเนินการ”";
         case "RESOLVED":
             return "แก้ไขแล้ว รอปิดงาน";
         case "CLOSED":
@@ -87,11 +91,14 @@ export function ITTicketNextStep({
             run: (trigger) => onTransition(status, trigger),
         }));
     // Work that waits on the requester continues with the answer, whoever owns it.
-    const [primary, ...secondary] = [
+    const actions = [
         ...(ticket.status === "WAITING_REQUESTER" ? transitions : []),
         ...(claim ? [claim] : []),
         ...(ticket.status === "WAITING_REQUESTER" ? [] : transitions),
     ];
+
+    // While IT waits for an answer, nothing is expected of the operator.
+    const hasPrimary = ticket.status !== "WAITING_REQUESTER" || ticket.latestRequesterMessage !== null;
 
     const canWait = allowed.includes("WAITING_REQUESTER");
     const canCancel = allowed.includes("CANCELLED");
@@ -113,24 +120,24 @@ export function ITTicketNextStep({
                     ขั้นต่อไป
                 </h2>
                 <p className="text-sm leading-6 text-content-body">{describeNextStep(ticket)}</p>
+                {ticket.latestRequesterMessage ? (
+                    <p className="text-sm font-semibold leading-6 text-status-info-strong">
+                        {getITTicketRequesterMessageLabel(ticket.latestRequesterMessage)}
+                        {" · "}
+                        <time dateTime={ticket.latestRequesterMessage.createdAt} className="whitespace-nowrap">
+                            {formatITTicketDate(ticket.latestRequesterMessage.createdAt)}
+                        </time>
+                    </p>
+                ) : null}
             </div>
-            {primary ? (
+            {actions.length > 0 ? (
                 <div className="grid gap-2">
                     {/* Keyed by action: focus never carries over to a different command. */}
-                    <Button
-                        key={primary.key}
-                        type="button"
-                        disabled={disabled}
-                        onClick={(event) => primary.run(event.currentTarget)}
-                        className="h-auto min-h-11 whitespace-normal"
-                    >
-                        {primary.label}
-                    </Button>
-                    {secondary.map((action) => (
+                    {actions.map((action, index) => (
                         <Button
                             key={action.key}
                             type="button"
-                            variant="outline"
+                            variant={hasPrimary && index === 0 ? "default" : "outline"}
                             disabled={disabled}
                             onClick={(event) => action.run(event.currentTarget)}
                             className="h-auto min-h-11 whitespace-normal"
