@@ -381,6 +381,8 @@ export type ITTicketActivityItem =
         readonly actorDisplayName: string;
         readonly fromStatus: ITTicketStatus | null;
         readonly toStatus: ITTicketStatus | null;
+        /** The requester's own reply ended the wait, not an operator. */
+        readonly resumedByRequester: boolean;
     }
     | {
         readonly type: "CATEGORY_CHANGED";

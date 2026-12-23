@@ -574,7 +574,8 @@ export function parseITTicketActivityItem(value: unknown): ITTicketActivityItem 
     }
     if (value.type === "STATUS_CHANGED") {
         if (!isNullableITTicketStatus(value.fromStatus)
-            || !isNullableITTicketStatus(value.toStatus)) {
+            || !isNullableITTicketStatus(value.toStatus)
+            || typeof value.resumedByRequester !== "boolean") {
             return null;
         }
         return {
@@ -582,6 +583,7 @@ export function parseITTicketActivityItem(value: unknown): ITTicketActivityItem 
             ...base,
             fromStatus: value.fromStatus,
             toStatus: value.toStatus,
+            resumedByRequester: value.resumedByRequester,
         };
     }
     if (value.type === "CATEGORY_CHANGED") {
@@ -640,7 +642,11 @@ export function describeITTicketActivityItem(
                     : `นำ ${item.fromAssigneeDisplayName} ออกจากผู้รับผิดชอบ`;
             break;
         case "STATUS_CHANGED":
-            if (item.fromStatus === "RESOLVED" && item.toStatus === "IN_PROGRESS") {
+            if (item.resumedByRequester) {
+                description = audience === "LIFF"
+                    ? "กลับมาดำเนินการหลังคุณตอบกลับ"
+                    : "กลับมาดำเนินการหลังผู้แจ้งตอบ";
+            } else if (item.fromStatus === "RESOLVED" && item.toStatus === "IN_PROGRESS") {
                 description = "เปิดงานอีกครั้ง";
             } else if (item.toStatus === "IN_PROGRESS" && item.fromStatus === "WAITING_REQUESTER") {
                 description = "กลับมาดำเนินการ";
@@ -680,7 +686,9 @@ export function describeITTicketActivityActor(
     audience: "DASHBOARD" | "LIFF",
 ): string {
     if (audience === "DASHBOARD") return item.actorDisplayName;
-    return item.type === "CREATED" ? "คุณ" : "เจ้าหน้าที่ IT";
+    const actedByRequester = item.type === "CREATED"
+        || (item.type === "STATUS_CHANGED" && item.resumedByRequester);
+    return actedByRequester ? "คุณ" : "เจ้าหน้าที่ IT";
 }
 
 function parseITTicketAttachmentSummary(value: unknown): ITTicketAttachmentSummary | null {

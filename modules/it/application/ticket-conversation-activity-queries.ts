@@ -30,6 +30,7 @@ import {
     findRequesterITTicketReadState,
     type ITTicketActivityEventRecord,
     type ITTicketCommentRecord,
+    type ITTicketReadState,
 } from "../infrastructure/persistence/ticket-conversation-repository";
 
 const ticketIdSchema = z.number().int().positive().max(IT_TICKET_DATABASE_INT_MAX);
@@ -113,7 +114,10 @@ function encodeCursor(cursor: ConversationCursor | ActivityCursor): string {
     return Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
 }
 
-function toActivityItem(event: ITTicketActivityEventRecord): ITTicketActivityItem {
+function toActivityItem(
+    event: ITTicketActivityEventRecord,
+    requesterUserId: number,
+): ITTicketActivityItem {
     const actorDisplayName = getUserDisplayName(event.actor, "ไม่ระบุชื่อ");
     const occurredAt = event.occurredAt.toISOString();
 
@@ -142,6 +146,9 @@ function toActivityItem(event: ITTicketActivityEventRecord): ITTicketActivityIte
                 actorDisplayName,
                 fromStatus: event.fromStatus,
                 toStatus: event.toStatus,
+                resumedByRequester: event.fromStatus === "WAITING_REQUESTER"
+                    && event.toStatus === "IN_PROGRESS"
+                    && event.actorUserId === requesterUserId,
             };
         case ITTicketEventKind.CATEGORY_CHANGED:
             return {
@@ -211,7 +218,7 @@ async function withAuthorizedTicketRead<T>(
     context: ITAuthorizationContext,
     ticketId: number,
     side: "REQUESTER" | "OPERATOR",
-    read: (tx: Prisma.TransactionClient) => Promise<T>,
+    read: (tx: Prisma.TransactionClient, ticket: ITTicketReadState) => Promise<T>,
 ): Promise<T> {
     return prisma.$transaction(async (tx) => {
         await assertITActorCurrentWorkforce(tx, context);
@@ -231,7 +238,7 @@ async function withAuthorizedTicketRead<T>(
             )
             : await findOperatorITTicketReadState(tx, ticketId);
         if (ticket === null) throw new ITTicketNotFoundError();
-        return read(tx);
+        return read(tx, ticket);
     });
 }
 
@@ -334,7 +341,7 @@ async function getITTicketActivity(
         throw new ITTicketInputValidationError();
     }
 
-    return withAuthorizedTicketRead(context, ticketId, side, async (tx) => {
+    return withAuthorizedTicketRead(context, ticketId, side, async (tx, ticket) => {
         const records = await findITTicketActivityEvents(
             tx,
             createOlderActivityWhere(ticketId, cursor, side),
@@ -344,7 +351,8 @@ async function getITTicketActivity(
         const pageNewestFirst = records.slice(0, input.limit);
         const oldestEvent = pageNewestFirst.at(-1);
         return {
-            items: [...pageNewestFirst].reverse().map(toActivityItem),
+            items: [...pageNewestFirst].reverse()
+                .map((event) => toActivityItem(event, ticket.requesterUserId)),
             olderCursor: hasMore && oldestEvent !== undefined
                 ? encodeCursor({
                     ticketId,

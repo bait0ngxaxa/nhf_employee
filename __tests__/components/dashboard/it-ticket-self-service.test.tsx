@@ -432,7 +432,7 @@ describe("IT Ticket requester detail", () => {
                     { type: "CREATED", id: 1, occurredAt: ticket.createdAt, actorDisplayName: "สมชาย" },
                     { type: "ASSIGNED", id: 2, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromAssigneeDisplayName: null, toAssigneeDisplayName: "วิชัย" },
                     { type: "UNASSIGNED", id: 3, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromAssigneeDisplayName: "วิชัย", toAssigneeDisplayName: null },
-                    { type: "STATUS_CHANGED", id: 4, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromStatus: "OPEN", toStatus: "IN_PROGRESS" },
+                    { type: "STATUS_CHANGED", id: 4, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromStatus: "OPEN", toStatus: "IN_PROGRESS", resumedByRequester: false },
                     { type: "CATEGORY_CHANGED", id: 5, occurredAt: ticket.updatedAt, actorDisplayName: "อารี", fromCategoryName: null, toCategoryName: "ระบบเครือข่าย" },
                 ])
                 : apiResponse({ success: true, ticket: ticketDetail });

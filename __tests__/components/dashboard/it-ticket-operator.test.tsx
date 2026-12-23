@@ -144,6 +144,7 @@ function activityResponse(withStatusChange = false): Response {
             actorDisplayName: "เจ้าหน้าที่อีกคน",
             fromStatus: "OPEN",
             toStatus: "IN_PROGRESS",
+            resumedByRequester: false,
         });
     }
     return apiResponse({

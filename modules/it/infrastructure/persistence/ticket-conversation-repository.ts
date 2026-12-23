@@ -44,6 +44,7 @@ export type ITTicketCommentRecord = Prisma.ITTicketCommentGetPayload<{
 export const IT_TICKET_ACTIVITY_EVENT_SELECT = {
     id: true,
     kind: true,
+    actorUserId: true,
     fromStatus: true,
     toStatus: true,
     fromPriority: true,
