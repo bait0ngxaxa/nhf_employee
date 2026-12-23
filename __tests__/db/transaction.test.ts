@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db/prisma";
 import {
     isRetryableTransactionError,
+    runReadCommittedTransaction,
     runSerializableTransaction,
 } from "@/lib/db/transaction";
 
@@ -132,6 +133,40 @@ describe("shared transaction helpers", () => {
         await vi.advanceTimersByTimeAsync(1_000);
 
         await resultExpectation;
+        expect(prisma.$transaction).toHaveBeenCalledTimes(4);
+    });
+
+    it("runs each helper at its own isolation level", async () => {
+        vi.mocked(prisma.$transaction).mockResolvedValue("done" as never);
+
+        await runSerializableTransaction(async () => "done");
+        await runReadCommittedTransaction(async () => "done");
+
+        expect(vi.mocked(prisma.$transaction).mock.calls.map(([, options]) => options)).toEqual([
+            { isolationLevel: "Serializable" },
+            { isolationLevel: "ReadCommitted" },
+        ]);
+    });
+
+    it.each([
+        ["P2034", { code: "P2034" }],
+        ["raw query deadlock", { code: "P2010", meta: { code: "1213" } }],
+    ])("retries a %s at READ COMMITTED and stops after four attempts", async (_label, deadlock) => {
+        vi.useFakeTimers();
+        vi.mocked(prisma.$transaction)
+            .mockRejectedValueOnce(deadlock)
+            .mockResolvedValueOnce("done" as never);
+
+        const recovered = runReadCommittedTransaction(async () => "done");
+        await vi.advanceTimersByTimeAsync(1_000);
+        await expect(recovered).resolves.toBe("done");
+        expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+
+        vi.mocked(prisma.$transaction).mockReset().mockRejectedValue(deadlock);
+        const exhausted = expect(runReadCommittedTransaction(async () => "done"))
+            .rejects.toBe(deadlock);
+        await vi.advanceTimersByTimeAsync(1_000);
+        await exhausted;
         expect(prisma.$transaction).toHaveBeenCalledTimes(4);
     });
 });

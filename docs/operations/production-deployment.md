@@ -609,6 +609,20 @@ Release นี้ใช้ migration `20261210090000_leave_carry_credit_drop_ref
 
 Rollback: application รุ่นก่อนอ่านและเขียน `referenceNo` จึงใช้กับ schema ใหม่ไม่ได้ การ rollback application ต้อง restore สองตารางนี้จาก backup ข้อ 1 ด้วย (รายการที่บันทึกหรือแก้ไขหลัง release จะหายและต้องบันทึกใหม่) หรือ roll forward ด้วยการแก้ไขบน branch ใหม่
 
+### Stock request — ตรวจ binary log ก่อน deploy release ที่สร้างคำขอเบิกด้วย READ COMMITTED
+
+Release นี้ไม่มี migration แต่การสร้างคำขอเบิกใช้ isolation level `READ COMMITTED` ซึ่ง MySQL รองรับเฉพาะ binary log แบบ row-based รันคำสั่ง read-only นี้กับฐาน production ก่อน deploy:
+
+```sql
+SELECT @@log_bin, @@binlog_format;
+```
+
+- `ROW` (ค่าเริ่มต้นของ MySQL 8.0) หรือ `MIXED`: deploy ได้
+- `STATEMENT` และ `@@log_bin` เป็น `1`: หยุดก่อน ต้องเปลี่ยน format ก่อน deploy ไม่เช่นนั้นการสร้างคำขอเบิกจะล้มเหลว
+- `@@log_bin` เป็น `0`: deploy ได้
+
+Rollback: ไม่มีการเปลี่ยน schema จึง rollback application ได้ตรง ๆ
+
 ## 10. Rich Menu rollback
 
 ### 10.1 Evidence ที่ต้อง capture ก่อน launch

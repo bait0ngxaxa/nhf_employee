@@ -101,6 +101,43 @@ function toActor(user: {
     };
 }
 
+/** Creates separate workforce accounts, so concurrent requests do not queue on one user row. */
+export async function createStockRequesters(
+    client: PrismaClient,
+    count: number,
+    suffix: string,
+): Promise<StockAuthorizedCommandActor[]> {
+    const department = await client.department.create({
+        data: {
+            name: `แผนกผู้ขอพร้อมกัน ${suffix}`,
+            code: `STOCK-REQUESTERS-${suffix}`,
+        },
+    });
+    const actors: StockAuthorizedCommandActor[] = [];
+    for (let index = 0; index < count; index += 1) {
+        const employee = await client.employee.create({
+            data: {
+                firstName: `ผู้ขอพร้อมกัน ${index}`,
+                lastName: "ทดสอบ",
+                email: `requester-employee-${suffix}-${index}@integration.test`,
+                position: "ผู้ใช้งานทดสอบ",
+                departmentId: department.id,
+            },
+        });
+        const user = await client.user.create({
+            data: {
+                email: `requester-${suffix}-${index}@integration.test`,
+                name: `ผู้ขอพร้อมกัน ${index}`,
+                password: "integration-test-only",
+                role: Role.USER,
+                employeeId: employee.id,
+            },
+        });
+        actors.push(toActor(user, employee.id));
+    }
+    return actors;
+}
+
 export async function createStockFixture(
     client: PrismaClient,
     options: {

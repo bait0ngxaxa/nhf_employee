@@ -1,4 +1,4 @@
-import { Prisma, type ITTicket as PrismaITTicket } from "@prisma/client";
+import type { ITTicket as PrismaITTicket, Prisma } from "@prisma/client";
 
 import type { ITAuthorizationContext } from "./authorization";
 import {
@@ -159,6 +159,14 @@ export async function createITTicket(
     let storedAttachments: StoredITTicketAttachment[] = [];
     let transactionCallbackCompleted = false;
 
+    // A retry runs after a full rollback, so the previous attempt's files belong to no Ticket.
+    const discardPreviousAttempt = async (): Promise<void> => {
+        const storageKeys = storedAttachments.map((attachment) => attachment.storageKey);
+        storedAttachments = [];
+        transactionCallbackCompleted = false;
+        await deleteITTicketAttachmentFiles(storageKeys);
+    };
+
     const createWithinTransaction = async (
         tx: Prisma.TransactionClient,
     ): Promise<CreateITTicketResult> => {
@@ -260,19 +268,14 @@ export async function createITTicket(
     };
 
     try {
-        if (preparedAttachments.length === 0) {
-            return await runSerializableTransaction(createWithinTransaction);
-        }
-
-        return await prisma.$transaction(async (tx) => {
+        return await runSerializableTransaction(async (tx) => {
+            await discardPreviousAttempt();
             const result = await createWithinTransaction(tx);
             transactionCallbackCompleted = true;
             return result;
-        }, {
-            isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-            maxWait: 10_000,
-            timeout: 30_000,
-        });
+        }, preparedAttachments.length === 0
+            ? {}
+            : { maxWaitMs: 10_000, timeoutMs: 30_000 });
     } catch (error) {
         if (storedAttachments.length > 0) {
             if (transactionCallbackCompleted) {

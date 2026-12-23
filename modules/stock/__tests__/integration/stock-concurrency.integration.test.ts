@@ -26,6 +26,7 @@ import {
 import {
     cleanIntegrationDatabase,
     createStockFixture,
+    createStockRequesters,
     type StockFixture,
 } from "./stock-fixtures";
 
@@ -100,6 +101,22 @@ function createPendingReservation(
             },
         ),
     );
+}
+
+function rejectionMessages(results: PromiseSettledResult<unknown>[]): string[] {
+    return results.flatMap((result) =>
+        result.status === "rejected"
+            ? [result.reason instanceof Error ? result.reason.message : String(result.reason)]
+            : [],
+    );
+}
+
+async function countReserved(variantId: number): Promise<number> {
+    const reserved = await prisma.stockRequestItem.aggregate({
+        where: { variantId, request: { status: StockRequestStatus.PENDING_ISSUE } },
+        _sum: { quantity: true },
+    });
+    return reserved._sum.quantity ?? 0;
 }
 
 describe.sequential("stock mutations with real MySQL", () => {
@@ -1552,6 +1569,220 @@ describe.sequential("stock mutations with real MySQL", () => {
 
         expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(2);
         expect(reserved._sum.quantity).toBe(10);
+    });
+
+    it("10 คนเบิกวัสดุคนละรายการพร้อมกันสำเร็จทุกคน", async () => {
+        const fixture = await createStockFixture(prisma, { suffix: "PARALLEL-ITEMS" });
+        const actors = await createStockRequesters(prisma, 10, "PARALLEL-ITEMS");
+        const items: Awaited<ReturnType<typeof stockService.createItem>>[] = [];
+        for (const index of actors.keys()) {
+            items.push(await stockService.createItem({
+                name: `วัสดุเบิกพร้อมกัน ${index}`,
+                sku: `PARALLEL-ITEMS-${index}`,
+                categoryId: fixture.category.id,
+                quantity: 5,
+                variants: [],
+            }, fixture.issuerActor));
+        }
+
+        const results = await Promise.allSettled(actors.map((actor, index) =>
+            stockService.createRequest({
+                projectCode: `PARALLEL-ITEMS-${index}`,
+                items: [{ itemId: items[index].id, quantity: 1 }],
+            }, actor, { idempotencyKey: `parallel-items-${index}` }),
+        ));
+
+        expect(rejectionMessages(results)).toEqual([]);
+        expect(await prisma.stockRequest.count({
+            where: { requestedBy: { in: actors.map(({ id }) => id) } },
+        })).toBe(10);
+    });
+
+    // Guards against overselling: it fails if createRequest loses its lock at READ COMMITTED.
+    it("12 คนแย่งเบิก 5 ชิ้นได้พอดี 5 คนทุกรอบ", async () => {
+        const fixture = await createStockFixture(prisma, { suffix: "OVERSELL" });
+        const actors = await createStockRequesters(prisma, 12, "OVERSELL");
+
+        for (let round = 0; round < 5; round += 1) {
+            const item = await stockService.createItem({
+                name: `วัสดุแย่งเบิก ${round}`,
+                sku: `OVERSELL-${round}`,
+                categoryId: fixture.category.id,
+                quantity: 5,
+                variants: [],
+            }, fixture.issuerActor);
+            const variantId = item.variants[0].id;
+
+            const results = await Promise.allSettled(actors.map((actor, index) =>
+                stockService.createRequest({
+                    projectCode: `OVERSELL-${round}`,
+                    items: [{ variantId, quantity: 1 }],
+                }, actor, { idempotencyKey: `oversell-${round}-${index}` }),
+            ));
+
+            const messages = rejectionMessages(results);
+            expect(messages, `รอบ ${round}`).toHaveLength(7);
+            for (const message of messages) {
+                expect(message).toContain("มีไม่เพียงพอ");
+            }
+            expect(await countReserved(variantId), `รอบ ${round}`).toBe(5);
+        }
+    });
+
+    it("Idempotency-Key เดียวกัน 10 ครั้งพร้อมกันได้คำขอเดียวกันทุกครั้ง", async () => {
+        const fixture = await createStockFixture(prisma, { suffix: "SAME-KEY" });
+
+        const results = await Promise.all(Array.from({ length: 10 }, () =>
+            stockService.createRequest({
+                projectCode: "SAME-KEY",
+                items: [{ itemId: fixture.item.id, variantId: fixture.variant.id, quantity: 1 }],
+            }, fixture.requesterActor, { idempotencyKey: "same-key-request" }),
+        ));
+
+        const saved = await prisma.stockRequest.findMany({
+            where: { idempotencyKey: "same-key-request" },
+            select: { id: true },
+        });
+        expect(saved).toHaveLength(1);
+        expect(results.map(({ request }) => request.id)).toEqual(
+            Array.from({ length: 10 }, () => saved[0].id),
+        );
+        expect(results.filter(({ replayed }) => !replayed)).toHaveLength(1);
+        expect(await prisma.auditLog.count({
+            where: { action: "STOCK_REQUEST_CREATE" },
+        })).toBe(1);
+    });
+
+    // A variant can only be removed at zero stock, where no request can succeed anyway.
+    // Closing the parent disables a variant that still has stock, so that is the real race.
+    it("Create Request ชนกับ Update Item ที่ปิดใช้งาน สำเร็จได้เพียงฝ่ายเดียว", async () => {
+        const fixture = await createStockFixture(prisma, { suffix: "REQUEST-DISABLE" });
+
+        for (let round = 0; round < 8; round += 1) {
+            const item = await stockService.createItem({
+                name: `วัสดุปิดใช้งาน ${round}`,
+                sku: `REQUEST-DISABLE-${round}`,
+                categoryId: fixture.category.id,
+                quantity: 5,
+                variants: [],
+            }, fixture.issuerActor);
+            const variantId = item.variants[0].id;
+            const request = () => stockService.createRequest({
+                projectCode: `REQUEST-DISABLE-${round}`,
+                items: [{ variantId, quantity: 1 }],
+            }, fixture.requesterActor, { idempotencyKey: `request-disable-${round}` });
+            const disable = () => stockService.updateItem(
+                item.id,
+                { isActive: false },
+                fixture.issuerActor,
+            );
+
+            const results = await Promise.allSettled(
+                round % 2 === 0 ? [request(), disable()] : [disable(), request()],
+            );
+
+            const { isActive } = await prisma.stockItem.findUniqueOrThrow({
+                where: { id: item.id },
+                select: { isActive: true },
+            });
+            const messages = rejectionMessages(results);
+            expect(messages, `รอบ ${round}`).toHaveLength(1);
+            expect(messages[0]).toContain(
+                isActive ? "มีคำขอรอจ่ายอยู่" : "ไม่พบรายการย่อยที่พร้อมใช้งาน",
+            );
+            expect(await countReserved(variantId), `รอบ ${round}`).toBe(isActive ? 1 : 0);
+        }
+    });
+
+    it("Create Request ที่มาหลัง Adjust ลดยอดต้องเคารพยอดใหม่", async () => {
+        const fixture = await createStockFixture(prisma, { suffix: "REQUEST-ADJUST" });
+
+        for (let round = 0; round < 8; round += 1) {
+            const item = await stockService.createItem({
+                name: `วัสดุลดยอด ${round}`,
+                sku: `REQUEST-ADJUST-${round}`,
+                categoryId: fixture.category.id,
+                quantity: 10,
+                variants: [],
+            }, fixture.issuerActor);
+            const variantId = item.variants[0].id;
+            const request = () => stockService.createRequest({
+                projectCode: `REQUEST-ADJUST-${round}`,
+                items: [{ variantId, quantity: 5 }],
+            }, fixture.requesterActor, { idempotencyKey: `request-adjust-${round}` });
+            const adjust = () => stockService.adjustStock(item.id, {
+                variantId,
+                type: StockTxType.IN,
+                quantity: -8,
+                minStock: 1,
+            }, fixture.issuerActor);
+
+            const results = await Promise.allSettled(
+                round % 2 === 0 ? [request(), adjust()] : [adjust(), request()],
+            );
+
+            expect((await prisma.stockItemVariant.findUniqueOrThrow({
+                where: { id: variantId },
+                select: { quantity: true },
+            })).quantity).toBe(2);
+            // Both commands write their Audit row under the inventory lock, so the ids show
+            // which one ran first.
+            const audits = await prisma.auditLog.findMany({
+                where: { action: { in: ["STOCK_REQUEST_CREATE", "STOCK_ADJUST"] } },
+                orderBy: { id: "asc" },
+                select: { action: true },
+            });
+            const messages = rejectionMessages(results);
+            if (messages.length === 0) {
+                expect(audits.map(({ action }) => action), `รอบ ${round}`)
+                    .toEqual(["STOCK_REQUEST_CREATE", "STOCK_ADJUST"]);
+                expect(await countReserved(variantId)).toBe(5);
+            } else {
+                expect(messages, `รอบ ${round}`).toEqual([
+                    expect.stringContaining("มีไม่เพียงพอสำหรับเบิก (พร้อมเบิก: 2"),
+                ]);
+                expect(audits.map(({ action }) => action)).toEqual(["STOCK_ADJUST"]);
+                expect(await countReserved(variantId)).toBe(0);
+            }
+            await prisma.auditLog.deleteMany();
+        }
+    });
+
+    it("สร้างวัสดุสองรายการพร้อมกันด้วยชื่อคุณสมบัติใหม่สลับลำดับสำเร็จทั้งคู่", async () => {
+        // Two people: one account would queue on its own user row and never race.
+        const fixture = await createStockFixture(prisma, { suffix: "ATTRIBUTES" });
+        const second = await createStockFixture(prisma, { suffix: "ATTRIBUTES-SECOND" });
+        const actors = [fixture.issuerActor, second.issuerActor];
+
+        for (let round = 0; round < 10; round += 1) {
+            const attributes = [
+                { name: `สีรอบ ${round}`, value: "ดำ" },
+                { name: `ขนาดรอบ ${round}`, value: "ใหญ่" },
+            ];
+            const results = await Promise.allSettled(
+                [attributes, [...attributes].reverse()].map((ordered, index) =>
+                    stockService.createItem({
+                        name: `วัสดุคุณสมบัติใหม่ ${round}-${index}`,
+                        sku: `ATTRIBUTES-${round}-${index}`,
+                        categoryId: fixture.category.id,
+                        variants: [{
+                            unit: "ชิ้น",
+                            quantity: 1,
+                            minStock: 1,
+                            attributes: ordered,
+                        }],
+                    }, actors[index]),
+                ),
+            );
+
+            expect(rejectionMessages(results), `รอบ ${round}`).toEqual([]);
+            expect(await prisma.stockAttribute.count({
+                where: { name: { in: attributes.map(({ name }) => name) } },
+            })).toBe(2);
+            expect(await prisma.stockItem.count({
+                where: { sku: { startsWith: `ATTRIBUTES-${round}-` } },
+            })).toBe(2);
+        }
     });
 
     it("Issue พร้อมกันสองคำขอจ่ายสต็อกเพียงครั้งเดียว", async () => {

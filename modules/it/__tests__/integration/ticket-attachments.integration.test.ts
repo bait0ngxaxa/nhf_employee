@@ -379,6 +379,102 @@ describe.sequential("IT5B private Ticket attachments with real MySQL", () => {
         expect(filesAfter.filter(({ storageKey }) => !filesBefore.has(storageKey))).toEqual([]);
     });
 
+    it("retries a deadlock and keeps only the files of the successful attempt", async () => {
+        const fixture = await createFixture("initial-evidence-retry");
+        const filesBefore = new Set((await listITTicketAttachmentFiles()).map(({ storageKey }) => storageKey));
+        const writeFiles = vi.spyOn(attachmentStorage, "writeITTicketAttachments");
+        const createRows = vi.spyOn(attachmentPersistence, "createITTicketAttachmentRows")
+            .mockRejectedValueOnce({ code: "P2034" });
+        let result: Awaited<ReturnType<typeof createITTicket>>;
+
+        try {
+            result = await createITTicket(fixture.requester.context, {
+                type: "INCIDENT",
+                title: "หลักฐานสำหรับทดสอบการลองใหม่",
+                description: "ต้องเหลือเฉพาะไฟล์ของรอบที่สำเร็จ",
+            }, {
+                idempotencyKey: nextFixtureKey("initial-evidence-retry"),
+                attachments: [
+                    await imageSource("หนึ่ง.png", { r: 35, g: 75, b: 125 }),
+                    await imageSource("สอง.png", { r: 125, g: 75, b: 35 }),
+                ],
+            });
+            expect(writeFiles).toHaveBeenCalledTimes(2);
+        } finally {
+            createRows.mockRestore();
+            writeFiles.mockRestore();
+        }
+
+        const ticketId = result.ticket.id;
+        expect(result.replayed).toBe(false);
+        expect(await prisma.iTTicket.findMany({
+            where: { requesterUserId: fixture.requester.userId },
+            select: { id: true },
+        })).toEqual([{ id: ticketId }]);
+        expect(await prisma.iTTicketEvent.findMany({
+            where: { ticketId },
+            select: { kind: true },
+        })).toEqual([{ kind: "CREATED" }]);
+        expect(await prisma.auditLog.count({
+            where: { userId: fixture.requester.userId, action: "TICKET_CREATE" },
+        })).toBe(1);
+        const rows = await prisma.iTTicketAttachment.findMany({
+            where: { ticketId },
+            select: { storageKey: true },
+        });
+        const newFiles = (await listITTicketAttachmentFiles())
+            .map(({ storageKey }) => storageKey)
+            .filter((storageKey) => !filesBefore.has(storageKey));
+        expect(rows).toHaveLength(2);
+        expect(newFiles.sort()).toEqual(rows.map(({ storageKey }) => storageKey).sort());
+    });
+
+    // First-time requesters with neighbouring ids share one gap in the idempotency index, so two
+    // of them always deadlock and one retries. An earlier Ticket gives each requester an own gap.
+    it.each([
+        { count: 2, hasEarlierTicket: false },
+        { count: 10, hasEarlierTicket: true },
+    ])("lets $count people create a Ticket with an image at once (earlier Ticket: $hasEarlierTicket)", async ({
+        count,
+        hasEarlierTicket,
+    }) => {
+        const fixture = await createFixture("initial-evidence-parallel");
+        const requesters: WorkforceUser[] = [];
+        for (let index = 0; index < count; index += 1) {
+            const requester = await createWorkforceUser(
+                `initial-evidence-parallel-${index}`,
+                fixture.departmentId,
+            );
+            if (hasEarlierTicket) await createTicket(requester, `earlier-${index}`);
+            requesters.push(requester);
+        }
+        const filesBefore = new Set((await listITTicketAttachmentFiles()).map(({ storageKey }) => storageKey));
+        const image = await imageSource("หลักฐาน.png", { r: 60, g: 90, b: 120 });
+
+        const results = await Promise.allSettled(requesters.map((requester, index) =>
+            createITTicket(requester.context, {
+                type: "INCIDENT",
+                title: `แจ้งพร้อมกัน ${index}`,
+                description: "ทุกคนต้องสร้าง Ticket ได้",
+            }, {
+                idempotencyKey: `${TEST_PREFIX}-parallel-${index}`,
+                attachments: [image],
+            }),
+        ));
+
+        expect(results.filter(({ status }) => status === "rejected")).toEqual([]);
+        const rows = await prisma.iTTicketAttachment.findMany({
+            where: { uploaderUserId: { in: requesters.map(({ userId }) => userId) } },
+            select: { storageKey: true, ticketId: true },
+        });
+        expect(rows).toHaveLength(count);
+        expect(new Set(rows.map(({ ticketId }) => ticketId)).size).toBe(count);
+        const newFiles = (await listITTicketAttachmentFiles())
+            .map(({ storageKey }) => storageKey)
+            .filter((storageKey) => !filesBefore.has(storageKey));
+        expect(newFiles.sort()).toEqual(rows.map(({ storageKey }) => storageKey).sort());
+    });
+
     it("creates no Ticket or file when an initial image fails validation", async () => {
         const fixture = await createFixture("initial-evidence-validation");
         const filesBefore = new Set((await listITTicketAttachmentFiles()).map(({ storageKey }) => storageKey));

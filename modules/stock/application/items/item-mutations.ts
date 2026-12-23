@@ -5,7 +5,6 @@ import {
     type StockItemAuditSnapshot,
     type StockVariantAuditSnapshot,
 } from "../../domain/audit-details";
-import { prisma } from "@/lib/db/prisma";
 import { runSerializableTransaction } from "@/lib/db/transaction";
 import {
     createStockCommandAudit,
@@ -374,7 +373,7 @@ export async function createCategory(
     data: CreateCategoryInput,
     actor: StockAuthorizedCommandActor,
 ) {
-    return prisma.$transaction(async (tx) => {
+    return runSerializableTransaction(async (tx) => {
         await resolveStockCapabilityInTransaction(
             tx,
             actor,
@@ -396,7 +395,7 @@ export async function deleteCategory(
     id: number,
     actor: StockAuthorizedCommandActor,
 ) {
-    return prisma.$transaction(async (tx) => {
+    return runSerializableTransaction(async (tx) => {
         await resolveStockCapabilityInTransaction(
             tx,
             actor,
@@ -433,7 +432,7 @@ export async function createItem(
         (variant, index) => variant.sku?.trim() || `${sku}-V${index + 1}`,
     );
 
-    return prisma.$transaction(async (tx) => {
+    return runSerializableTransaction(async (tx) => {
         await resolveStockCapabilityInTransaction(
             tx,
             actor,

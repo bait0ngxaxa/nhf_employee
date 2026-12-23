@@ -49,14 +49,15 @@ export interface SerializableTransactionOptions {
     timeoutMs?: number;
 }
 
-export async function runSerializableTransaction<T>(
+async function runTransactionWithRetry<T>(
     callback: (tx: Prisma.TransactionClient) => Promise<T>,
+    isolationLevel: Prisma.TransactionIsolationLevel,
     options: SerializableTransactionOptions = {},
 ): Promise<T> {
     for (let attempt = 0; attempt < MAX_TRANSACTION_RETRIES; attempt += 1) {
         try {
             return await prisma.$transaction(callback, {
-                isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+                isolationLevel,
                 ...(options.maxWaitMs === undefined
                     ? {}
                     : { maxWait: options.maxWaitMs }),
@@ -75,4 +76,29 @@ export async function runSerializableTransaction<T>(
     }
 
     throw new Error("Transaction retry limit was reached unexpectedly");
+}
+
+export async function runSerializableTransaction<T>(
+    callback: (tx: Prisma.TransactionClient) => Promise<T>,
+    options: SerializableTransactionOptions = {},
+): Promise<T> {
+    return runTransactionWithRetry(
+        callback,
+        Prisma.TransactionIsolationLevel.Serializable,
+        options,
+    );
+}
+
+/**
+ * Only for a transaction that takes an explicit row lock before the first read that
+ * its invariant depends on. Without that lock, concurrent callers act on the same
+ * state. Use `runSerializableTransaction` everywhere else.
+ */
+export async function runReadCommittedTransaction<T>(
+    callback: (tx: Prisma.TransactionClient) => Promise<T>,
+): Promise<T> {
+    return runTransactionWithRetry(
+        callback,
+        Prisma.TransactionIsolationLevel.ReadCommitted,
+    );
 }
