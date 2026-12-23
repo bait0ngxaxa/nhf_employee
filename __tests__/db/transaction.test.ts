@@ -32,7 +32,7 @@ describe("shared transaction helpers", () => {
             .mockResolvedValueOnce("done" as never);
 
         const resultPromise = runSerializableTransaction(async () => "done");
-        await vi.advanceTimersByTimeAsync(28);
+        await vi.advanceTimersByTimeAsync(25);
 
         await expect(resultPromise).resolves.toBe("done");
         expect(prisma.$transaction).toHaveBeenCalledTimes(2);
@@ -45,13 +45,13 @@ describe("shared transaction helpers", () => {
             .mockResolvedValueOnce("done" as never);
 
         const resultPromise = runSerializableTransaction(async () => "done");
-        await vi.advanceTimersByTimeAsync(28);
+        await vi.advanceTimersByTimeAsync(25);
 
         await expect(resultPromise).resolves.toBe("done");
         expect(prisma.$transaction).toHaveBeenCalledTimes(2);
     });
 
-    it("uses bounded exponential retry delays with jitter", async () => {
+    async function collectRetryDelays(): Promise<number[]> {
         vi.useFakeTimers();
         const delays: number[] = [];
         const originalSetTimeout = globalThis.setTimeout;
@@ -65,12 +65,24 @@ describe("shared transaction helpers", () => {
         const resultExpectation = expect(resultPromise).rejects.toMatchObject({
             code: "P2034",
         });
-        await vi.advanceTimersByTimeAsync(1_000);
+        await vi.advanceTimersByTimeAsync(2_000);
 
         await resultExpectation;
-        expect(prisma.$transaction).toHaveBeenCalledTimes(4);
-        expect(delays).toEqual([28, 55, 110]);
-        expect(Math.max(...delays)).toBeLessThanOrEqual(200);
+        expect(prisma.$transaction).toHaveBeenCalledTimes(8);
+        return delays;
+    }
+
+    it("uses bounded exponential retry delays with full jitter", async () => {
+        expect(await collectRetryDelays()).toEqual([25, 50, 100, 200, 200, 200, 200]);
+    });
+
+    it.each([
+        ["no delay at the lowest random value", 0, [0, 0, 0, 0, 0, 0, 0]],
+        ["at most 400 ms at the highest", 1 - Number.EPSILON, [50, 100, 200, 400, 400, 400, 400]],
+    ])("keeps the retry delay within its bounds: %s", async (_label, random, expected) => {
+        vi.mocked(Math.random).mockReturnValue(random);
+
+        expect(await collectRetryDelays()).toEqual(expected);
     });
 
     it.each([
@@ -106,34 +118,39 @@ describe("shared transaction helpers", () => {
 
     it("throws the final P2034 error after the retry limit", async () => {
         vi.useFakeTimers();
-        const finalConflict = { code: "P2034", attempt: 4 };
-        vi.mocked(prisma.$transaction).mockRejectedValue(finalConflict);
+        const conflicts = Array.from({ length: 8 }, (_, index) => ({
+            code: "P2034",
+            attempt: index + 1,
+        }));
+        for (const conflict of conflicts) {
+            vi.mocked(prisma.$transaction).mockRejectedValueOnce(conflict);
+        }
 
         const resultPromise = runSerializableTransaction(async () => "done");
-        const resultExpectation = expect(resultPromise).rejects.toBe(finalConflict);
+        const resultExpectation = expect(resultPromise).rejects.toBe(conflicts[7]);
         await vi.advanceTimersByTimeAsync(1_000);
 
         await resultExpectation;
-        expect(prisma.$transaction).toHaveBeenCalledTimes(4);
+        expect(prisma.$transaction).toHaveBeenCalledTimes(8);
     });
 
     it("throws the final raw deadlock unchanged after the retry limit", async () => {
         vi.useFakeTimers();
-        const deadlocks = [1, 2, 3, 4].map((attempt) => ({
+        const deadlocks = Array.from({ length: 8 }, (_, index) => ({
             code: "P2010",
             meta: { code: "1213" },
-            attempt,
+            attempt: index + 1,
         }));
         for (const deadlock of deadlocks) {
             vi.mocked(prisma.$transaction).mockRejectedValueOnce(deadlock);
         }
 
         const resultPromise = runSerializableTransaction(async () => "done");
-        const resultExpectation = expect(resultPromise).rejects.toBe(deadlocks[3]);
+        const resultExpectation = expect(resultPromise).rejects.toBe(deadlocks[7]);
         await vi.advanceTimersByTimeAsync(1_000);
 
         await resultExpectation;
-        expect(prisma.$transaction).toHaveBeenCalledTimes(4);
+        expect(prisma.$transaction).toHaveBeenCalledTimes(8);
     });
 
     it("runs each helper at its own isolation level", async () => {
@@ -151,7 +168,7 @@ describe("shared transaction helpers", () => {
     it.each([
         ["P2034", { code: "P2034" }],
         ["raw query deadlock", { code: "P2010", meta: { code: "1213" } }],
-    ])("retries a %s at READ COMMITTED and stops after four attempts", async (_label, deadlock) => {
+    ])("retries a %s at READ COMMITTED and stops after eight attempts", async (_label, deadlock) => {
         vi.useFakeTimers();
         vi.mocked(prisma.$transaction)
             .mockRejectedValueOnce(deadlock)
@@ -167,6 +184,6 @@ describe("shared transaction helpers", () => {
             .rejects.toBe(deadlock);
         await vi.advanceTimersByTimeAsync(1_000);
         await exhausted;
-        expect(prisma.$transaction).toHaveBeenCalledTimes(4);
+        expect(prisma.$transaction).toHaveBeenCalledTimes(8);
     });
 });
