@@ -520,7 +520,7 @@ trusted mutation
     -> Employee public exact-email lookup
     -> eligible Employee and no linked User check
     -> bcrypt.hash(password, 12)
-    -> serializable transaction, up to four attempts on a deadlock or write conflict
+    -> serializable transaction, up to eight attempts on a deadlock or write conflict
          (P2034, or P2010 with MySQL 1213 from a raw row lock)
          lock Employee row
          reload exact email and status/deletedAt

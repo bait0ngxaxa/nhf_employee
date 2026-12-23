@@ -3143,9 +3143,8 @@ environment variable has no effect.
 ## 25. Deadlock retry contract (`lib/db/transaction.ts`)
 
 `runSerializableTransaction` is the default. `runReadCommittedTransaction` is the
-exception described below. Both make at most four attempts, with exponential
-backoff and jitter. They retry only a lost deadlock or a write conflict. Prisma
-reports these in two forms:
+exception described below. They retry only a lost deadlock or a write conflict.
+Prisma reports these in two forms:
 
 | Where it happens | Prisma error |
 | --- | --- |
@@ -3157,6 +3156,17 @@ safe and is what MySQL expects of applications. A lock wait timeout (`1205`) is
 not retried: MySQL rolls back only the waiting statement, and the user has
 already waited. `__tests__/integration/transaction-retry.integration.test.ts`
 pins the raw-query error shape against the real engine.
+
+Both helpers share one retry budget, which serves every caller:
+
+- At most eight attempts. Four ran out when several people submitted their first
+  request at the same moment.
+- Before the next attempt, a random delay between 0 and
+  `min(400 ms, 50 ms * 2 ** attempt)`, where the first attempt is 0 ("full jitter").
+  With nearly equal delays, the transactions that lost come back together and
+  collide again.
+- The delays add up to at most 1.95 s, about 1 s on average. They are spent outside
+  the transaction, so no connection is held.
 
 Rules for new code:
 
@@ -3185,11 +3195,19 @@ Stock is the only user:
 
 Known limits:
 
-Requesters without an earlier IT Ticket whose user IDs are neighbours share one gap
-in the unique index of `it_ticket_create_idempotency`. If about five or more of them
-create their first Ticket at the same moment, with or without an image, some can
-still lose all four attempts and get a 409. Requesters with an earlier Ticket do not
-collide there.
+Under SERIALIZABLE, reading a row that does not exist locks the gap in the index.
+Neighbouring people without earlier rows share that gap, and each waits for the
+other to insert. This affects every command that reads a missing row and then
+inserts it: Leave, IT Tickets, IT comments and email requests. Leave quotas are
+created per year, so every January all employees are first-time again.
+
+These deadlocks still happen and cost time, but the retry absorbs them: no failure
+was measured with up to 20 people at once for Leave and 16 for the others. Far more
+people at the same instant could still exhaust the attempts.
+
+Leave stays SERIALIZABLE. That isolation level is what stops overlapping leave and
+wrong quota. READ COMMITTED removed the deadlocks in a trial, but nobody has proved
+it correct for Leave.
 
 These direct `prisma.$transaction` calls take raw row locks but do
 not retry a deadlock in either form:
