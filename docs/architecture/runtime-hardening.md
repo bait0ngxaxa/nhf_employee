@@ -3142,8 +3142,9 @@ environment variable has no effect.
 
 ## 25. Deadlock retry contract (`lib/db/transaction.ts`)
 
-`runSerializableTransaction` makes at most four attempts, with exponential
-backoff and jitter. It retries only a lost deadlock or a write conflict. Prisma
+`runSerializableTransaction` is the default. `runReadCommittedTransaction` is the
+exception described below. Both make at most four attempts, with exponential
+backoff and jitter. They retry only a lost deadlock or a write conflict. Prisma
 reports these in two forms:
 
 | Where it happens | Prisma error |
@@ -3159,17 +3160,42 @@ pins the raw-query error shape against the real engine.
 
 Rules for new code:
 
-- A transaction that locks rows must use `runSerializableTransaction`.
+- A transaction that locks rows must use `runSerializableTransaction`, unless it
+  meets the condition for READ COMMITTED below.
 - Its callback may run more than once, so it must have no effect outside the
-  database. Send external effects after commit or through the Outbox.
+  database. Send external effects after commit or through the Outbox. The one
+  exception is `createITTicket`: it writes image files inside the callback because
+  their storage keys contain the Ticket ID. Each attempt first deletes the files of
+  the previous one.
 
-Known limit: these direct `prisma.$transaction` calls take raw row locks but do
+`runReadCommittedTransaction` is allowed only when an explicit row lock, taken
+before the first read that matters, protects the invariant. `createRequest` in
+Stock is the only user:
+
+- Under SERIALIZABLE, every request takes shared locks on the pending reservations
+  and then inserts one. Concurrent requests deadlock, even for different items.
+- It locks the requested items with `lockStockInventoryRows` before it reads
+  quantities and reservations. `issueRequest`, `adjustStock` and `updateItem` take
+  the same lock.
+- The lock and the isolation level belong together. With twelve people competing
+  for 5 pieces, READ COMMITTED without the lock oversold in 25 of 25 rounds; with
+  the lock, in none.
+- REPEATABLE READ is not an alternative. Its snapshot is taken by the first plain
+  read, before the lock is granted, so reservations could be stale.
+
+Known limits:
+
+Requesters without an earlier IT Ticket whose user IDs are neighbours share one gap
+in the unique index of `it_ticket_create_idempotency`. If about five or more of them
+create their first Ticket at the same moment, with or without an image, some can
+still lose all four attempts and get a 409. Requesters with an earlier Ticket do not
+collide there.
+
+These direct `prisma.$transaction` calls take raw row locks but do
 not retry a deadlock in either form:
 
 - `persistAnnouncement` in
   `modules/announcements/infrastructure/persistence/repository.ts`;
 - `revokeRefreshFamily`, `revokeAllRefreshTokensForUser`,
   `rotateRefreshTokenAtomically` and `revokeCurrentRefreshToken` in
-  `modules/auth/infrastructure/persistence/refresh-token-repository.ts`;
-- `createCategory`, `deleteCategory` and `createItem` in
-  `modules/stock/application/items/item-mutations.ts`.
+  `modules/auth/infrastructure/persistence/refresh-token-repository.ts`.

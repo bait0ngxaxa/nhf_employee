@@ -93,3 +93,13 @@ Personal request-result LINE still uses `LINE_APP_CHANNEL_ACCESS_TOKEN`,
 `LineAccountLink`, and `sendAppLineNotification`. API URLs, payloads, status
 values, Thai wording, permissions, idempotency keys, Message-ID values, and
 side-effect ordering remain unchanged.
+
+## Request creation concurrency — current state
+
+`createRequest` runs at READ COMMITTED through `runReadCommittedTransaction`. After
+the idempotency replay check it locks the requested items and their variants with
+`lockStockInventoryRows`, and only then reads active flags, default variants,
+quantities and pending reservations. Any new command that lowers stock, disables a
+variant or adds a reservation must take the same lock first. The other Stock
+commands stay on `runSerializableTransaction`. The reasons are in
+[Deadlock retry contract](./runtime-hardening.md#25-deadlock-retry-contract-libdbtransactionts).
