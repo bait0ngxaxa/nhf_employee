@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { publishTestCalendar } from "./working-calendar";
 import { PUT as dashboardAmend } from "@/app/api/leave/special-reason/route";
 import { PUT as liffAmend } from "@/app/api/line/leave/special-reason/route";
@@ -10,6 +11,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { amendPendingLeaveSpecialReason } from "../../application/requests/amend-special-reason";
 import { buildLeaveAuthorizationContext } from "../../application/authorization";
 import { decideLeaveRequest } from "../../application/approvals/decision";
+import { createLeaveRequest } from "../../application/requests/create-request";
+import { LEAVE_REQUEST_MESSAGES } from "../../application/requests/create-request-errors";
 import { getEmployeeLeaveQuotaProjection } from "../../application/queries/quota-projection";
 import { POST as submitLeaveRequest } from "@/app/api/leave/request/route";
 import { prisma } from "@/lib/db/prisma";
@@ -43,10 +46,15 @@ const DEPARTMENT_CODE = "LEAVE-QUOTA-CONCURRENCY";
 const LEAVE_YEAR = 2031;
 let holidaySnapshotId: string;
 
-type Fixture = {
+type Requester = {
     employeeId: number;
     employeeUserEmail: string;
     employeeUserId: number;
+};
+
+type Fixture = Requester & {
+    approverId: number;
+    departmentId: number;
 };
 
 function assertDedicatedDatabase(): void {
@@ -67,26 +75,11 @@ function assertDedicatedDatabase(): void {
     }
 }
 
-async function cleanFixture(): Promise<void> {
-    const department = await prisma.department.findUnique({
-        where: { name: DEPARTMENT_NAME },
+async function cleanLeaveRows(employeeIds: number[]): Promise<void> {
+    const leaveRequests = await prisma.leaveRequest.findMany({
+        where: { employeeId: { in: employeeIds } },
         select: { id: true },
     });
-    if (!department) {
-        return;
-    }
-
-    const employees = await prisma.employee.findMany({
-        where: { departmentId: department.id },
-        select: { id: true },
-    });
-    const employeeIds = employees.map(({ id }) => id);
-    const leaveRequests = employeeIds.length > 0
-        ? await prisma.leaveRequest.findMany({
-            where: { employeeId: { in: employeeIds } },
-            select: { id: true },
-        })
-        : [];
     const leaveIds = leaveRequests.map(({ id }) => id);
 
     if (leaveIds.length > 0) {
@@ -104,15 +97,34 @@ async function cleanFixture(): Promise<void> {
                 })),
             },
         });
+        // Idempotency rows are removed by the cascade.
         await prisma.leaveRequest.deleteMany({
             where: { id: { in: leaveIds } },
         });
     }
 
+    await prisma.leaveQuota.deleteMany({
+        where: { employeeId: { in: employeeIds } },
+    });
+}
+
+async function cleanFixture(): Promise<void> {
+    const department = await prisma.department.findUnique({
+        where: { name: DEPARTMENT_NAME },
+        select: { id: true },
+    });
+    if (!department) {
+        return;
+    }
+
+    const employees = await prisma.employee.findMany({
+        where: { departmentId: department.id },
+        select: { id: true },
+    });
+    const employeeIds = employees.map(({ id }) => id);
+
     if (employeeIds.length > 0) {
-        await prisma.leaveQuota.deleteMany({
-            where: { employeeId: { in: employeeIds } },
-        });
+        await cleanLeaveRows(employeeIds);
         await prisma.employee.updateMany({
             where: { id: { in: employeeIds } },
             data: { managerId: null },
@@ -175,7 +187,70 @@ async function createFixture(): Promise<Fixture> {
         employeeId: employee.id,
         employeeUserEmail: employeeUser.email,
         employeeUserId: employeeUser.id,
+        approverId: approver.id,
+        departmentId: department.id,
     };
+}
+
+// Created one after another, so that the employee and user IDs are consecutive.
+async function createFirstTimeRequesters(
+    fixture: Fixture,
+    count: number,
+): Promise<Requester[]> {
+    const requesters: Requester[] = [];
+    for (let index = 0; index < count; index += 1) {
+        const employee = await prisma.employee.create({
+            data: {
+                firstName: "Quota",
+                lastName: `First Time ${index}`,
+                email: `leave-quota-concurrency-first-${index}@integration.test`,
+                position: "Employee",
+                departmentId: fixture.departmentId,
+                managerId: fixture.approverId,
+            },
+        });
+        const user = await prisma.user.create({
+            data: {
+                email: `leave-quota-concurrency-first-${index}-user@integration.test`,
+                name: `Quota First Time ${index}`,
+                password: "integration-only",
+                employeeId: employee.id,
+            },
+        });
+        requesters.push({
+            employeeId: employee.id,
+            employeeUserEmail: user.email,
+            employeeUserId: user.id,
+        });
+    }
+    return requesters;
+}
+
+// Calls the command directly, because the route has a rate limit.
+function submitPersonalLeave(
+    requester: Requester,
+): ReturnType<typeof createLeaveRequest> {
+    return createLeaveRequest({
+        id: randomUUID(),
+        userId: requester.employeeUserId,
+        userEmail: requester.employeeUserEmail,
+        employeeId: requester.employeeId,
+        idempotencyKey: randomUUID(),
+        payload: {
+            leaveType: "PERSONAL",
+            startDate: "2031-05-12",
+            endDate: "2031-05-12",
+            period: "FULL_DAY",
+            expectedRevision: holidaySnapshotId,
+            reason: "Concurrent first-time leave",
+        },
+        attachments: [],
+        authorization: buildLeaveAuthorizationContext(
+            { id: requester.employeeUserId, role: "USER" },
+            requester.employeeId,
+            "DASHBOARD",
+        ),
+    });
 }
 
 function configureSession(fixture: Fixture): void {
@@ -429,5 +504,59 @@ describe.sequential("leave quota creation concurrency with real MySQL", () => {
                 where: { userId: fixture.employeeUserId },
             }),
         ).resolves.toBe(2);
+    });
+
+    it("accepts every request when ten first-time employees submit at once", async () => {
+        const requesters = await createFirstTimeRequesters(fixture, 10);
+        const employeeIds = requesters.map(({ employeeId }) => employeeId);
+        expect(employeeIds).toEqual(employeeIds.map((_, index) => employeeIds[0] + index));
+
+        for (let round = 0; round < 5; round += 1) {
+            await cleanLeaveRows(employeeIds);
+
+            const results = await Promise.allSettled(requesters.map(submitPersonalLeave));
+
+            expect(results.filter(({ status }) => status === "rejected")).toEqual([]);
+            const requests = await prisma.leaveRequest.findMany({
+                where: { employeeId: { in: employeeIds } },
+                select: { employeeId: true },
+                orderBy: { employeeId: "asc" },
+            });
+            expect(requests).toEqual(employeeIds.map((employeeId) => ({ employeeId })));
+            const quotas = await prisma.leaveQuota.findMany({
+                where: { employeeId: { in: employeeIds } },
+                select: { employeeId: true, leaveType: true, year: true },
+                orderBy: { employeeId: "asc" },
+            });
+            expect(quotas).toEqual(employeeIds.map((employeeId) => ({
+                employeeId,
+                leaveType: "PERSONAL",
+                year: LEAVE_YEAR,
+            })));
+        }
+    });
+
+    it("accepts one of five simultaneous requests by one employee for the same day", async () => {
+        for (let round = 0; round < 5; round += 1) {
+            await cleanLeaveRows([fixture.employeeId]);
+
+            const results = await Promise.allSettled(
+                Array.from({ length: 5 }, () => submitPersonalLeave(fixture)),
+            );
+
+            expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+            expect(results.filter(({ status }) => status === "rejected")).toEqual(
+                Array.from({ length: 4 }, () => ({
+                    status: "rejected",
+                    reason: expect.objectContaining({
+                        statusCode: 409,
+                        message: LEAVE_REQUEST_MESSAGES.overlapConflict,
+                    }),
+                })),
+            );
+            await expect(
+                prisma.leaveRequest.count({ where: { employeeId: fixture.employeeId } }),
+            ).resolves.toBe(1);
+        }
     });
 });
