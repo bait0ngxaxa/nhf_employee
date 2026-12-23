@@ -181,6 +181,7 @@ vi.mock("@/modules/line", () => ({
 vi.mock("@/lib/db/prisma", () => ({ prisma: mocks.prisma }));
 
 vi.mock("@/lib/db/transaction", () => ({
+    runReadCommittedTransaction: mocks.runSerializableTransaction,
     runSerializableTransaction: mocks.runSerializableTransaction,
     hasPrismaErrorCode: vi.fn(() => false),
 }));
