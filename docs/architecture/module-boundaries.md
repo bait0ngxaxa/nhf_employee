@@ -172,6 +172,14 @@ ADR [0001](../adr/0001-leave-exception-flows.md),
 - Leave must check quota, overlap and carry-forward together, so its commands
   stay serializable. The reason is in the
   [Deadlock retry contract](runtime-hardening.md#deadlock-retry-libdbtransactionts).
+- A request over quota cannot be approved without a special reason. The owner of
+  the request can add or change the reason while the request is `PENDING`
+  (`modules/leave/application/requests/amend-special-reason.ts`). The change
+  sends no notification, and its audit record says only that a reason exists,
+  never its text.
+- The approval sends the special reason that the approver saw. If the owner has
+  changed it since then, the approval is refused with `409`. The check is
+  skipped when the client does not send the value.
 
 Holiday snapshots:
 
@@ -230,6 +238,8 @@ Owns recurring tasks, their occurrences and their reminders.
   reassignment is kept.
 - A due date that someone changed by hand is kept when the schedule is
   generated again.
+- An occurrence has no completion state. Overdue, due today and due soon are
+  calculated from the due date and today in `Asia/Bangkok`, and are not stored.
 - A task with any assignees has exactly one `OWNER`.
 - The scheduler creates occurrences and outbox rows. The outbox processor sends
   them. Each dispatch reads the task, rule and recipients again, and drops or
