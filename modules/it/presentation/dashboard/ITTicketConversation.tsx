@@ -32,6 +32,8 @@ import {
 import { isKeyboardFocusLost } from "./focus-recovery";
 import {
     formatITTicketDate,
+    IT_TICKET_REPLY_RESUMED_MESSAGE,
+    IT_TICKET_REPLY_RESUMES_HINT,
     isITTicketResponseRecord,
     mergeITTicketConversationItems,
     parseITTicketCommentSubmission,
@@ -426,12 +428,13 @@ export function ITTicketConversation({
             updateSelectedAttachments([]);
             setAttachmentError(null);
             idempotencyAttempt.current = null;
+            const endedWait = !operator && status === "WAITING_REQUESTER";
             setPostMessage(result.replayed
                 ? "ข้อความนี้ถูกส่งเรียบร้อยแล้ว"
                 : attempt.waitForRequester
                     ? "ส่งข้อความและเปลี่ยนเป็นรอข้อมูลจากผู้แจ้งแล้ว"
-                    : "ส่งข้อความเรียบร้อยแล้ว");
-            if (attempt.waitForRequester) onTicketOutdated?.();
+                    : endedWait ? IT_TICKET_REPLY_RESUMED_MESSAGE : "ส่งข้อความเรียบร้อยแล้ว");
+            if (attempt.waitForRequester || endedWait) onTicketOutdated?.();
         } catch (cause) {
             setPostError(cause instanceof Error
                 ? cause.message
@@ -607,7 +610,7 @@ export function ITTicketConversation({
                     </div>
                     {operator || status !== "WAITING_REQUESTER" ? null : (
                         <p className="text-xs leading-5 text-content-secondary">
-                            การตอบกลับจะไม่เปลี่ยนสถานะ Ticket อัตโนมัติ
+                            {IT_TICKET_REPLY_RESUMES_HINT}
                         </p>
                     )}
                     {postError ? <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{postError}</p> : null}

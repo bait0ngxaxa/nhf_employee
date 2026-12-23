@@ -43,6 +43,12 @@ const IT_TICKET_ACTIVITY_DATE_FORMATTER = new Intl.DateTimeFormat("th-TH", {
     timeZone: "Asia/Bangkok",
 });
 
+/** Shown to a requester while IT waits for them: any message they send ends the wait. */
+export const IT_TICKET_REPLY_RESUMES_HINT =
+    `เมื่อคุณส่งข้อความ คำขอจะกลับไปเป็น “${IT_TICKET_STATUS_LABELS.IN_PROGRESS}”`;
+export const IT_TICKET_REPLY_RESUMED_MESSAGE =
+    `ส่งข้อความแล้ว คำขอกลับไปเป็น “${IT_TICKET_STATUS_LABELS.IN_PROGRESS}”`;
+
 export function isITTicketResponseRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }

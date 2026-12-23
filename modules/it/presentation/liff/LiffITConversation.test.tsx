@@ -424,6 +424,25 @@ describe("LiffITConversation", () => {
         expect(screen.queryByText("ประวัติ Ticket เก่า")).not.toBeInTheDocument();
     });
 
+    it.each([
+        ["WAITING_REQUESTER", false, "ส่งข้อความแล้ว คำขอกลับไปเป็น “กำลังดำเนินการ”", 1],
+        ["WAITING_REQUESTER", true, "ข้อความนี้ส่งเรียบร้อยแล้ว", 1],
+        ["IN_PROGRESS", false, "ส่งข้อความเรียบร้อยแล้ว", 0],
+        ["OPEN", true, "ข้อความนี้ส่งเรียบร้อยแล้ว", 0],
+    ] as const)("refreshes the Ticket only after a reply that ended a wait (%s, replayed %s)", async (
+        status, replayed, message, refreshes,
+    ) => {
+        const onTicketRefresh = vi.fn();
+        mocks.postComment.mockResolvedValueOnce({ comment: COMMENT, replayed });
+        renderConversation(status, 0, onTicketRefresh);
+        fireEvent.change(await screen.findByRole("textbox", { name: "ตอบกลับ" }), {
+            target: { value: "คำตอบ" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
+        expect(await screen.findByText(message)).toBeInTheDocument();
+        expect(onTicketRefresh).toHaveBeenCalledTimes(refreshes);
+    });
+
     it("blocks a conflicting reply until the user reloads the Ticket state", async () => {
         const onTicketRefresh = vi.fn();
         mocks.postComment.mockRejectedValueOnce(new LiffApiError(

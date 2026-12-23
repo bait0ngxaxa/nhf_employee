@@ -28,7 +28,22 @@ import { ITTicketInitialAttachments } from "./ITTicketInitialAttachments";
 
 type ITRequesterDetailState =
     | { readonly key: string; readonly kind: "loaded"; readonly ticket: ITRequesterTicketDetail }
-    | { readonly key: string; readonly kind: "error"; readonly message: string; readonly status?: number };
+    | {
+        readonly key: string;
+        readonly kind: "error";
+        readonly message: string;
+        readonly status?: number;
+        /** Stays on screen when only a refresh failed and access did not change. */
+        readonly previousTicket: ITRequesterTicketDetail | null;
+    };
+
+function getKnownTicket(
+    state: ITRequesterDetailState | null,
+    ticketId: number,
+): ITRequesterTicketDetail | null {
+    const ticket = state?.kind === "loaded" ? state.ticket : state?.previousTicket ?? null;
+    return ticket?.id === ticketId ? ticket : null;
+}
 
 export function ITTicketDetail({
     ticketId,
@@ -38,52 +53,50 @@ export function ITTicketDetail({
     readonly canCommentOwnTickets: boolean;
 }): ReactElement {
     const [detailState, setDetailState] = useState<ITRequesterDetailState | null>(null);
-    const [retryKey, setRetryKey] = useState(0);
-    const requestKey = `${ticketId}:${retryKey}`;
+    const [refreshKey, setRefreshKey] = useState(0);
+    const requestKey = `${ticketId}:${refreshKey}`;
     const currentDetailState = detailState?.key === requestKey ? detailState : null;
-    const ticket = currentDetailState?.kind === "loaded" ? currentDetailState.ticket : null;
+    // The page stays mounted during a refresh, so the conversation keeps its draft and confirmation.
+    const ticket = getKnownTicket(detailState, ticketId);
     const error = currentDetailState?.kind === "error" ? currentDetailState : null;
     const loading = currentDetailState === null;
+    const refreshTicket = (): void => setRefreshKey((current) => current + 1);
 
     useEffect(() => {
         const controller = new AbortController();
+        const showError = (message: string, status?: number): void => setDetailState((current) => ({
+            key: requestKey,
+            kind: "error",
+            message,
+            status,
+            previousTicket: status === 401 || status === 403 || status === 404
+                ? null
+                : getKnownTicket(current, ticketId),
+        }));
         void fetch(API_ROUTES.itTickets.byId(ticketId), { signal: controller.signal })
             .then(async (response) => {
                 const payload: unknown = await response.json().catch(() => null);
                 if (controller.signal.aborted) return;
                 if (!response.ok) {
-                    setDetailState({
-                        key: requestKey,
-                        kind: "error",
-                        message: readITRequesterError(payload, response.status, "detail"),
-                        status: response.status,
-                    });
+                    showError(readITRequesterError(payload, response.status, "detail"), response.status);
                     return;
                 }
                 const parsed = isITTicketResponseRecord(payload) && payload.success === true
                     ? parseITRequesterTicketDetail(payload.ticket)
                     : null;
                 if (parsed === null) {
-                    setDetailState({
-                        key: requestKey,
-                        kind: "error",
-                        message: "โหลดรายละเอียดคำขอไม่สำเร็จ กรุณาลองอีกครั้ง",
-                    });
+                    showError("โหลดรายละเอียดคำขอไม่สำเร็จ กรุณาลองอีกครั้ง");
                     return;
                 }
                 setDetailState({ key: requestKey, kind: "loaded", ticket: parsed });
             })
             .catch(() => {
                 if (controller.signal.aborted) return;
-                setDetailState({
-                    key: requestKey,
-                    kind: "error",
-                    message: readITRequesterError(null, 500, "detail"),
-                });
+                showError(readITRequesterError(null, 500, "detail"));
             });
 
         return () => controller.abort();
-    }, [ticketId, retryKey, requestKey]);
+    }, [ticketId, requestKey]);
 
     return (
         <section className="min-h-[calc(100dvh-6rem)]">
@@ -93,13 +106,13 @@ export function ITTicketDetail({
                     กลับไปยังรายการคำขอ
                 </Link>
 
-                {loading ? (
+                {loading && !ticket ? (
                     <div role="status" aria-label="กำลังโหลดคำขอ" className="space-y-5">
                         <Skeleton className="h-8 w-1/2" />
                         <Skeleton className="h-64 w-full rounded-xl" />
                     </div>
                 ) : null}
-                {!loading && error ? (
+                {error && !ticket ? (
                     <div role="alert" className="space-y-4 rounded-xl border border-rose-200 bg-rose-50 p-5 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100">
                         <div className="flex gap-3">
                             <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
@@ -110,13 +123,13 @@ export function ITTicketDetail({
                                 <Link href={APP_ROUTES.login}>เข้าสู่ระบบอีกครั้ง</Link>
                             </Button>
                         ) : error.status !== 403 && error.status !== 404 ? (
-                            <Button type="button" variant="outline" onClick={() => setRetryKey((current) => current + 1)}>
+                            <Button type="button" variant="outline" onClick={refreshTicket}>
                                 ลองอีกครั้ง
                             </Button>
                         ) : null}
                     </div>
                 ) : null}
-                {!loading && !error && ticket ? (
+                {ticket ? (
                     <>
                         <header className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-border-neutral bg-surface-raised p-4 sm:flex-row sm:items-start sm:p-6">
                             <div className="min-w-0 space-y-2">
@@ -162,11 +175,25 @@ export function ITTicketDetail({
                             status={ticket.status}
                             canComment={canCommentOwnTickets}
                             operator={false}
+                            onTicketOutdated={refreshTicket}
                         />
+                        {error ? (
+                            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-danger-border bg-status-danger-surface px-4 py-3 text-sm leading-6 text-status-danger-strong">
+                                <div className="flex min-w-0 gap-3">
+                                    <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
+                                    <div>
+                                        <p className="font-medium">ยังโหลดสถานะล่าสุดไม่ได้ ข้อมูลที่แสดงอาจไม่เป็นปัจจุบัน</p>
+                                        <p>{error.message}</p>
+                                    </div>
+                                </div>
+                                <Button type="button" variant="outline" onClick={refreshTicket}>ลองอีกครั้ง</Button>
+                            </div>
+                        ) : null}
                         <ITTicketActivity
                             ticketId={ticket.id}
                             ticketCreatedAt={ticket.createdAt}
                             audience="REQUESTER"
+                            revision={refreshKey}
                             collapsible
                         />
                     </>
