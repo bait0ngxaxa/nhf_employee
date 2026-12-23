@@ -42,5 +42,5 @@ npm run test -- path/to/relevant.test.ts
 - [Production acceptance](./docs/operations/production-acceptance.md)
 - [Storage และ attachments](./docs/operations/storage-and-attachments.md)
 - [Cloudflare Tunnel](./docs/operations/cloudflare-tunnel.md)
-- [Notification architecture](./docs/integrations/notifications.md)
+- [การแจ้งเตือน](./docs/integrations/notifications.md)
 - [Product](./PRODUCT.md), [Context](./CONTEXT.md) และ [Design](./DESIGN.md)

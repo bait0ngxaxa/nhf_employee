@@ -115,7 +115,7 @@ ID token เป็น identity assertion ที่อายุสั้น ใ�
 | --- | --- | --- |
 | `NEXT_PUBLIC_LINE_LIFF_ID` | LIFF ID ที่ client ใช้ `liff.init` และใช้สร้าง Rich Menu URL | LINE Login Console; เป็น identifier ที่เปิดเผยได้และต้องตั้งก่อน build |
 | `LINE_LOGIN_CHANNEL_ID` | channel ID ที่ server ส่งให้ LINE ID-token verification ตรวจ `aud` | LINE Login Channel ใน LINE Developers Console |
-| `LINE_APP_CHANNEL_ACCESS_TOKEN` | token ของ NHFapp Messaging API Channel สำหรับ Unified Rich Menu, targeted Leave/Routine/Stock push, IT Ticket events ทั้งหกเหตุการณ์ที่อนุมัติ และ Email Request personal LINE สำหรับผู้มี `email.request.read / ALL`; ไม่ได้กำหนด Stock legacy channel | secret manager / NHFapp Messaging API Channel ของ NHF Official Account |
+| `LINE_APP_CHANNEL_ACCESS_TOKEN` | token ของ NHFapp Messaging API Channel สำหรับ Unified Rich Menu, targeted Leave/Routine/Stock push, IT Ticket events ทุกเหตุการณ์ใน `modules/it/domain/ticket-notification.ts` และ Email Request personal LINE สำหรับผู้มี `email.request.read / ALL`; ไม่ได้กำหนด Stock legacy channel | secret manager / NHFapp Messaging API Channel ของ NHF Official Account |
 | `LINE_APP_CHANNEL_SECRET` | channel secret ของ NHFapp Messaging API Channel | LINE Developers Console; เก็บใน secret manager |
 | `LINE_LIFF_SESSION_SECRET` | secret สำหรับเซ็น NHFapp HttpOnly LIFF session | secret manager; production ต้องยาวอย่างน้อย 32 ตัวอักษรและต้องสุ่ม |
 | `LINE_LIFF_SESSION_TTL_SECONDS` | อายุ LIFF session | deployment configuration; integer `1` ถึง `86400` |
@@ -240,7 +240,7 @@ IT_TICKET_IN_APP + IT_TICKET_EMAIL + eligible IT_TICKET_LINE
     → requester Dashboard / requester LIFF, or operator Dashboard Ticket
 ```
 
-IT12 Ticket LINE covers all six approved events. Requester destinations continue
+IT Ticket LINE covers every event in `modules/it/domain/ticket-notification.ts`. Requester destinations continue
 to use `/liff/it/<ticketId>` through the existing LIFF URL builder. Operator
 destinations use the canonical `/dashboard/it/queue/<ticketId>` Dashboard Ticket
 route already used by the operator queue UI. Operator LIFF is not introduced;
@@ -249,7 +249,7 @@ unchanged. Email and LINE include a short event message, Ticket number, and CTA;
 they omit Ticket descriptions, comment bodies, attachment content/storage keys,
 and authorization grant details. Ticket recipient and stale-event policies remain
 unchanged.
-Leave notification ใช้ **in-app และ email** ผ่าน Leave notification/outbox workflow เดิม และเพิ่ม targeted personal LINE ผ่าน NHFapp OA สำหรับ workflow events ตาม [Notification Channel Architecture](../integrations/notifications.md) โดยไม่เปลี่ยน recipient semantics หรือ authorization ของ Leave
+Leave notification ใช้ **in-app และ email** ผ่าน Leave notification/outbox workflow เดิม และเพิ่ม targeted personal LINE ผ่าน NHFapp OA สำหรับ workflow events ตาม [การแจ้งเตือน](../integrations/notifications.md) โดยไม่เปลี่ยน recipient semantics หรือ authorization ของ Leave
 
 `BOOTSTRAP_ADMIN_EMAILS` ใช้ตอน seed/bootstrap เท่านั้น ส่วน `MYSQL_ROOT_PASSWORD`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD` ใช้เมื่อ deployment เลือก Docker Compose MySQL
 
@@ -349,7 +349,7 @@ npm run line:richmenu:provision -- --apply
 
 1. ยืนยัน Official Account และ Messaging API Channel เป้าหมายจาก LINE Developers Console และแหล่งจัดเก็บ secret ที่องค์กรอนุมัติ ใช้ไฟล์ `.env` เพื่อโหลดค่าตามขั้นตอนที่กำหนด และยืนยันตัวตนของช่องทางแยกต่างหาก เก็บ access token ไว้ใน secret store และงดแสดงค่าใน log หรือหลักฐานตรวจรับ
 2. รัน `npm run line:richmenu:status` แล้วบันทึก default Rich Menu ID ปัจจุบันในบันทึกการปฏิบัติงานที่จำกัดสิทธิ์ หากระบุ ID เดิมไม่ได้ สถานะกำกวม หรือเมนูจัดการจาก OA Manager ให้หยุดตรวจสอบกับเจ้าของช่องทาง และจัดทำขั้นตอนกู้คืนที่เหมาะกับระบบที่ใช้งานจริงก่อนขอเปิดใช้ภาพใหม่
-3. รัน `npm run line:richmenu:verify` เพื่อตรวจลายนิ้วมือของไฟล์ต้นทางและความถูกต้องของ PNG แบบออฟไลน์ หากไฟล์ต้นทางเปลี่ยนตามที่อนุมัติหรือการเผยแพร่ไฟล์ค้าง ให้ตรวจสาเหตุ รัน `npm run line:richmenu:asset` ตรวจภาพที่ความกว้าง 320–430px และขนาดเต็ม รัน verify ซ้ำ แล้วส่ง PNG กับ manifest ให้ตรวจพร้อมกัน เมื่อผ่านแล้วจึงรัน `npm run line:richmenu:provision` แบบ dry-run เพื่อตรวจขนาด 2500 × 843px จำนวนไบต์ พื้นที่กดทั้งสี่ URL LIFF และสถานะโมดูล ทั้งสามคำสั่งทำงานโดยไม่เรียก LINE API [ภาพสำหรับตรวจรับ](../verification/rich-menu-visual-identity/README.md)
+3. รัน `npm run line:richmenu:verify` เพื่อตรวจลายนิ้วมือของไฟล์ต้นทางและความถูกต้องของ PNG แบบออฟไลน์ หากไฟล์ต้นทางเปลี่ยนตามที่อนุมัติหรือการเผยแพร่ไฟล์ค้าง ให้ตรวจสาเหตุ รัน `npm run line:richmenu:asset` ตรวจภาพที่ความกว้าง 320–430px และขนาดเต็ม รัน verify ซ้ำ แล้วส่ง PNG กับ manifest ให้ตรวจพร้อมกัน เมื่อผ่านแล้วจึงรัน `npm run line:richmenu:provision` แบบ dry-run เพื่อตรวจขนาด 2500 × 843px จำนวนไบต์ พื้นที่กดทั้งสี่ URL LIFF และสถานะโมดูล ทั้งสามคำสั่งทำงานโดยไม่เรียก LINE API
 4. ขออนุมัติภาพ ช่องทางเป้าหมาย default ID เดิม การจับคู่ปลายทาง และแผน rollback จากนั้นผู้ปฏิบัติงานที่ได้รับอนุญาตจึงรัน `npm run line:richmenu:provision -- --apply` ตาม launch gate ในคู่มือนี้ คำสั่งสร้างเมนู อัปโหลดภาพ ตั้ง default และตรวจผล หาก LINE ตอบกลับกำกวม ให้ตรวจสถานะก่อนดำเนินการครั้งถัดไป
 5. รัน `npm run line:richmenu:status` เพื่อยืนยัน default ID ใหม่ เปิดแชต LINE บนมือถืออีกครั้ง แล้วแตะทั้งสี่ช่อง ตรวจปลายทาง LIFF หน้าของโมดูลที่ยังไม่เปิดใช้ การเชื่อมบัญชี และสิทธิ์ผู้ใช้ เผื่อเวลาให้ค่า default เผยแพร่ไปยังแอป และตรวจว่าบัญชีทดสอบมี per-user Rich Menu ที่แสดงทับ default หรือไม่ เก็บการตั้งค่า per-user ตามเดิม [วิธีตั้ง default Rich Menu ของ LINE](https://developers.line.biz/en/docs/messaging-api/using-rich-menus/)
 6. เก็บเมนูเดิมไว้ระหว่างตรวจรับ หากต้องย้อนกลับ ใช้ dry-run ของ `set-default` กับ ID เดิมที่ยืนยันแล้วก่อนขออนุมัติ `--apply` ตามตัวอย่างด้านล่าง ตรวจสถานะที่คืนกลับและเปิดแชตบนมือถือเพื่อยืนยันภาพอีกครั้ง
@@ -504,7 +504,7 @@ occurrence generated
 ```
 
 ผู้รับที่ไม่มี `LineAccountLink` ต้องยังได้ช่องทางที่เปิดใช้งานอยู่โดยไม่สร้าง Routine LINE child event ให้ผู้รับคนนั้น
-Leave notification acceptance ให้ตรวจ **in-app, email และ personal LINE** ตาม [Notification Channel Architecture](../integrations/notifications.md) โดยยืนยันว่า unlinked user ยังได้ช่องทางเดิม และ LINE action link เปิด LIFF ที่ให้ server ตรวจ authorization อีกครั้ง
+Leave notification acceptance ให้ตรวจ **in-app, email และ personal LINE** ตาม [การแจ้งเตือน](../integrations/notifications.md) โดยยืนยันว่า unlinked user ยังได้ช่องทางเดิม และ LINE action link เปิด LIFF ที่ให้ server ตรวจ authorization อีกครั้ง
 
 ## 8. Leave attachment production readiness
 
@@ -912,10 +912,8 @@ sudo systemctl reload nginx
 ขั้นตอน Cloudflare Tunnel แบบปัจจุบัน:
 
 - [Cloudflare Tunnel Setup](./cloudflare-tunnel.md)
-- [Cloudflare Zero Trust Setup — Superseded](../archive/cloudflare-zero-trust-superseded.md)
 
-เอกสาร Zero Trust เป็นบันทึกแนวทางเดิมเท่านั้น ไม่ใช่ขั้นตอนที่ต้องทำในการ
-deploy ปัจจุบัน ระบบใช้ public Cloudflare Tunnel และไม่ใช้ Cloudflare Access
+ระบบใช้ public Cloudflare Tunnel และไม่ใช้ Cloudflare Access
 หรือ Zero Trust authentication gate.
 
 > (topology สำรอง) รายการ Cloudflare IP ใน `cloudflare-real-ip.conf` ต้องตรวจเทียบกับรายการทางการเป็นระยะ และ origin firewall ควรอนุญาตเฉพาะ Cloudflare หรือ tunnel ที่ใช้งาน
@@ -1155,6 +1153,7 @@ Tunnel rule จะเป็นแบบใด
 - ก่อน deploy ให้สำรอง MySQL และ `.uploads/` พร้อมกันเพื่อให้ข้อมูลอ้างอิงไฟล์ตรงกัน
 - สำรอง `.uploads/private/leave/` พร้อมตาราง `leave_attachments`; ขั้นตอน restore ให้ restore database และ directory จาก snapshot เวลาเดียวกัน แล้วตรวจจำนวน metadata/file ก่อนเปิด traffic
 - rollback application ได้ด้วยการนำ source/build รุ่นก่อนกลับมารัน
+- **Rollback floor:** ห้าม rollback application ไปรุ่นที่เก่ากว่า `099dc0ade8b114c40096cebe0e63c92b1ffc00e9` เพราะ migration `20260923110000_contract_routine_import_persistence` ลบตาราง Routine Import และคอลัมน์ `sourceFileName`, `sourceSheet`, `sourceRow` ของ `routine_tasks` ซึ่งรุ่นเก่ายังอ่านและเขียน และ migration `20260923120000_contract_routine_reminder_recipient_scope` ลบค่าผู้รับแจ้งเตือนแบบเก่าที่รุ่นเก่ายังเขียน รุ่นนี้เป็นขอบล่างสุดเท่านั้น release ที่ใหม่กว่าอาจมีข้อจำกัดเพิ่มในหัวข้อ Rollback ของ release นั้น
 - Prisma migrations ใน repository ออกแบบให้เดินหน้า การย้อน schema ต้องทำเป็น migration ใหม่และทดสอบกับสำเนาข้อมูลก่อน
 - migration เพิ่ม `leave_attachments` เป็น additive และไม่ลบ `attachmentUrl`; หากต้อง rollback application หลัง migration ให้คงตาราง/ไฟล์ไว้ เพราะรุ่นเก่าจะไม่อ่านข้อมูลใหม่ แล้ว deploy forward migration ที่ผ่านการทดสอบแทนการลบตาราง
 - การลบ Compose named volume เป็น destructive operation และไม่ใช่ขั้นตอน rollback

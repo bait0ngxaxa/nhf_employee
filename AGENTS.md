@@ -34,6 +34,14 @@ Set-Content -Encoding utf8NoBOM
 * If documentation is unclear, state the assumption and choose the approach with the smallest impact.
 * UI/UX work must use the **Impeccable skill** and follow the project's existing design system.
 
+### Repository documents
+
+* Documents under `docs/` and the root and module Markdown files describe the current system. When a change makes one of them wrong, update it in the same PR. If a document and the code disagree, the code is right.
+* One topic has one document. Find it in [the index](docs/README.md) and update it. Do not create a document for a phase, a PR, a review, or a verification run.
+* Commands run, results, screenshots, and CI evidence belong in the PR, not in the repository.
+* Do not copy a list or a count that the code owns. Link to the source file and explain only what the code does not say.
+* When a document's subject is gone, delete the document. Do not archive it; Git history keeps it.
+
 ## 4. Code Quality and Type Safety
 
 * Deliver complete implementations. Do not use placeholders such as `// ...`, pseudo-code, or empty functions.

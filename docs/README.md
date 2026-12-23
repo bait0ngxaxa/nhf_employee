@@ -1,34 +1,64 @@
 # ดัชนีเอกสาร
 
+เอกสารอธิบายระบบปัจจุบัน ถ้าเอกสารกับโค้ดไม่ตรงกัน **ให้ถือโค้ดเป็นหลัก** แล้วแก้เอกสารใน PR เดียวกัน กฎการเขียนเอกสารอยู่ใน [AGENTS.md](../AGENTS.md#repository-documents) ประวัติของงานเก่าอยู่ใน Git และ PR
+
 ## เริ่มต้น
 
-- [README โครงการ](../README.md): ภาพรวมโมดูล เทคโนโลยี และการพัฒนาในเครื่อง
-- [Product](../PRODUCT.md), [Context](../CONTEXT.md), [Design](../DESIGN.md) และ [AGENTS.md](../AGENTS.md)
+- [README โครงการ](../README.md): ติดตั้งและรันในเครื่อง
+- [AGENTS.md](../AGENTS.md): กฎที่ต้องทำตามก่อนแก้โค้ดหรือส่ง PR
+- [Context](../CONTEXT.md): ความหมายของคำในงาน อ่านก่อนตั้งชื่อหรือเขียนข้อความ
+- [Product](../PRODUCT.md): ผู้ใช้และเป้าหมายของระบบ
+- [Design](../DESIGN.md): สี ตัวอักษร component และถ้อยคำบนหน้าจอ
+- [Agent notes](./agents/): วิธีที่ agent ใช้เอกสารโดเมน issue และ label
 
-## เอกสารปัจจุบันตามหน้าที่
+## สถาปัตยกรรม
 
-- [Production Deployment & LIFF Runbook](./operations/production-deployment.md): **แหล่งอ้างอิงหลักเพียงฉบับเดียวสำหรับ deploy production, LINE/LIFF rollout, scheduler/outbox, Rich Menu, rollback และ monitoring**
-- [Production Acceptance](./operations/production-acceptance.md): ผลตรวจ production ปัจจุบันและข้อกำหนดให้ตรวจใหม่ทุก release
-- [Storage and Attachments](./operations/storage-and-attachments.md): persistent `.uploads/`, backup/restore, Leave และ IT private files
-- [Cloudflare Tunnel](./operations/cloudflare-tunnel.md): network path ของ production (Tunnel → Next.js `127.0.0.1:3000` โดยตรง) และ ingress rule ที่ปิด maintenance/cron endpoint จากภายนอก
-- [Routine reminder verification](./operations/verification/routine-reminder.md): ขั้นตอนทดสอบเฉพาะ reminder
-- [Leave special-reason audit remediation](./operations/leave-special-reason-audit-remediation.md): แผน (ต้องอนุมัติก่อนรัน) สำหรับลบข้อความเหตุผลพิเศษดิบออกจาก audit record เก่า
-- [Notification architecture](./integrations/notifications.md): channel matrix, outbox และการเชื่อมต่อ LINE/Email
-- [Leave notification specification](./features/leave-notifications.md): กฎ workflow การแจ้งเตือนการลา
-- [Leave legacy carry credit specification](./features/leave-carry-credit.md): ยอดลาสะสมเดิมรายบุคคล สิทธิ์ `leave.carry_credit.manage` สูตรยอดยกมา UI และรายงาน
-- [Leave reports specification](./features/leave-reports.md): แดชบอร์ดภาพรวมและ Excel รายงานการลา ขอบเขต `ASSIGNED` / `ALL` ของ `leave.report.read` / `leave.report.export` และนิยามตัวชี้วัด ([ADR 0005](./adr/0005-leave-report-scopes.md))
+- [Module boundaries](./architecture/module-boundaries.md): อ่านก่อนแก้โมดูลใด ๆ เพื่อดูหน้าที่และกฎเฉพาะของโมดูล
+- [Dependency rules](./architecture/dependency-rules.md): อ่านเมื่อ import ข้ามโมดูลหรือ architecture check ไม่ผ่าน
+- [Authorization](./architecture/authorization.md): อ่านเมื่อเพิ่มหรือตรวจสิทธิ์ หรือเลือกผู้รับแจ้งเตือน
+- [Auth and session](./architecture/auth-session.md): อ่านเมื่อแก้การเข้าสู่ระบบ เซสชัน รหัสผ่าน หรือการเชื่อม LINE
+- [Runtime hardening](./architecture/runtime-hardening.md): อ่านเมื่อแก้ rate limit, retry, outbox หรือ CSRF
+- [IT module design](./architecture/it-module-design.md): อ่านเมื่อแก้ Ticket หรือคำร้องพนักงานใหม่
+- [Announcement ticker](./architecture/announcement-ticker.md): อ่านเมื่อแก้แถบประกาศ
+- [XLSX exports](./architecture/xlsx-exports.md): อ่านเมื่อเพิ่มหรือแก้ไฟล์ Excel
+- [Employee hire-date cutover](./architecture/employee-hire-date-migration.md): อ่านก่อนรัน cutover วันเริ่มงาน
+- [ADRs](./adr/): เหตุผลของการตัดสินใจเรื่องการลา การแจ้งเตือน และการเก็บ audit log
 
-**นโยบาย source of truth:** New production commands and operational deployment procedures must be added to `docs/operations/production-deployment.md`. Feature/integration documents should link to the canonical runbook instead of creating another deployment procedure. เอกสาร storage และ Cloudflare อธิบายรายละเอียดเฉพาะทางโดยมี runbook หลักกำหนดลำดับ release
+## ฟีเจอร์และการเชื่อมต่อ
 
-## สถาปัตยกรรม ประวัติ และข้อมูลอ้างอิง
+- [การแจ้งเตือน](./integrations/notifications.md): อ่านเมื่อเพิ่มเหตุการณ์ ช่องทาง หรือ template
+- [การแจ้งเตือนของระบบลา](./features/leave-notifications.md): อ่านเมื่อแก้ผู้รับหรือเหตุการณ์ของการลา
+- [ปฏิทินวันหยุดและวันลาสุทธิ](./features/leave-holiday-reference.md): อ่านเมื่อแก้การนับวันลาหรือการซิงก์วันหยุด
+- [ยอดลาสะสมเดิม](./features/leave-carry-credit.md): อ่านเมื่อแก้ยอดยกมา
+- [รายงานการลา](./features/leave-reports.md): อ่านเมื่อแก้ตัวชี้วัด ขอบเขต หรือ Excel การลา
+- [Stock analytics](./features/stock-analytics.md): อ่านเมื่อแก้รายงาน Stock
 
-- [Architecture](./architecture/): contracts, migration records, phase closure และ security regression evidence; บันทึก phase เป็นหลักฐานตามเวลาที่เขียน **ไม่ใช่ production runbook หรือผลตรวจรับ production ปัจจุบัน**
-- [Current authorization state](./architecture/authorization-current-state.md), [module boundaries](./architecture/module-boundaries.md) และ [dependency rules](./architecture/dependency-rules.md)
-- [ADRs](./adr/): เหตุผลและการตัดสินใจด้านสถาปัตยกรรม
-- [Verification records](./verification/): บันทึกส่งมอบและผลตรวจของงานแต่ละชุด เช่น [Leave legacy carry credit](./verification/leave-carry-credit.md), [Leave reports](./verification/leave-reports.md) และ [Leave corrective engineering](./verification/leave-corrective-engineering.md); เป็นหลักฐานตามเวลาที่เขียน ไม่ใช่ผลตรวจรับ production
-- [Implementation plans](./implementation-plan/): แผนและลำดับงานย้อนหลัง
-- [Agent/domain notes](./agents/): บริบทสำหรับงานพัฒนา
-- [Reference files](./reference/): input artifacts รวม [Routine spreadsheet](./reference/NHF%20Routine%20list_cost_update270625.xls)
-- [Archive](./archive/): [Routine import ที่ยุติแล้ว](./archive/routine-import-retired.md) และ [Cloudflare Zero Trust ที่ superseded](./archive/cloudflare-zero-trust-superseded.md)
+## Engineering
 
-หากบันทึกสถาปัตยกรรมระบุว่าหลักฐาน production ยังไม่มี ให้ตีความตามวันที่ของบันทึกนั้น ผลยืนยัน production ปัจจุบันอยู่ที่ [Production Acceptance](./operations/production-acceptance.md) เท่านั้น
+- [GitHub Actions CI](./engineering/GITHUB_ACTIONS_CI.md): อ่านเมื่อ CI ไม่ผ่าน หรือแก้ workflow และ integration test
+- [Malformed JSON contract](./engineering/JSON_BODY_CONTRACT.md): อ่านเมื่อเพิ่ม API ที่รับ JSON
+- [Query performance](./engineering/query-performance.md): อ่านก่อนแก้ query ที่ช้าหรือเพิ่ม index
+- [หน้าจอเปิดแอป](./engineering/app-launch-screen.md): อ่านเมื่อแก้หน้าต่ออายุเซสชันหรือหน้าโหลดหลัก
+- [การเปลี่ยนหน้าในรายการ](./engineering/pagination-scroll.md): อ่านเมื่อเพิ่มรายการที่แบ่งหน้า
+- [ชิปสถานะและการตัดคำไทย](./engineering/status-chip-wrapping.md): อ่านเมื่อแก้ตารางหรือป้ายสถานะ
+- [คิวงาน IT](./engineering/it-queue-redesign.md): อ่านเมื่อแก้หน้าจอคิวหรือรายละเอียด Ticket
+- [ปฏิทินเลือกวันลา](./engineering/leave-date-picker-redesign.md): อ่านเมื่อแก้ฟอร์มขอลา
+- [การ์ดเบิกวัสดุ](./engineering/stock-card-redesign.md) และ [ตะกร้าเบิกวัสดุ](./engineering/stock-cart-redesign.md): อ่านเมื่อแก้หน้าจอเบิกวัสดุ
+
+## Production
+
+ขั้นตอน deploy ทุกอย่างอยู่ใน runbook ฉบับเดียว เอกสารอื่นให้ลิงก์มาที่นี่ ไม่เขียนขั้นตอนซ้ำ
+
+- [Production Deployment & LIFF Runbook](./operations/production-deployment.md): อ่านก่อน deploy, rollback, ตั้ง cron, เปลี่ยน Rich Menu หรือตั้งค่า LINE
+- [Production Acceptance](./operations/production-acceptance.md): ผลตรวจ production และรายการที่ยังไม่ได้ตรวจกับเครื่องจริง
+- [Storage and attachments](./operations/storage-and-attachments.md): อ่านเมื่อสำรอง กู้คืน หรือย้ายไฟล์แนบ
+- [Cloudflare Tunnel](./operations/cloudflare-tunnel.md): อ่านเมื่อแก้เส้นทางเครือข่ายหรือปิด endpoint จากภายนอก
+- [Routine reminder test](./operations/verification/routine-reminder.md): ขั้นตอนทดสอบการแจ้งเตือนงานประจำด้วยมือ
+- [Leave special-reason audit remediation](./operations/leave-special-reason-audit-remediation.md): แผนที่ยังไม่ได้รัน และต้องขออนุมัติก่อน
+
+## ข้อมูลอ้างอิงและผลที่สคริปต์เขียน
+
+- [IT analytics chart smoke test](./testing/it-analytics-chart-smoke.md): วิธีตรวจกราฟ IT ในเบราว์เซอร์
+- [IT analytics profile](./verification/it-analytics-performance/README.md): ผลที่ `scripts/profile-it-analytics.mjs` เขียน
+- [Rich Menu previews](./verification/rich-menu-signature-blue/README.md): ภาพที่ `scripts/preview-nhf-rich-menu.ts` เขียน
+- [Reference files](./reference/): ไฟล์ต้นทางของงานประจำ

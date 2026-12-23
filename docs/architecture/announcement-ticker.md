@@ -70,58 +70,14 @@ including long unbroken strings, within mobile widths. Reduced motion uses
 that readable static layout and hides the motion control. No live region or
 marquee element is used. The existing NHF tokens and primitives are retained.
 
-## Migration
+## Database
 
-Deploy `prisma/migrations/20261030090000_announcement_ticker/migration.sql`
-before starting the new application version. Use MySQL 8.0.16+ with enforced
-CHECK constraints, as described in the
-[MySQL documentation](https://dev.mysql.com/doc/refman/8.0/en/alter-table.html).
-The audit enum value is appended to preserve existing value ordering.
+The row and its rules come from the migration
+`prisma/migrations/20261030090000_announcement_ticker/migration.sql`. It needs
+MySQL 8.0.16 or later, because older versions ignore `CHECK`. Do not use
+`prisma db push`: it creates neither the checks nor the row. Do not delete the
+row; nothing in the application creates it again.
 
-```sh
-npx prisma migrate deploy
-npx prisma generate
-```
-
-Use the existing release database credentials and normal migration process.
-Do not use `db push`; it does not represent the custom singleton checks or
-seeded row. Do not delete the singleton row. No migration has been applied to
-the application's configured database as part of this implementation.
-
-## Focused verification commands
-
-```sh
-npm run test -- __tests__/api/announcements.test.ts modules/announcements/presentation/announcements.test.tsx
-node scripts/check-announcement-ticker.mjs
-npm run architecture:check
-npm run lint:strict
-npm run typecheck
-```
-
-The browser smoke script uses the installed esbuild/PostCSS/Puppeteer
-toolchain and the real React components and CSS. It verifies 320/390/768/1280px,
-short/long content, reduced motion, focus/hover pause, keyboard read-full-text
-and overflow. It captures manager/conflict and Dashboard placement using
-isolated session-context/transport fixtures, not a live authenticated API.
-It reuses cached next/font Noto Sans Thai or fetches that same font family
-when no prior Next output exists. No development server is required.
-jsdom mocks only the CSS module because the existing Next PostCSS plugin
-array is not accepted by Vite; actual CSS is checked by Chromium.
-
-Real MySQL tests are in
-`__tests__/integration/announcements.integration.test.ts`. They require the
-existing dedicated test database and migrated schema. The repository's
-`npm run test:integration:mysql` prepares migrations and runs all integration
-tests. For a focused run, supply the dedicated test DATABASE_URL and run:
-
-```sh
-npx prisma migrate deploy
-npx vitest run --config vitest.integration.config.ts __tests__/integration/announcements.integration.test.ts
-```
-
-The test guards against non-test database names and restores the singleton
-snapshot after removing its own fixtures. This environment currently refuses
-connections at the configured test server `127.0.0.1:3309`, and Docker is not
-installed. The real-DB suite cannot initialize; its four cases remain
-unverified. Mocked lifecycle tests do not establish database rollback or
-constraint enforcement.
+`scripts/check-announcement-ticker.mjs` renders the real components in a browser
+to check layout, motion and the pause control. The database rules are tested in
+`__tests__/integration/announcements.integration.test.ts`.
