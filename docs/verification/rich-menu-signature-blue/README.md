@@ -2,7 +2,7 @@
 
 [Contact sheet](contact-sheet.png) · [Before](before.png) · [Production copy](after-2500.png) · [Tap bounds](tap-area-overlay.png)
 
-The baseline is the committed PNG at f6a08511918615251beb94144d3a4c53fc7828d4, captured before generation. Historical v1.5 evidence remains intact.
+The baseline is the committed PNG at f6a08511918615251beb94144d3a4c53fc7828d4, captured before generation.
 
 Concept C uses #0EA5E9 through #126BEA to #4F46E5. The white NHFapp title, tapered rules and paired dot groups occupy the first 182 px. The official square mark has a white background and would resemble another button at this scale, so the header uses text alone.
 
