@@ -231,6 +231,20 @@ describe("Stock Service Mutations", () => {
             });
         });
 
+        it("should retry category commands after a deadlock", async () => {
+            const category = { id: 41, name: "อุปกรณ์สำนักงาน" };
+            prismaMock.stockCategory.create.mockResolvedValue(asNever(category));
+            prismaMock.stockCategory.delete.mockResolvedValue(asNever(category));
+
+            prismaMock.$transaction.mockRejectedValueOnce({ code: "P2034" });
+            await stockService.createCategory({ name: category.name }, commandActor(2));
+            prismaMock.$transaction.mockRejectedValueOnce({ code: "P2034" });
+            await stockService.deleteCategory(category.id, commandActor(2));
+
+            expect(prismaMock.$transaction).toHaveBeenCalledTimes(4);
+            expect(prismaMock.auditLog.create).toHaveBeenCalledTimes(2);
+        });
+
         it.each(["typed", "generated", "default"])("pre-checks %s variant SKU before creating", async (mode) => {
             prismaMock.$queryRaw.mockResolvedValue([{ ordinal: 0 }]);
             prismaMock.stockItem.create.mockResolvedValue(asNever({ id: 51, sku: "ITEM", unit: "ชิ้น", imageUrl: null, isActive: true }));

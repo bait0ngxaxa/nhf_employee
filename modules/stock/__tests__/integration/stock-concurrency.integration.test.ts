@@ -1748,6 +1748,43 @@ describe.sequential("stock mutations with real MySQL", () => {
         }
     });
 
+    it("สร้างวัสดุสองรายการพร้อมกันด้วยชื่อคุณสมบัติใหม่สลับลำดับสำเร็จทั้งคู่", async () => {
+        // Two people: one account would queue on its own user row and never race.
+        const fixture = await createStockFixture(prisma, { suffix: "ATTRIBUTES" });
+        const second = await createStockFixture(prisma, { suffix: "ATTRIBUTES-SECOND" });
+        const actors = [fixture.issuerActor, second.issuerActor];
+
+        for (let round = 0; round < 10; round += 1) {
+            const attributes = [
+                { name: `สีรอบ ${round}`, value: "ดำ" },
+                { name: `ขนาดรอบ ${round}`, value: "ใหญ่" },
+            ];
+            const results = await Promise.allSettled(
+                [attributes, [...attributes].reverse()].map((ordered, index) =>
+                    stockService.createItem({
+                        name: `วัสดุคุณสมบัติใหม่ ${round}-${index}`,
+                        sku: `ATTRIBUTES-${round}-${index}`,
+                        categoryId: fixture.category.id,
+                        variants: [{
+                            unit: "ชิ้น",
+                            quantity: 1,
+                            minStock: 1,
+                            attributes: ordered,
+                        }],
+                    }, actors[index]),
+                ),
+            );
+
+            expect(rejectionMessages(results), `รอบ ${round}`).toEqual([]);
+            expect(await prisma.stockAttribute.count({
+                where: { name: { in: attributes.map(({ name }) => name) } },
+            })).toBe(2);
+            expect(await prisma.stockItem.count({
+                where: { sku: { startsWith: `ATTRIBUTES-${round}-` } },
+            })).toBe(2);
+        }
+    });
+
     it("Issue พร้อมกันสองคำขอจ่ายสต็อกเพียงครั้งเดียว", async () => {
         const fixture = await createStockFixture(prisma);
         const results = await Promise.allSettled([
