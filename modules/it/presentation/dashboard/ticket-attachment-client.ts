@@ -6,6 +6,9 @@ import {
 } from "../../contracts";
 import type { ITTicketType } from "@prisma/client";
 
+/** What a message does besides being sent; part of the attempt, so a retry repeats it. */
+export type ITTicketCommentMode = "MESSAGE" | "ASK_AND_WAIT" | "REOPEN";
+
 export interface SelectedITTicketAttachment {
     readonly file: File;
     readonly previewUrl: string;
@@ -71,7 +74,7 @@ export async function createITTicketCommentAttemptSignature(
     operator: boolean,
     body: string,
     files: readonly File[],
-    waitForRequester = false,
+    mode: ITTicketCommentMode = "MESSAGE",
 ): Promise<string> {
     const attachments = await Promise.all(files.map(async (file) => {
         const sourceHash = await globalThis.crypto.subtle.digest("SHA-256", await readFileBytes(file));
@@ -82,7 +85,7 @@ export async function createITTicketCommentAttemptSignature(
             sourceSha256: toHex(sourceHash),
         };
     }));
-    return JSON.stringify({ ticketId, operator, body, attachments, waitForRequester });
+    return JSON.stringify({ ticketId, operator, body, attachments, mode });
 }
 
 export async function createITTicketCreationAttemptSignature(

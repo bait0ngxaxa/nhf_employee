@@ -9,8 +9,8 @@ export function isKeyboardFocusLost(): boolean {
 }
 
 /**
- * Moves keyboard focus to the outcome of a form, or to its section heading when
- * there is none, once the form disappears while focus was inside it. Focus that
+ * Moves keyboard focus to what a form reported, or to its section heading when it
+ * reported nothing, once the form disappears while focus was inside it. Focus that
  * was elsewhere on the page stays where it is.
  */
 export function useHiddenFormFocusRecovery(
@@ -26,9 +26,7 @@ export function useHiddenFormFocusRecovery(
     useEffect(() => {
         if (formVisible || !heldFocusRef.current) return;
         heldFocusRef.current = false;
-        if (!isKeyboardFocusLost()) return;
-        const outcome = outcomeRef.current;
-        (outcome?.hasChildNodes() ? outcome : headingRef?.current)?.focus();
+        if (isKeyboardFocusLost()) (outcomeRef.current ?? headingRef?.current)?.focus();
     }, [formVisible, headingRef, outcomeRef]);
 
     return {

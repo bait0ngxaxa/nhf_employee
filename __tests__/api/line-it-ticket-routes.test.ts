@@ -54,6 +54,7 @@ import { GET as getAttachment } from "@/app/api/line/it/attachments/[attachmentI
 import {
     ITTicketIdempotencyConflictError,
     ITTicketInputValidationError,
+    ITTicketInvalidTransitionError,
     ITTicketNotCommentableError,
     ITTicketNotFoundError,
 } from "@/modules/it";
@@ -465,6 +466,35 @@ describe("LIFF IT Ticket API routes", () => {
             expect((await postComment(request, ticketParams("19"))).status).toBe(400);
         }
         expect(mocks.postComment).not.toHaveBeenCalled();
+    });
+
+    it("reopens from LIFF in JSON and multipart, and explains a refused reopen", async () => {
+        const url = "http://localhost/api/line/it/tickets/19/comments";
+        const multipart = (value: string) => {
+            const form = new FormData();
+            form.append("body", "ยังไม่หาย");
+            form.append("reopen", value);
+            return trustedNextRequest(url, {
+                method: "POST", headers: { "Idempotency-Key": "reopen-key" }, body: form,
+            });
+        };
+        const json = (reopen: unknown) =>
+            jsonRequest(url, "POST", { body: "ยังไม่หาย", reopen }, { "Idempotency-Key": "reopen-key" });
+
+        for (const request of [json(true), multipart("true")]) {
+            expect((await postComment(request, ticketParams("19"))).status).toBe(201);
+            expect(mocks.postComment.mock.lastCall?.[1]).toEqual({ ticketId: 19, body: "ยังไม่หาย", reopen: true });
+        }
+        mocks.postComment.mockClear();
+        for (const request of [json("true"), multipart("yes")]) {
+            expect((await postComment(request, ticketParams("19"))).status).toBe(400);
+        }
+        expect(mocks.postComment).not.toHaveBeenCalled();
+
+        mocks.postComment.mockRejectedValueOnce(new ITTicketInvalidTransitionError());
+        const refused = await postComment(json(true), ticketParams("19"));
+        expect(refused.status).toBe(409);
+        expect(await refused.json()).toMatchObject({ code: "INVALID_TRANSITION" });
     });
 
     it("applies the shared attachment limiter to multipart comments and none to JSON comments", async () => {

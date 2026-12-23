@@ -71,7 +71,7 @@ export const POST = withTrustedMutation(async (
 
         const result = await postITRequesterTicketComment(
             await buildCurrentITAuthorizationContext(auth.user),
-            { ticketId, body: parsed.body },
+            { ticketId, body: parsed.body, ...(parsed.reopen ? { reopen: true } : {}) },
             {
                 idempotencyKey,
                 attachments: parsed.attachments,

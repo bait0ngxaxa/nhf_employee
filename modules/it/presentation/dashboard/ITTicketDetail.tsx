@@ -26,23 +26,28 @@ import {
 } from "./ticket-presentation";
 import { ITTicketInitialAttachments } from "./ITTicketInitialAttachments";
 
+interface LoadedDetail {
+    readonly ticket: ITRequesterTicketDetail;
+    readonly loadedAtMs: number;
+}
+
 type ITRequesterDetailState =
-    | { readonly key: string; readonly kind: "loaded"; readonly ticket: ITRequesterTicketDetail }
+    | ({ readonly key: string; readonly kind: "loaded" } & LoadedDetail)
     | {
         readonly key: string;
         readonly kind: "error";
         readonly message: string;
         readonly status?: number;
         /** Stays on screen when only a refresh failed and access did not change. */
-        readonly previousTicket: ITRequesterTicketDetail | null;
+        readonly previous: LoadedDetail | null;
     };
 
-function getKnownTicket(
+function getKnownDetail(
     state: ITRequesterDetailState | null,
     ticketId: number,
-): ITRequesterTicketDetail | null {
-    const ticket = state?.kind === "loaded" ? state.ticket : state?.previousTicket ?? null;
-    return ticket?.id === ticketId ? ticket : null;
+): LoadedDetail | null {
+    const detail = state?.kind === "loaded" ? state : state?.previous ?? null;
+    return detail?.ticket.id === ticketId ? detail : null;
 }
 
 export function ITTicketDetail({
@@ -57,7 +62,8 @@ export function ITTicketDetail({
     const requestKey = `${ticketId}:${refreshKey}`;
     const currentDetailState = detailState?.key === requestKey ? detailState : null;
     // The page stays mounted during a refresh, so the conversation keeps its draft and confirmation.
-    const ticket = getKnownTicket(detailState, ticketId);
+    const knownDetail = getKnownDetail(detailState, ticketId);
+    const ticket = knownDetail?.ticket ?? null;
     const error = currentDetailState?.kind === "error" ? currentDetailState : null;
     const loading = currentDetailState === null;
     const refreshTicket = (): void => setRefreshKey((current) => current + 1);
@@ -69,9 +75,9 @@ export function ITTicketDetail({
             kind: "error",
             message,
             status,
-            previousTicket: status === 401 || status === 403 || status === 404
+            previous: status === 401 || status === 403 || status === 404
                 ? null
-                : getKnownTicket(current, ticketId),
+                : getKnownDetail(current, ticketId),
         }));
         void fetch(API_ROUTES.itTickets.byId(ticketId), { signal: controller.signal })
             .then(async (response) => {
@@ -88,7 +94,7 @@ export function ITTicketDetail({
                     showError("โหลดรายละเอียดคำขอไม่สำเร็จ กรุณาลองอีกครั้ง");
                     return;
                 }
-                setDetailState({ key: requestKey, kind: "loaded", ticket: parsed });
+                setDetailState({ key: requestKey, kind: "loaded", ticket: parsed, loadedAtMs: Date.now() });
             })
             .catch(() => {
                 if (controller.signal.aborted) return;
@@ -129,7 +135,7 @@ export function ITTicketDetail({
                         ) : null}
                     </div>
                 ) : null}
-                {ticket ? (
+                {knownDetail && ticket ? (
                     <>
                         <header className="flex min-w-0 flex-col justify-between gap-3 rounded-xl border border-border-neutral bg-surface-raised p-4 sm:flex-row sm:items-start sm:p-6">
                             <div className="min-w-0 space-y-2">
@@ -175,6 +181,7 @@ export function ITTicketDetail({
                             status={ticket.status}
                             canComment={canCommentOwnTickets}
                             operator={false}
+                            resolution={{ resolvedAt: ticket.resolvedAt, loadedAtMs: knownDetail.loadedAtMs }}
                             onTicketOutdated={refreshTicket}
                         />
                         {error ? (

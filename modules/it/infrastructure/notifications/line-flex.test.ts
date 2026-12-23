@@ -67,7 +67,7 @@ describe("IT Ticket personal LINE Flex message", () => {
             audience: "REQUESTER",
             source: { kind: "EVENT", id: 454 },
             title: "Ticket IT ได้รับการแก้ไขแล้ว",
-            body: "ตรวจสอบผลการแก้ไขได้ในรายละเอียด Ticket",
+            body: "ถ้ายังไม่หาย แจ้งกลับได้ในรายละเอียด Ticket ภายใน 7 วัน",
             action: "เปิด Ticket",
             destination: "https://liff.line.me/nhfapp-liff-id/it/123",
         },

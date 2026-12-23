@@ -194,6 +194,22 @@ async function waitForAnswer(fixture: Fixture, ticketId: number) {
     return prisma.iTTicket.findUniqueOrThrow({ where: { id: ticketId } });
 }
 
+/** Starts the Ticket and marks it as resolved. */
+async function resolveTicket(fixture: Fixture, ticketId: number) {
+    for (const [index, targetStatus] of ([ITTicketStatus.IN_PROGRESS, ITTicketStatus.RESOLVED] as const).entries()) {
+        await transitionITTicketStatus(fixture.operator.context, {
+            ticketId, targetStatus, expectedVersion: index + 1,
+        });
+    }
+    return prisma.iTTicket.findUniqueOrThrow({ where: { id: ticketId } });
+}
+
+/** The two statuses that a requester's message ends. */
+const ANSWERED = [
+    { from: "WAITING_REQUESTER", prepare: waitForAnswer, flag: {} },
+    { from: "RESOLVED", prepare: resolveTicket, flag: { reopen: true } },
+] as const;
+
 async function imageSource(
     name: string,
     background: { readonly r: number; readonly g: number; readonly b: number },
@@ -514,16 +530,16 @@ describe.sequential("IT5B private Ticket attachments with real MySQL", () => {
         expect(await filesForTicket(ticket.id)).toEqual([]);
     });
 
-    it("resumes once for concurrent sends of the same reply with an image", async () => {
+    it.each(ANSWERED)("leaves $from once for concurrent sends of the same message with an image", async ({ from, prepare, flag }) => {
         const fixture = await createFixture("answer-image");
         await grant(fixture.operator.userId, "it.ticket.manage");
         const { ticket } = await createTicket(fixture.requester, "answer-image");
-        const waiting = await waitForAnswer(fixture, ticket.id);
+        const waiting = await prepare(fixture, ticket.id);
         const image = await imageSource("คำตอบ.png", { r: 90, g: 20, b: 60 });
         const idempotencyKey = nextFixtureKey("answer-image");
         const answer = () => postITRequesterTicketComment(
             fixture.requester.context,
-            { ticketId: ticket.id, body: "รุ่นตามภาพค่ะ" },
+            { ticketId: ticket.id, body: "รุ่นตามภาพค่ะ", ...flag },
             { idempotencyKey, attachments: [image] },
         );
         const results = [...await Promise.all([answer(), answer()]), await answer()];
@@ -531,19 +547,19 @@ describe.sequential("IT5B private Ticket attachments with real MySQL", () => {
         expect(results.filter(({ replayed }) => !replayed)).toHaveLength(1);
         expect(new Set(results.map(({ comment }) => comment.id)).size).toBe(1);
         await expect(prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.id } }))
-            .resolves.toMatchObject({ status: "IN_PROGRESS", version: waiting.version + 1 });
+            .resolves.toMatchObject({ status: "IN_PROGRESS", version: waiting.version + 1, resolvedAt: null });
         expect(await prisma.iTTicketEvent.count({
-            where: { ticketId: ticket.id, fromStatus: "WAITING_REQUESTER" },
+            where: { ticketId: ticket.id, fromStatus: from },
         })).toBe(1);
         expect(await prisma.iTTicketAttachment.count({ where: { ticketId: ticket.id } })).toBe(1);
         expect(await filesForTicket(ticket.id)).toHaveLength(1);
     });
 
-    it("rolls back the reply, the resume, and the files when replying fails late", async () => {
+    it.each(ANSWERED)("rolls back the message, the move out of $from, and the files when sending fails late", async ({ from, prepare, flag }) => {
         const fixture = await createFixture("answer-rollback");
         await grant(fixture.operator.userId, "it.ticket.manage");
         const { ticket } = await createTicket(fixture.requester, "answer-rollback");
-        const waiting = await waitForAnswer(fixture, ticket.id);
+        const waiting = await prepare(fixture, ticket.id);
         const eventsBefore = await prisma.iTTicketEvent.count({ where: { ticketId: ticket.id } });
         const outboxBefore = await prisma.notificationOutbox.count();
         const audit = vi.spyOn(ticketAudit, "createITTicketCommentAudit")
@@ -551,7 +567,7 @@ describe.sequential("IT5B private Ticket attachments with real MySQL", () => {
         try {
             await expect(postITRequesterTicketComment(
                 fixture.requester.context,
-                { ticketId: ticket.id, body: "คำตอบที่ต้องไม่ค้าง" },
+                { ticketId: ticket.id, body: "คำตอบที่ต้องไม่ค้าง", ...flag },
                 {
                     idempotencyKey: nextFixtureKey("answer-rollback"),
                     attachments: [await imageSource("ค้าง.png", { r: 7, g: 6, b: 5 })],
@@ -562,7 +578,7 @@ describe.sequential("IT5B private Ticket attachments with real MySQL", () => {
         }
 
         await expect(prisma.iTTicket.findUniqueOrThrow({ where: { id: ticket.id } }))
-            .resolves.toMatchObject({ status: "WAITING_REQUESTER", version: waiting.version });
+            .resolves.toMatchObject({ status: from, version: waiting.version, resolvedAt: waiting.resolvedAt });
         expect(await prisma.iTTicketComment.count({ where: { ticketId: ticket.id, kind: "REQUESTER" } })).toBe(0);
         expect(await prisma.iTTicketEvent.count({ where: { ticketId: ticket.id } })).toBe(eventsBefore);
         expect(await prisma.notificationOutbox.count()).toBe(outboxBefore);

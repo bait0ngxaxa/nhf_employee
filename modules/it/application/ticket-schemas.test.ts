@@ -143,4 +143,15 @@ describe("IT Ticket messages that change status", () => {
         expect(createITTicketCommentBodySchema.safeParse({ body, waitForRequester: true }).success)
             .toBe(false);
     });
+
+    it("accepts the reopen flag as a boolean and only for requesters", () => {
+        const body = "ยังพิมพ์ไม่ออก";
+        for (const reopen of [true, false]) {
+            expect(createITTicketCommentBodySchema.parse({ body, reopen })).toEqual({ body, reopen });
+            expect(createITOperatorTicketCommentBodySchema.safeParse({ body, reopen }).success).toBe(false);
+        }
+        for (const reopen of ["true", 1, null]) {
+            expect(createITTicketCommentBodySchema.safeParse({ body, reopen }).success).toBe(false);
+        }
+    });
 });

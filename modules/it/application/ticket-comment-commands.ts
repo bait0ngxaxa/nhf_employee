@@ -131,7 +131,13 @@ async function assertCommentAuthority(
 function assertITTicketAcceptsComment(
     status: ITTicketStatus,
     waitForRequester: boolean,
+    reopen: boolean,
 ): void {
+    if (reopen) {
+        // The transition table also allows IN_PROGRESS from OPEN and WAITING_REQUESTER.
+        if (status !== "RESOLVED") throw new ITTicketInvalidTransitionError();
+        return;
+    }
     if (waitForRequester && !isAllowedITTicketTransition(status, "WAITING_REQUESTER")) {
         throw new ITTicketInvalidTransitionError();
     }
@@ -140,8 +146,8 @@ function assertITTicketAcceptsComment(
 
 /**
  * Moves the Ticket with the comment just posted: to WAITING_REQUESTER with an
- * operator's question, or back to IN_PROGRESS with the requester's answer. There
- * is no client version: the status read in this Serializable transaction is the
+ * operator's question, or back to IN_PROGRESS with the requester's answer or
+ * reopen message. There is no client version: the status read in this Serializable transaction is the
  * precondition, so an unrelated concurrent edit does not reject the comment.
  * The actor needs no manage authority of its own here; the caller decides which
  * target a comment may have.
@@ -260,6 +266,7 @@ async function postITTicketComment(
     const { ticketId, body } = parsedInput.data;
     const waitForRequester = "waitForRequester" in parsedInput.data
         && parsedInput.data.waitForRequester === true;
+    const reopen = "reopen" in parsedInput.data && parsedInput.data.reopen === true;
     const idempotencyKey = parsedKey.data;
     const authorUserId = context.authorizationActor.userId;
     const preparedAttachments = await prepareITTicketAttachments(options.attachments ?? []);
@@ -272,6 +279,7 @@ async function postITTicketComment(
             contentSha256: attachment.contentSha256,
         })),
         waitForRequester,
+        reopen,
     });
 
     if (preparedAttachments.length > 0) {
@@ -295,7 +303,7 @@ async function postITTicketComment(
                 }
                 return toSubmission(existing.comment, true);
             }
-            assertITTicketAcceptsComment(ticket.status, waitForRequester);
+            assertITTicketAcceptsComment(ticket.status, waitForRequester, reopen);
             return null;
         });
         if (replay !== null) return replay;
@@ -328,7 +336,7 @@ async function postITTicketComment(
                 return toSubmission(existing.comment, true);
             }
 
-            assertITTicketAcceptsComment(ticket.status, waitForRequester);
+            assertITTicketAcceptsComment(ticket.status, waitForRequester, reopen);
 
             const comment = await createITTicketComment(tx, {
                 ticketId,
@@ -379,6 +387,7 @@ async function postITTicketComment(
                 authorSide: side,
                 status: ticket.status,
                 waitForRequester,
+                reopen,
             });
             if (targetStatus !== null) {
                 await moveITTicketWithComment(
@@ -445,8 +454,9 @@ async function postITTicketComment(
 
 /**
  * Requester entry point always enforces requester ownership, even with comment
- * ALL. A reply also resumes a Ticket that waits for the requester; that is a
- * server rule, not workflow authority of the requester.
+ * ALL. A reply also resumes a Ticket that waits for the requester, and `reopen`
+ * returns a resolved one to work; both are server rules, not workflow authority
+ * of the requester.
  */
 export function postITRequesterTicketComment(
     context: ITAuthorizationContext,

@@ -25,6 +25,14 @@ export const IT_TICKET_COMMENTABLE_STATUSES = Object.freeze([
     "IN_PROGRESS",
     "WAITING_REQUESTER",
 ] as const satisfies readonly ITTicketStatus[]);
+/** How long a requester can reopen a resolved Ticket before the system closes it. */
+export const IT_TICKET_AUTO_CLOSE_DAYS = 7;
+
+/** When a Ticket resolved at `resolvedAt` is due for automatic closure. */
+export function getITTicketAutoCloseAt(resolvedAt: Date): Date {
+    return new Date(resolvedAt.getTime() + IT_TICKET_AUTO_CLOSE_DAYS * 24 * 60 * 60 * 1000);
+}
+
 export const IT_TICKET_LIST_DEFAULT_PAGE = 1;
 export const IT_TICKET_LIST_DEFAULT_LIMIT = 10;
 export const IT_TICKET_LIST_MAX_LIMIT = 100;
@@ -365,6 +373,14 @@ export interface ITTicketAttachmentSummary {
     readonly position: number;
 }
 
+/** Who changed a status: IT, the requester by writing to IT, or an automatic closure. */
+export const IT_TICKET_ACTIVITY_ACTOR_SIDES = Object.freeze([
+    "OPERATOR",
+    "REQUESTER",
+    "SYSTEM",
+] as const);
+export type ITTicketActivityActorSide = (typeof IT_TICKET_ACTIVITY_ACTOR_SIDES)[number];
+
 export type ITTicketActivityItem =
     | {
         readonly type: "CREATED";
@@ -387,8 +403,7 @@ export type ITTicketActivityItem =
         readonly actorDisplayName: string;
         readonly fromStatus: ITTicketStatus | null;
         readonly toStatus: ITTicketStatus | null;
-        /** The requester's own reply ended the wait, not an operator. */
-        readonly resumedByRequester: boolean;
+        readonly actorSide: ITTicketActivityActorSide;
     }
     | {
         readonly type: "CATEGORY_CHANGED";

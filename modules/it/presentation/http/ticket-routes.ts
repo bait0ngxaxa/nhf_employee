@@ -6,6 +6,7 @@ import { ITCapabilityDeniedError } from "../../application/authorization";
 import {
     ITTicketIdempotencyConflictError,
     ITTicketInputValidationError,
+    ITTicketInvalidTransitionError,
     ITTicketMutationConflictError,
     ITTicketNotCommentableError,
     ITTicketNotFoundError,
@@ -30,7 +31,7 @@ export function mapITTicketRouteError(error: unknown): NextResponse | null {
     if (error instanceof ITTicketNotFoundError) {
         return notFound({ success: false });
     }
-    if (error instanceof ITTicketNotCommentableError) {
+    if (error instanceof ITTicketNotCommentableError || error instanceof ITTicketInvalidTransitionError) {
         return jsonError(error.message, 409, { success: false, code: error.code });
     }
     if (error instanceof ITTicketMutationConflictError) {

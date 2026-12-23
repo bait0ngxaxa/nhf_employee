@@ -318,7 +318,7 @@ describe.each([
     });
 });
 
-describe("asking the requester and waiting", () => {
+describe("messages that move the Ticket", () => {
     const params = { params: Promise.resolve({ ticketId: "19" }) };
     const body = "ขอรุ่นเครื่องพิมพ์";
 
@@ -329,6 +329,7 @@ describe("asking the requester and waiting", () => {
         mocks.preAuthLimit.mockReturnValue(null);
         mocks.authenticatedLimit.mockReturnValue(null);
         mocks.operatorPost.mockResolvedValue({ comment, replayed: false });
+        mocks.requesterPost.mockResolvedValue({ comment, replayed: false });
     });
 
     it("passes the operator flag from JSON and multipart", async () => {
@@ -372,6 +373,42 @@ describe("asking the requester and waiting", () => {
             multipartRequest(false, [["body", body], ["waitForRequester", "true"]]),
         ]) {
             expect((await postRequesterComment(request, params)).status).toBe(400);
+        }
+        expect(mocks.operatorPost).not.toHaveBeenCalled();
+        expect(mocks.requesterPost).not.toHaveBeenCalled();
+    });
+
+    it("passes the requester's reopen flag and explains a refused reopen", async () => {
+        for (const request of [
+            jsonRequest(false, { body, reopen: true }),
+            multipartRequest(false, [["body", body], ["reopen", "true"], ["attachments", image()]]),
+        ]) {
+            expect((await postRequesterComment(request, params)).status).toBe(201);
+            expect(mocks.requesterPost.mock.lastCall?.[1]).toEqual({ ticketId: 19, body, reopen: true });
+        }
+        expect((await postRequesterComment(jsonRequest(false, { body, reopen: false }), params)).status).toBe(201);
+        expect(mocks.requesterPost.mock.lastCall?.[1]).toEqual({ ticketId: 19, body });
+
+        mocks.requesterPost.mockRejectedValueOnce(new ITTicketInvalidTransitionError());
+        const refused = await postRequesterComment(jsonRequest(false, { body, reopen: true }), params);
+        expect(refused.status).toBe(409);
+        expect(await refused.json()).toMatchObject({ success: false, code: "INVALID_TRANSITION" });
+    });
+
+    it("rejects every other reopen value, and the flag itself from an operator", async () => {
+        for (const request of [
+            ...["true", 1, null].map((reopen) => jsonRequest(false, { body, reopen })),
+            ...["false", "TRUE", "1", ""].map((value) =>
+                multipartRequest(false, [["body", body], ["reopen", value]])),
+            multipartRequest(false, [["body", body], ["reopen", "true"], ["reopen", "true"]]),
+        ]) {
+            expect((await postRequesterComment(request, params)).status).toBe(400);
+        }
+        for (const request of [
+            jsonRequest(true, { body, reopen: true }),
+            multipartRequest(true, [["body", body], ["reopen", "true"]]),
+        ]) {
+            expect((await postOperatorComment(request, params)).status).toBe(400);
         }
         expect(mocks.operatorPost).not.toHaveBeenCalled();
         expect(mocks.requesterPost).not.toHaveBeenCalled();

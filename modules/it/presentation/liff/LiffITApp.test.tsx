@@ -523,7 +523,7 @@ describe("LiffITApp requester experience", () => {
                 actorDisplayName: "เจ้าหน้าที่ภายใน",
                 fromStatus: "OPEN",
                 toStatus: "IN_PROGRESS",
-                resumedByRequester: false,
+                actorSide: "OPERATOR",
             }],
             olderCursor: null,
             hasMore: false,

@@ -40,15 +40,18 @@ import {
     type SelectedITTicketAttachment,
 } from "../dashboard/ticket-attachment-client";
 import {
+    describeITTicketReopenPeriod,
     formatITTicketDate,
+    IT_TICKET_CLOSED_REQUESTER_HINT,
     IT_TICKET_MESSAGE_REFUSED_MESSAGE,
     IT_TICKET_REPLY_RESUMED_MESSAGE,
     IT_TICKET_REPLY_RESUMES_HINT,
     isITTicketMessageRefusal,
     mergeITTicketConversationItems,
 } from "../dashboard/ticket-presentation";
-import { useHiddenFormFocusRecovery } from "../dashboard/focus-recovery";
+import { isKeyboardFocusLost, useHiddenFormFocusRecovery } from "../dashboard/focus-recovery";
 import { ITTicketUnsentMessage } from "../ITTicketUnsentMessage";
+import { useITTicketReopen, type ITTicketResolution } from "../useITTicketReopen";
 import {
     fetchLiffITAttachment,
     fetchLiffITTicketConversation,
@@ -205,12 +208,15 @@ export function LiffITConversation({
     status,
     refreshVersion,
     ticketRefreshing,
+    resolution,
     onTicketRefresh,
 }: {
     readonly ticketId: number;
     readonly status: ITTicketStatus;
     readonly refreshVersion: number;
     readonly ticketRefreshing: boolean;
+    /** Lets the requester reopen a resolved Ticket. */
+    readonly resolution?: ITTicketResolution;
     readonly onTicketRefresh: () => void;
 }): ReactElement {
     const [conversationState, setConversationState] = useState<ConversationState | null>(null);
@@ -238,6 +244,8 @@ export function LiffITConversation({
     const commentAttemptRef = useRef<{ readonly signature: string; readonly key: string } | null>(null);
     const mountedRef = useRef(false);
     const outcomeRef = useRef<HTMLDivElement>(null);
+    const submitRef = useRef<HTMLButtonElement>(null);
+    const wasPostingRef = useRef(false);
 
     const requestKey = `${ticketId}:${refreshVersion}:${retry}`;
     const ticketConversationState = conversationState?.ticketId === ticketId ? conversationState : null;
@@ -261,11 +269,17 @@ export function LiffITConversation({
         && !conversationRequestCurrent
         && !ticketRefreshing;
     const commentable = IT_TICKET_COMMENTABLE_STATUSES.some((candidate) => candidate === status);
-    const canReply = commentable
-        && postingDeniedAt !== refreshVersion
-        && !ticketRefreshing
-        && !requiresTicketRefresh;
-    const formFocus = useHiddenFormFocusRecovery(canReply, outcomeRef);
+    const postingDenied = postingDeniedAt === refreshVersion;
+    const ticketCurrent = !ticketRefreshing && !requiresTicketRefresh;
+    const canReply = commentable && !postingDenied && ticketCurrent;
+    const canReopen = resolution !== undefined && status === "RESOLVED" && !postingDenied;
+    const { fieldRef: draftRef, buttonRef: reopenButtonRef, ...reopen } = useITTicketReopen(resolution?.resolvedAt ?? null);
+    const reopening = canReopen && reopen.formOpen && ticketCurrent;
+    const formVisible = canReply || reopening;
+    const formFocus = useHiddenFormFocusRecovery(formVisible, outcomeRef);
+    const unsentMessage = formVisible || postUnconfirmed || (canReopen && reopen.formClosed)
+        ? ""
+        : draft.trim();
 
     const updateSelectedAttachments = (next: SelectedITTicketAttachment[]): void => {
         selectedAttachmentsRef.current = next;
@@ -317,6 +331,15 @@ export function LiffITConversation({
             }
         };
     }, []);
+
+    // The pressed button is disabled while sending and may not exist for the next status.
+    useEffect(() => {
+        const settled = wasPostingRef.current && !posting;
+        wasPostingRef.current = posting;
+        if (!settled || !isKeyboardFocusLost()) return;
+        if (submitRef.current && !submitRef.current.disabled) submitRef.current.focus();
+        else outcomeRef.current?.focus();
+    }, [posting]);
 
     const loadOlder = async (): Promise<void> => {
         const cursor = conversation?.olderCursor;
@@ -408,7 +431,7 @@ export function LiffITConversation({
     const handleSubmit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
         event.preventDefault();
         const body = draft.trim();
-        if (!body || !canReply || postInFlightRef.current) return;
+        if (!body || !formVisible || postInFlightRef.current) return;
 
         const files = selectedAttachmentsRef.current.map((attachment) => attachment.file);
         postInFlightRef.current = true;
@@ -421,6 +444,7 @@ export function LiffITConversation({
                 false,
                 body,
                 files,
+                reopening ? "REOPEN" : "MESSAGE",
             );
             if (!mountedRef.current) return;
             const existingAttempt = commentAttemptRef.current;
@@ -429,7 +453,7 @@ export function LiffITConversation({
                 : { signature, key: createIdempotencyKey() };
             commentAttemptRef.current = attempt;
 
-            const result = await postLiffITTicketComment(ticketId, body, files, attempt.key);
+            const result = await postLiffITTicketComment(ticketId, body, files, attempt.key, reopening);
             if (!mountedRef.current) return;
             if (conversation !== null
                 && conversationRequestCurrent
@@ -458,11 +482,12 @@ export function LiffITConversation({
             updateSelectedAttachments([]);
             setAttachmentError(null);
             commentAttemptRef.current = null;
-            const endedWait = status === "WAITING_REQUESTER";
+            const resumed = reopening || status === "WAITING_REQUESTER";
+            if (reopening) reopen.finish(result.replayed);
             setPostMessage(result.replayed
                 ? "ข้อความนี้ส่งเรียบร้อยแล้ว"
-                : endedWait ? IT_TICKET_REPLY_RESUMED_MESSAGE : "ส่งข้อความเรียบร้อยแล้ว");
-            if (endedWait) onTicketRefresh();
+                : resumed ? IT_TICKET_REPLY_RESUMED_MESSAGE : "ส่งข้อความเรียบร้อยแล้ว");
+            if (resumed) onTicketRefresh();
         } catch (error) {
             if (!mountedRef.current) return;
             const status = error instanceof LiffApiError ? error.status : undefined;
@@ -544,20 +569,34 @@ export function LiffITConversation({
                 </>
             ) : null}
 
-            {!commentable ? (
+            {!commentable && !canReopen ? (
                 <p className="rounded-xl border border-border-neutral bg-surface-subtle p-4 text-sm leading-6 text-content-secondary">
                     คำขอนี้อยู่ในสถานะ {IT_TICKET_STATUS_LABELS[status]} จึงอ่านบทสนทนาได้ แต่ไม่สามารถส่งข้อความตอบกลับได้
+                    {status === "CLOSED" ? ` ${IT_TICKET_CLOSED_REQUESTER_HINT}` : null}
                 </p>
+            ) : null}
+            {canReopen && !reopen.sent ? (
+                <div className="space-y-3 rounded-xl border border-border-neutral bg-surface-subtle p-4">
+                    <p className="text-sm leading-6 text-content-secondary">
+                        {describeITTicketReopenPeriod(resolution.resolvedAt, resolution.loadedAtMs)}
+                    </p>
+                    {reopening || !ticketCurrent ? null : (
+                        <Button ref={reopenButtonRef} type="button" variant="outline" onClick={reopen.openForm} className="min-h-12 w-full text-base">
+                            ยังไม่หาย
+                        </Button>
+                    )}
+                </div>
             ) : null}
             {canReply && status === "WAITING_REQUESTER" ? (
                 <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-950 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
                     {IT_TICKET_REPLY_RESUMES_HINT}
                 </p>
             ) : null}
-            {canReply ? (
+            {formVisible ? (
                 <form {...formFocus} onSubmit={(event) => void handleSubmit(event)} className="space-y-3 rounded-xl border border-border-neutral bg-surface-raised p-4">
-                    <label htmlFor={`liff-it-comment-${ticketId}`} className="block text-sm font-semibold text-content-heading">ตอบกลับ</label>
+                    <label htmlFor={`liff-it-comment-${ticketId}`} className="block text-sm font-semibold text-content-heading">{reopening ? "อาการที่ยังพบ" : "ตอบกลับ"}</label>
                     <Textarea
+                        ref={draftRef}
                         id={`liff-it-comment-${ticketId}`}
                         value={draft}
                         onChange={(event) => handleDraftChange(event.currentTarget.value)}
@@ -622,28 +661,35 @@ export function LiffITConversation({
                             ) : null}
                         </div>
                     ) : null}
-                    <Button type="submit" disabled={posting || !draft.trim()} className="min-h-12 w-full text-base">
+                    <Button ref={submitRef} type="submit" disabled={posting || !draft.trim()} className="min-h-12 w-full text-base">
                         {posting ? <RefreshCw aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> : <Send aria-hidden="true" className="size-4" />}
-                        {posting ? "กำลังส่งข้อความ…" : "ส่งข้อความ"}
+                        {posting ? "กำลังส่งข้อความ…" : reopening ? "ส่งและเปิดงานอีกครั้ง" : "ส่งข้อความ"}
                     </Button>
+                    {reopening ? (
+                        <Button type="button" variant="outline" disabled={posting} onClick={reopen.closeForm} className="min-h-12 w-full text-base">
+                            ไม่ส่งแล้ว
+                        </Button>
+                    ) : null}
                 </form>
             ) : null}
             {/* Outside the form, which is hidden while the Ticket refreshes and after a failed refresh. */}
-            <div ref={outcomeRef} tabIndex={-1} className="space-y-4 rounded-xl outline-none empty:hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-                {postError && !canReply ? (
-                    <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm leading-6 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100">
-                        <p className="flex items-start gap-2"><CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />{postError}</p>
-                        {refreshAfterConflictAt === refreshVersion ? (
-                            <Button type="button" variant="outline" className="min-h-11 w-full" onClick={onTicketRefresh} disabled={ticketRefreshing} aria-busy={ticketRefreshing}>
-                                <RefreshCw aria-hidden="true" className="size-4" />
-                                {ticketRefreshing ? "กำลังโหลดสถานะคำขอ…" : "โหลดสถานะคำขอล่าสุด"}
-                            </Button>
-                        ) : null}
+            {(postError && !formVisible) || postMessage || unsentMessage.length > 0 ? (
+                <div ref={outcomeRef} tabIndex={-1} className="space-y-4 rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                    {postError && !formVisible ? (
+                        <div role="alert" className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm leading-6 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100">
+                            <p className="flex items-start gap-2"><CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />{postError}</p>
+                            {refreshAfterConflictAt === refreshVersion ? (
+                                <Button type="button" variant="outline" className="min-h-11 w-full" onClick={onTicketRefresh} disabled={ticketRefreshing} aria-busy={ticketRefreshing}>
+                                    <RefreshCw aria-hidden="true" className="size-4" />
+                                    {ticketRefreshing ? "กำลังโหลดสถานะคำขอ…" : "โหลดสถานะคำขอล่าสุด"}
+                                </Button>
+            ) : null}
                     </div>
                 ) : null}
                 {postMessage ? <p role="status" className="text-sm font-medium leading-6 text-emerald-800 dark:text-emerald-200">{postMessage}</p> : null}
-                {!canReply && !postUnconfirmed && draft.trim().length > 0 ? <ITTicketUnsentMessage body={draft} /> : null}
+                {unsentMessage.length > 0 ? <ITTicketUnsentMessage body={unsentMessage} /> : null}
             </div>
+            ) : null}
         </div>
     );
 }

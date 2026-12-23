@@ -233,15 +233,17 @@ export async function postLiffITTicketComment(
     body: string,
     files: readonly File[],
     idempotencyKey: string,
+    reopen = false,
 ): Promise<ITTicketCommentSubmission> {
-    let requestBody: Record<string, string> | FormData;
+    let requestBody: Record<string, string | boolean> | FormData;
     if (files.length > 0) {
         const formData = new FormData();
         formData.set("body", body);
+        if (reopen) formData.set("reopen", "true");
         for (const file of files) formData.append("attachments", file, file.name);
         requestBody = formData;
     } else {
-        requestBody = { body };
+        requestBody = { body, ...(reopen ? { reopen: true } : {}) };
     }
 
     const payload = await unwrapITResponse(

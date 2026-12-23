@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
+import { getITTicketAutoCloseAt } from "../../contracts";
 import {
+    describeITTicketReopenPeriod,
+    formatITTicketDate,
     parseITOperatorReferenceData,
     parseITOperatorTicket,
     parseITOperatorTicketDetail,
@@ -348,7 +351,7 @@ describe("IT Ticket conversation and activity presentation contracts", () => {
             actorDisplayName: "สมชาย",
             fromStatus: "RESOLVED",
             toStatus: "IN_PROGRESS",
-            resumedByRequester: false,
+            actorSide: "OPERATOR",
         } as const;
         const assigned = {
             type: "ASSIGNED",
@@ -386,7 +389,7 @@ describe("IT Ticket conversation and activity presentation contracts", () => {
             actorDisplayName: "อารี",
             fromStatus: "WAITING_REQUESTER",
             toStatus: "IN_PROGRESS",
-            resumedByRequester: true,
+            actorSide: "REQUESTER",
         } as const;
         expect(parseITTicketActivityItem(resumed)).toEqual(resumed);
         expect(describeITTicketActivityItem(resumed, "DASHBOARD")).toBe("กลับมาดำเนินการหลังผู้แจ้งตอบ");
@@ -394,14 +397,50 @@ describe("IT Ticket conversation and activity presentation contracts", () => {
         expect(describeITTicketActivityItem(resumed, "LIFF")).toBe("กลับมาดำเนินการหลังคุณตอบกลับ");
         expect(describeITTicketActivityActor(resumed, "LIFF")).toBe("คุณ");
 
-        const byOperator = { ...resumed, resumedByRequester: false };
+        const byOperator = { ...resumed, actorSide: "OPERATOR" } as const;
         for (const surface of ["DASHBOARD", "LIFF"] as const) {
             expect(describeITTicketActivityItem(byOperator, surface)).toBe("กลับมาดำเนินการ");
         }
         expect(describeITTicketActivityActor(byOperator, "LIFF")).toBe("เจ้าหน้าที่ IT");
-        for (const resumedByRequester of [undefined, null, "true"]) {
-            expect(parseITTicketActivityItem({ ...resumed, resumedByRequester })).toBeNull();
+        for (const actorSide of [undefined, null, "USER"]) {
+            expect(parseITTicketActivityItem({ ...resumed, actorSide })).toBeNull();
         }
+    });
+
+    it("describes a reopen by the requester and an automatic closure on both surfaces", () => {
+        const reopened = {
+            type: "STATUS_CHANGED",
+            id: 13,
+            occurredAt: "2026-09-01T02:04:00.000Z",
+            actorDisplayName: "อารี",
+            fromStatus: "RESOLVED",
+            toStatus: "IN_PROGRESS",
+            actorSide: "REQUESTER",
+        } as const;
+        expect(describeITTicketActivityItem(reopened, "DASHBOARD")).toBe("เปิดงานอีกครั้ง เพราะผู้แจ้งยังพบปัญหา");
+        expect(describeITTicketActivityActor(reopened, "DASHBOARD")).toBe("อารี");
+        expect(describeITTicketActivityItem(reopened, "LIFF")).toBe("เปิดงานอีกครั้งตามที่คุณแจ้ง");
+        expect(describeITTicketActivityActor(reopened, "LIFF")).toBe("คุณ");
+
+        const closed = { ...reopened, toStatus: "CLOSED", actorSide: "SYSTEM", actorDisplayName: "ระบบ" } as const;
+        expect(parseITTicketActivityItem(closed)).toEqual(closed);
+        for (const surface of ["DASHBOARD", "LIFF"] as const) {
+            expect(describeITTicketActivityItem(closed, surface)).toBe("ปิดงานอัตโนมัติ");
+            expect(describeITTicketActivityActor(closed, surface)).toBe("ระบบ");
+            expect(describeITTicketActivityItem({ ...closed, actorSide: "OPERATOR" }, surface)).toBe("ปิดงาน");
+        }
+    });
+
+    it("tells the requester the closing time until exactly seven days after the resolution", () => {
+        const resolvedAt = "2026-09-01T02:00:00.000Z";
+        const closesAt = getITTicketAutoCloseAt(new Date(resolvedAt));
+        expect(closesAt.toISOString()).toBe("2026-09-08T02:00:00.000Z");
+        expect(describeITTicketReopenPeriod(resolvedAt, closesAt.getTime() - 1)).toBe(
+            `IT แจ้งว่าแก้ไขแล้ว ถ้ายังไม่หาย แจ้งกลับได้ภายใน ${formatITTicketDate(closesAt.toISOString())} หลังจากนั้นระบบจะปิดคำขอให้`,
+        );
+        const overdue = "IT แจ้งว่าแก้ไขแล้ว ถ้ายังไม่หาย แจ้งกลับได้ก่อนที่ระบบจะปิดคำขอ";
+        expect(describeITTicketReopenPeriod(resolvedAt, closesAt.getTime())).toBe(overdue);
+        expect(describeITTicketReopenPeriod(null, closesAt.getTime())).toBe(overdue);
     });
 
     it("validates attachment summaries before exposing private image URLs to presentation", () => {
