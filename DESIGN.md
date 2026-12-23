@@ -359,7 +359,7 @@ Level 2 gives individual destinations a recognizable silhouette with a quieter p
 - **Artwork ownership.** Use the approved primary Stock, Leave, Routine, and IT SVGs from `public/assets/modules/`. The unified PNG at `assets/line/nhf-rich-menu.png` is a generated distribution asset. Artwork changes belong in the canonical SVGs and need review on their existing surfaces before regenerating the Rich Menu.
 - **Composition.** Keep four equal horizontal action areas in the order Stock, Leave, Routine, IT. Each tile centers the module artwork above one Thai service label in bundled Noto Sans Thai Bold. Use the light module badge surfaces and shared neutral foreground and border colors. Keep labels on one line at a consistent size, with enough space for Thai marks and room at both edges.
 - **Output and runtime.** `npm run line:richmenu:asset` uses Sharp to read the SVGs and the bundled font from disk. Next.js static imports remain owned by the web asset registry. The output is an opaque 2500 × 843 PNG, at most 1,000,000 bytes, with four 625 × 843 tiles. `lib/line/rich-menu.ts` owns LINE actions, geometry, and LIFF destinations.
-- **Review.** Inspect the actual generated PNG at full resolution and at 430, 390, 360, and 320px. Verify the artwork and Thai text against the action-area diagnostic. Preserve the single-label layout when approved artwork evolves. Changes to available destinations or action areas require a separate navigation decision. [Visual evidence](docs/verification/rich-menu-visual-identity/README.md)
+- **Review.** Inspect the actual generated PNG at full resolution and at 430, 390, 360, and 320px. Verify the artwork and Thai text against the action-area diagnostic. Preserve the single-label layout when approved artwork evolves. Changes to available destinations or action areas require a separate navigation decision.
 
 ### NHFapp Visual Identity System v1.6 — Engineering Hardening and Approved Design Baseline
 
@@ -367,12 +367,25 @@ Level 2 gives individual destinations a recognizable silhouette with a quieter p
 - **Artwork failure.** Keep the original responsive artwork slot and accessible name. A compact fallback fills 80% of the slot. A primary fallback uses half the slot with a minimum of 20px when space allows, capped at 80% of the slot. These sizes apply only after an image error.
 - **Mobile labels.** Use short Thai labels only in the Dashboard mobile tab projection. Keep the full destination name available to assistive technology and include the visible wording in that name. Check crowded and restricted projections down to 320px.
 - **Workspace stability.** Measure real loading and ready components at the same viewport. Match placeholder artwork slots and known action rows to the ready header while allowing Thai copy to wrap and actions to vary with permissions.
-- **Canonical assets.** Keep all eleven identities and twenty-two SVGs in the shared registry. Use `npm run line:richmenu:verify` to verify the committed PNG and its source fingerprint offline. When approved inputs change, run `npm run line:richmenu:asset`, review the mobile previews, verify again, and commit the PNG and manifest together if they changed. Component fixtures and offline images supplement the authorized application, physical-device, LINE and screen-reader checks. [Verification and operator checklist](docs/verification/visual-identity-hardening/README.md)
+- **Canonical assets.** Keep all eleven identities and twenty-two SVGs in the shared registry. Use `npm run line:richmenu:verify` to verify the committed PNG and its source fingerprint offline. When approved inputs change, run `npm run line:richmenu:asset`, review the mobile previews, verify again, and commit the PNG and manifest together if they changed. Component fixtures and offline images supplement the authorized application, physical-device, LINE and screen-reader checks.
+
+## Product Language
+
+Employee screens describe the task. Only the permission administration and audit screens describe the system behind it.
+
+- **Name the service or the task.** Do not show a capability, scope, role, session, or payload name to an employee. The word `ADMIN` in the employee import example is a department code.
+- **Say what the person can do next.** Give a different message when a service is turned off, when the account cannot use it, when loading fails, and when the person must sign in again. A `401` asks the person to sign in again; it is not a permission refusal.
+- **Use a general message for a `5xx`.** Never show the server's text. Keep the server's message for validation and workflow errors, because it tells the person what to correct.
+- **IT words depend on the reader.** The person who asks for help sees “คำขอ” with its reference number. The IT team sees “Ticket”.
+- **New-employee access is not NHFapp access.** In a new-employee request, “สิทธิ์ที่ขอ” means access to other services, such as Shared Drive.
+- **Keep technical details where someone uses them.** Session management shows the IP address, browser, and time so the owner can recognize a sign-in. Permission administration keeps capability codes and request IDs in a technical-details area so an operator can trace a problem.
+- **Reminder recipients** have the same name in the option list and in the summary.
 
 ## Do's and Don'ts
 
 ### Do:
 
+- **Do** follow the Product Language rules for every visible string.
 - **Do** use Noto Sans Thai for all product UI and preserve natural Thai wrapping.
 - **Do** keep page backgrounds, data surfaces, and ordinary containers in the cool neutral family.
 - **Do** map blue to NHF/next action, module colors to their module, and semantic colors to outcomes.

@@ -1,319 +1,129 @@
-# Notification Channel Architecture
+# การแจ้งเตือน
 
-เอกสารนี้เป็น source of truth เชิงปฏิบัติการสำหรับช่องทางแจ้งเตือนของ NHF Employee
-ครอบคลุม Leave, Routine, Stock และ IT Ticket ในช่วงที่ระบบกำลังเพิ่ม NHFapp LINE OA แบบค่อยเป็นค่อยไป
+เอกสารนี้อธิบายว่าระบบแจ้งใคร ผ่านช่องทางใด และกฎที่ทุกโมดูลต้องทำเหมือนกัน
+กฎการ retry, rate limit และการจอง outbox อยู่ใน
+[Runtime hardening](../architecture/runtime-hardening.md#outbox-and-provider-delivery)
+ความเป็นเจ้าของของแต่ละโมดูลอยู่ใน
+[Module boundaries](../architecture/module-boundaries.md#notification)
 
-หลักการที่ต้องคงไว้:
+## ใครเป็นเจ้าของอะไร
 
-- Email notifications remain supported.
-- In-app notifications remain supported.
-- Stock legacy LINE remains supported during the migration period.
-
-Routine, Stock, and Email Request recipient selection now uses configured
-capabilities after Phase 13A/13A.1; see the
-[recipient migration record](../architecture/notification-capability-recipient-migration.md)
-for the current mappings and rollout boundary.
-
-## Architecture
-
-ทุก business event ยังคงสร้าง notification semantics เดิมของโมดูล แล้วส่งงานผ่าน
-transactional outbox ตาม channel ที่เกี่ยวข้อง:
+| ส่วน | เจ้าของ |
+| --- | --- |
+| เหตุการณ์ ผู้รับ ข้อความ ปลายทาง และช่องทางที่ใช้ | โมดูลของงานนั้น (IT, Leave, Routine, Stock) |
+| แถวใน Inbox และสถานะอ่านแล้ว | `modules/notification/` |
+| การจองแถว retry และแถวที่ส่งไม่สำเร็จ | `lib/services/outbox/` |
+| การเรียกผู้ให้บริการอีเมลและ LINE | `lib/email/` และ `lib/line/` |
+| สี ชื่อผู้ส่ง หัวเรื่อง และโครงข้อความ | `shared/notifications/presentation.ts` และตัว render กลาง |
 
 ```text
-Business event
-    ├── existing parent outbox → In-app / Email
-    ├── personal LINE child outbox
-    │       ↓
-    │   sendAppLineNotification({ userId, message, retryKey })
-    │       ↓
-    │   active User/Employee + LineAccountLink.lineUserId
-    │       ↓
-    │   sendLineAppMessage()
-    │       ↓
-    │   LINE_APP_CHANNEL_ACCESS_TOKEN
-    │       ↓
-    │   NHFapp LINE OA → LIFF deep link
-    └── Stock operational outbox → legacy Stock LINE broadcast
-            (LINE retry key only at the Outbox boundary; token/audience unchanged)
+ธุรกรรมของงาน
+    ├── แถวใน Inbox (บางเหตุการณ์เขียนทันทีในธุรกรรมเดียวกัน)
+    └── แถวใน NotificationOutbox
+            ↓
+        outbox processor จองแถวแล้วเรียก dispatcher ของโมดูลเจ้าของ
+            ↓
+        โมดูลตรวจสถานะและผู้รับปัจจุบันอีกครั้ง
+            ├── Inbox
+            ├── อีเมล
+            └── LINE
 ```
 
-Feature service เป็นเจ้าของ event semantics, recipient intent, message data และ destination
-ส่วน shared LINE delivery layer เป็นเจ้าของการ resolve recipient, การเรียก Messaging API
-และการส่ง retry key เท่านั้น ไม่มี feature module ใดอ่าน channel access token โดยตรง
+กฎที่ทุกโมดูลต้องทำตาม:
 
-## LINE identity, LIFF และ Messaging API
+- เขียนแถว outbox ในธุรกรรมเดียวกับการเปลี่ยนข้อมูล ถ้าข้อมูลไม่ถูกบันทึก ต้องไม่มีการแจ้งเตือน
+- แยกแถวของ LINE ออกจากแถวของอีเมล เมื่อ LINE ล้มเหลว อีเมลต้องไม่ถูกส่งซ้ำ
+- `eventKey` ต้องได้ค่าเดิมทุกครั้งจากเหตุการณ์และผู้รับเดิม เพื่อไม่ให้มีแถวซ้ำ
+- ก่อนส่งต้องอ่านสถานะ ผู้รับ และเจ้าของงานปัจจุบัน ถ้าไม่ตรงแล้วให้ปิดแถวเป็น `SUPERSEDED` โดยไม่เรียกผู้ให้บริการ
+- ผู้รับที่ไม่มีบัญชีใช้งาน ไม่มีอีเมลที่ใช้ได้ หรือไม่ได้เชื่อม LINE ไม่ใช่ข้อผิดพลาด ให้ปิดเฉพาะแถวของช่องทางนั้น
+- เลือกผู้รับแบบทีมงานจากสิทธิ์ที่ตั้งค่าไว้เท่านั้น ห้ามเลือกจากบทบาท `ADMIN` แผนก หรือรายชื่อในโค้ด
 
-1. ผู้ใช้เปิด NHFapp LIFF และผ่าน LINE Login ใน LIFF app
-2. Server ตรวจสอบ LINE identity assertion แล้วสร้าง/กู้ NHFapp LIFF session
-3. ขั้นตอน account linking ผูก application `User` กับ LINE identity ใน `LineAccountLink`
-   โดยเก็บ `lineUserId` และไม่เขียนทับ link ที่ขัดแย้ง
-4. เมื่อเกิด personal notification server ใช้ application `userId` เป็น input ให้ shared
-   delivery layer; layer นี้อ่าน `LineAccountLink.lineUserId` แล้วเรียก `sendLineAppMessage()`
-5. `sendLineAppMessage()` ใช้ `LINE_APP_CHANNEL_ACCESS_TOKEN` ของ NHFapp Messaging API
-   Channel เพื่อ push ไปยัง NHFapp LINE OA
-6. URL ใน Flex message เป็น navigation ไปยัง LIFF เท่านั้น การยืนยันตัวตนและ
-   authorization ของ request/task/occurrence ยังทำที่ server-side LIFF API เสมอ
+การส่งอีเมลและ LINE เป็นแบบอย่างน้อยหนึ่งครั้ง ผู้รับจึงอาจได้ข้อความซ้ำเมื่อเครือข่ายขัดข้อง
+หลังผู้ให้บริการรับข้อความไปแล้ว `Message-ID` ของอีเมลใช้เทียบเหตุการณ์ได้ แต่ไม่ป้องกันการส่งซ้ำ
+ส่วน retry key ของ LINE กันซ้ำได้ภายใน 24 ชั่วโมง
 
-LINE Login Channel ที่มี LIFF และ NHFapp Messaging API Channel ต้องอยู่ใต้ LINE Provider
-เดียวกัน เพราะ LINE user ID เป็น provider-scoped
+## ช่องทางของแต่ละเหตุการณ์
 
-## Notification channel matrix
+ชื่อเหตุการณ์ หัวข้อ และผู้รับที่แน่นอนอยู่ในโค้ดของแต่ละโมดูล ตารางนี้บอกนโยบายช่องทาง
 
-| เหตุการณ์ | In-app | Email | NHFapp LINE (personal) | Legacy Stock LINE |
+| กลุ่มเหตุการณ์ | ผู้รับ | Inbox | อีเมล | LINE |
 | --- | --- | --- | --- | --- |
-| Leave request / action required | มี parent เดิม | มี parent เดิม | approver ที่ active และมี link | ไม่ใช้ |
-| Leave approval / rejection result | มี parent เดิม | มี parent เดิม | employee/request owner | ไม่ใช้ |
-| Leave cancelled while pending | มี parent เดิม | มี parent เดิม | approver ตาม flow เดิม | ไม่ใช้ |
-| Leave cancellation requested | มี parent เดิม | มี parent เดิม | approver ตาม flow เดิม | ไม่ใช้ |
-| Leave cancelled after approval | มี parent เดิม | มี parent เดิม | employee ตาม flow เดิม | ไม่ใช้ |
-| Leave not-taken requested | มี parent เดิม | มี parent เดิม | approver ตาม flow เดิม | ไม่ใช้ |
-| Leave not-taken confirmed | มี parent เดิม | มี parent เดิม | employee ตาม flow เดิม | ไม่ใช้ |
-| Routine reminder | มี | มี | recipient ตาม scope ที่ active และมี link; assignee ใช้ Routine LIFF, `ALL_READERS` ใช้ Dashboard URL | ไม่ใช้ |
-| Routine contract expiry | มี | มี | assignee ที่ active และมี link; คง destination semantics เดิม | ไม่ใช้ |
-| Stock request result: issued / admin cancellation | มีเดิม | มีเดิม | requester ที่ active และมี link → Stock LIFF | ไม่ใช้ |
-| Stock request self-cancellation | มีเดิม | ไม่เพิ่ม/ไม่เปลี่ยน behavior เดิม | requester ที่ active และมี link → Stock LIFF | ไม่ใช้ |
-| Stock new request for operations | มีเดิม | ตาม behavior เดิมของระบบ | ยังไม่ใช้ | ใช้ `LINE_STOCK_CHANNEL_ACCESS_TOKEN` |
-| Low-stock alert | มีเดิม | ตาม behavior เดิมของระบบ | ยังไม่ใช้ | ใช้ `LINE_STOCK_CHANNEL_ACCESS_TOKEN` |
-| IT Ticket events | `IT_TICKET_IN_APP` | `IT_TICKET_EMAIL` | `IT_TICKET_LINE` ตาม IT12 matrix ด้านล่าง | ไม่ใช้สำหรับ Ticket |
+| Ticket IT ทุกเหตุการณ์ใน `modules/it/domain/ticket-notification.ts` | ผู้ขอ ผู้รับผิดชอบ หรือคิว IT ตามเหตุการณ์ ยกเว้นผู้กระทำเอง | มี | มี | ส่วนตัว |
+| คำขออีเมลพนักงานใหม่ และการแก้ไขสิทธิ์ | ผู้ใช้ที่ได้สิทธิ์ `email.request.read` แบบ `ALL` | มี | มี | ส่วนตัว |
+| การลา: งานที่รอผู้อนุมัติ และผลลัพธ์ถึงพนักงาน | ผู้อนุมัติปัจจุบัน หรือเจ้าของคำขอ | มี | มี | ส่วนตัว |
+| การลา: ใบยืนยันถึงผู้ที่กดเอง และผลไม่อนุมัติการยกเลิก | เจ้าของคำขอ | มี | ไม่มี | ไม่มี |
+| Routine: งานใกล้กำหนด และสัญญาใกล้สิ้นสุด | ตามขอบเขตผู้รับของงาน | มี | มี | ส่วนตัว |
+| Stock: จ่ายแล้ว หรือถูกเจ้าหน้าที่ยกเลิก | ผู้ขอ | มี | มี | ส่วนตัว |
+| Stock: ผู้ขอยกเลิกเอง | ผู้ขอ และผู้มีสิทธิ์ `stock.request.process` แบบ `ALL` | มีทั้งสองกลุ่ม | ไม่มี | ส่วนตัวถึงผู้ขอ |
+| Stock: คำขอใหม่ | ผู้มีสิทธิ์ `stock.request.process` แบบ `ALL` | มี | ไม่มี | broadcast ของ Stock |
+| Stock: ของใกล้หมด | ผู้มีสิทธิ์ `stock.inventory.manage` แบบ `ALL` | มี | ไม่มี | broadcast ของ Stock |
+| ตั้งรหัสผ่านใหม่ | เจ้าของบัญชี | ไม่มี | มี | ไม่มี |
 
-คำว่า “มี parent เดิม” หมายถึงไม่เปลี่ยน notification record, dedupe, read/unread,
-หรือ email workflow เดิมของ event นั้น LINE เป็น child delivery เพิ่มเติม
+broadcast ของ Stock ส่งถึงทุกคนที่ติดตาม LINE OA ของ Stock จึงไม่ได้กรองตามสิทธิ์เหมือน Inbox
 
-## IT Ticket channel completion — IT12
+## LINE
 
-IT12 completes delivery for the six approved Ticket facts. Recipient rules,
-authorization, Inbox semantics, Ticket Activity, Audit, requester LIFF, and
-workflow behavior remain owned by IT and unchanged. The same validated
-semantic payload and source/applicability policy serve Inbox, Email, and LINE.
+มีสองช่องทางที่ห้ามใช้แทนกัน:
 
-### IT Ticket event matrix
+- **LINE ส่วนตัว** ส่งผ่าน NHFapp LINE OA ด้วย `sendAppLineNotification()` โมดูลส่ง `userId`
+  แล้วส่วนกลางหา LINE user จาก `LineAccountLink` ใช้ `LINE_APP_CHANNEL_ACCESS_TOKEN`
+- **broadcast ของ Stock** ส่งด้วย `sendStockLineBroadcast()` ใช้
+  `LINE_STOCK_CHANNEL_ACCESS_TOKEN` แถวสองประเภทนี้ไม่มี `eventKey` จึงสร้าง retry key
+  จากเลขแถว outbox
 
-| IT event | Audience | Inbox | Email | NHFapp personal LINE |
-| --- | --- | --- | --- | --- |
-| `CREATED` | Configured operator queue | Yes | Yes | Yes |
-| `ASSIGNED` | Newly assigned eligible operator | Yes | Yes | Yes |
-| `OPERATOR_COMMENTED` | Requester | Yes | Yes | Yes |
-| `REQUESTER_COMMENTED` | Current assignee, or configured operator queue while unassigned | Yes | Yes | Yes |
-| `WAITING_REQUESTER` | Requester | Yes | Yes | Yes |
-| `RESOLVED` | Requester | Yes | Yes | Yes |
+ช่องทาง LINE Login ที่มี LIFF และช่องทาง Messaging API ของ NHFapp ต้องอยู่ใต้ Provider เดียวกัน
+เพราะ LINE user ID ต่างกันในแต่ละ Provider
 
-No channel is added for category changes, ordinary `IN_PROGRESS`, unassignment,
-attachments alone, reads, analytics, replayed/no-op commands, or failed commands.
+ลิงก์ในข้อความเป็นเพียงทางเข้า ระบบตรวจตัวตนและสิทธิ์อีกครั้งเมื่อเปิด
 
-### IT Ticket destinations
+| ผู้รับ | ปลายทางของ LINE |
+| --- | --- |
+| ผู้ขอ Ticket | LIFF `/liff/it/<ticketId>` |
+| เจ้าหน้าที่ IT | Dashboard `/dashboard/it/queue/<ticketId>` เพราะไม่มี LIFF สำหรับเจ้าหน้าที่ |
+| การลา | LIFF พร้อม `action` ตามงานที่ต้องทำ (`modules/leave/infrastructure/notifications/links.ts`) |
+| Routine: ผู้รับผิดชอบ | LIFF ของ Routine |
+| Routine: ผู้มีสิทธิ์อ่านทั้งหมด | Dashboard |
+| Stock: ผู้ขอ | LIFF ของ Stock |
 
-| Audience | Inbox | Email | Personal LINE |
-| --- | --- | --- | --- |
-| Requester | Dashboard Ticket `/dashboard/it/<ticketId>` | Dashboard Ticket `/dashboard/it/<ticketId>` | Requester LIFF `/liff/it/<ticketId>` |
-| Operator queue or assignee | Canonical operator Dashboard Ticket `/dashboard/it/queue/<ticketId>` | Same operator Dashboard Ticket | Same operator Dashboard Ticket |
+ถ้าผู้รับเปิดลิงก์ Dashboard โดยไม่มีเซสชัน ระบบพาไปหน้าเข้าสู่ระบบโดยไม่จำปลายทาง
+หลังเข้าสู่ระบบจึงอาจไปหน้าแรกแทน Ticket
 
-Operator LIFF is **not** introduced. LIFF remains requester-only; operator
-actions remain behind Dashboard authorization. The canonical route values come
-from the application route SSOT, and public absolute URLs use the configured
-public-origin helper. Existing login and return behavior is unchanged. The
-proxy preserves the Ticket destination while refreshing an expired session;
-when a user has no valid access or refresh session, it sends them to `/login`
-without a `returnTo` value, so a fresh login may return to the Dashboard home
-instead of the linked Ticket. IT12 does not change that authentication flow.
+การเลิกใช้ broadcast ของ Stock ทำได้เมื่อกำหนดผู้รับของแต่ละเหตุการณ์แล้ว ผู้รับทุกคนเชื่อม LINE แล้ว
+มีการเฝ้าดูแถวที่ส่งไม่สำเร็จ และยืนยันว่าไม่มีระบบอื่นใช้ token นี้
 
-`IT_TICKET_IN_APP`, `IT_TICKET_EMAIL`, and eligible `IT_TICKET_LINE` intents are
-persisted in the Ticket business transaction. Their deterministic event keys
-share the source fact, Ticket, and recipient, with distinct `:in-app`, `:email`,
-and `:line` suffixes. Replays reuse the same identities and do not duplicate
-intents. The shared processor owns retry/backoff/dead-letter/supersede lifecycle;
-IT owns event meaning, recipient resolution, applicability, content, and
-destination.
+## กฎเฉพาะโมดูล
 
-All three channels use the same source-fact and applicability checks. `ASSIGNED`
-is suppressed when its assignment generation is no longer current. An assignee
-comment is suppressed after reassignment; a queue comment is suppressed once
-the Ticket is assigned. `WAITING_REQUESTER` is sent only for its current status
-generation. Requester/operator eligibility and source-actor exclusion are also
-rechecked at dispatch. `RESOLVED` remains an occurred business fact and is not
-discarded solely because a later Ticket status changed.
+**Ticket IT** ทุกช่องทางใช้ payload และเงื่อนไขชุดเดียวกัน อีเมลและ LINE มีเพียงเลข Ticket
+ข้อความของเหตุการณ์ และลิงก์ ไม่มีรายละเอียด ข้อความสนทนา ไฟล์ หรือข้อมูลสิทธิ์
+เงื่อนไขที่ทำให้แถวหมดอายุอยู่ใน
+[IT module design](../architecture/it-module-design.md#notifications)
 
-Ticket Email resolves the current active account email from `User`; missing or
-invalid email supersedes only that Email row. Ticket Email and LINE contain the
-Ticket number, event wording, and destination only. They do not copy Ticket
-descriptions, comment bodies, attachment content or storage keys, or grant data.
-Requester LINE continues to use the canonical requester LIFF builder. Operator
-LINE uses the canonical Dashboard Ticket route and the shared personal NHFapp
-delivery path via `LineAccountLink`.
+**คำขออีเมลพนักงานใหม่** แถว `EMAIL_REQUEST` เป็นแถวแม่ แล้วแตกเป็น Inbox อีเมล และ LINE
+แยกรายผู้รับ อีเมลส่งไปที่อีเมลบัญชีของผู้รับ ไม่ใช่ `replyEmail` ในคำขอ
 
-### Email Request channel completion
+**การลา** งานที่รอผู้อนุมัติถูกตรวจซ้ำโดยล็อกคำขอก่อนส่ง ส่วนข้อความผลลัพธ์ส่งเสมอ
+เพราะเป็นเรื่องที่เกิดขึ้นแล้ว ตัวตนของการแจ้งผู้อนุมัติมาจาก `approvalActionVersion`
+ซึ่งเพิ่มเมื่อผู้อนุมัติที่มีผลเปลี่ยน ถ้างานย้ายจาก A ไป B แล้วกลับมาที่ A
+A ต้องได้แจ้งใหม่อีกครั้ง จึงห้ามสร้าง key จากผู้รับเพียงอย่างเดียว
+รายละเอียดอยู่ใน [การแจ้งเตือนของระบบลา](../features/leave-notifications.md)
 
-Email Request now resolves one audience from configured
-`email.request.read / ALL` authority through
-`findActiveUsersWithConfiguredCapabilityScope(...)`. The same configured
-recipient set receives the existing Inbox entry and one Email and personal LINE
-child intent per user. An ADMIN role, Department, hardcoded list,
-`EMAIL_REQUEST_INAPP_RECIPIENT_EMAILS`, or `LINE_IT_TEAM_USER_ID` does not add
-recipients.
+**Routine** แถวที่ยังไม่ถึงเวลาถูกเลื่อนออกไป แถวที่เลยกำหนด หรือมาจาก `reminderVersion` เก่าถูกปิด
 
-The `EMAIL_REQUEST` parent validates its stored event and transactionally fans
-out idempotent Inbox rows plus `EMAIL_REQUEST_EMAIL` and `EMAIL_REQUEST_LINE`
-children. Each child has one recipient and an independent retry lifecycle.
-Email goes to the recipient's current account `User.email`, never the requester's
-`replyEmail`. Personal LINE resolves by application `userId` and
-`LineAccountLink`; no requester acknowledgement is added. Child payloads contain
-stable identifiers only.
+## ค่าที่ต้องตั้ง
 
-The Email Request team-user/direct-push and broadcast fallback is retired from
-current runtime delivery. `LINE_IT_TEAM_USER_ID` has no current consumer.
-`LINE_IT_CHANNEL_SECRET` remains for the inbound webhook, while IT Ticket and
-Email Request personal LINE use the NHFapp application channel.
+| ตัวแปร | ใช้กับ |
+| --- | --- |
+| `NEXT_PUBLIC_LINE_LIFF_ID`, `LINE_LOGIN_CHANNEL_ID` | เปิด LIFF และตรวจตัวตน LINE |
+| `LINE_LIFF_SESSION_SECRET`, `LINE_LIFF_SESSION_TTL_SECONDS` | เซสชัน LIFF |
+| `LINE_APP_CHANNEL_ACCESS_TOKEN` | LINE ส่วนตัว |
+| `LINE_STOCK_CHANNEL_ACCESS_TOKEN` | broadcast ของ Stock |
+| `LINE_IT_CHANNEL_SECRET`, `LINE_STOCK_CHANNEL_SECRET` | ตรวจลายเซ็นของ `/api/line/webhook` |
 
-SMTP and LINE delivery remain at-least-once. Deterministic SMTP `Message-ID` and
-LINE retry keys aid correlation and bounded duplicate suppression; neither
-guarantees permanent exactly-once delivery.
+`LINE_IT_CHANNEL_ACCESS_TOKEN` และ `LINE_WEBHOOK_URL` ยังถูกอ่านใน `lib/line/index.ts`
+แต่ไม่มีโค้ดส่วนใดเรียกฟังก์ชันที่ใช้ค่าสองตัวนี้ `/api/line/webhook` ไม่รับ `LINE_APP_CHANNEL_SECRET`
 
-## Leave LINE flows
-
-Leave ใช้ outbox type แยกจาก parent เพื่อให้ Email/In-app ไม่อยู่ใน retry boundary เดียวกับ
-LINE:
-
-| Outbox LINE event | ผู้รับ | LIFF action |
-| --- | --- | --- |
-| `LEAVE_ACTION_LINE` | current approver | `action=approve` |
-| `LEAVE_RESULT_LINE` | employee/request owner | เปิดรายละเอียดคำขอ |
-| `LEAVE_CANCELLED_LINE` | approver ตาม cancellation semantics | `action=review` |
-| `LEAVE_CANCELLATION_REQUESTED_LINE` | current approver | `action=review` |
-| `LEAVE_CANCELLED_AFTER_APPROVAL_LINE` | employee ตาม flow เดิม | เปิดรายละเอียดคำขอ |
-| `LEAVE_NOT_TAKEN_REQUESTED_LINE` | current approver | `action=not-taken` |
-| `LEAVE_NOT_TAKEN_CONFIRMED_LINE` | employee ตาม flow เดิม | เปิดรายละเอียดคำขอ |
-
-ข้อความ Leave เป็น Flex message ที่มีประเภทการลา, ช่วงวันที่/ระยะเวลา, สถานะหรือผู้กระทำ
-และ CTA ที่ชี้ไปยัง `/liff/leave` ผ่าน `buildLeaveLiffRequestUrl()` เสมอ
-
-ก่อนส่ง actionable Leave LINE ทุกครั้ง ระบบ lock และตรวจซ้ำกับ workflow state ปัจจุบัน:
-
-- `LEAVE_ACTION_LINE` ต้องยัง `PENDING`, approver ต้องเป็น current approver ที่ active และ
-  `deliveryIdentity` ต้องตรงกับ action generation ที่ enqueue ไว้
-- `LEAVE_CANCELLATION_REQUESTED_LINE` ต้องยังอยู่ระหว่างรอยืนยัน/พิจารณายกเลิก และผู้รับ
-  ต้องเป็น effective approver ที่ active
-- `LEAVE_NOT_TAKEN_REQUESTED_LINE` ต้องยังมี not-taken action ค้างอยู่ และผู้รับต้องเป็น
-  effective approver ที่ active
-
-ถ้า action ใดไม่ตรงกับ state, recipient หรือ delivery identity ปัจจุบัน child row จะถูก
-mark เป็น `SUPERSEDED` และจะไม่เรียก LINE provider ส่วน result/informational LINE เช่น
-`LEAVE_RESULT_LINE`, `LEAVE_CANCELLED_AFTER_APPROVAL_LINE` และ
-`LEAVE_NOT_TAKEN_CONFIRMED_LINE` จะไม่ถูก suppress ด้วยกฎ pending-action นี้ เพราะเป็นผลลัพธ์
-ของเหตุการณ์ที่เกิดขึ้นแล้ว
-
-สำหรับ `LEAVE_ACTION_LINE` event key ใช้ `leaveId + deliveryIdentity + LINE channel`
-โดย `deliveryIdentity` เป็น identity แบบ deterministic ของ Leave action producer ไม่ได้
-สร้างจาก recipient เพียงอย่างเดียว จึงรองรับ assignment generation เดิมซ้ำผู้รับเดิมได้
-โดยไม่ทำให้ retry ของ generation เดียวกันสร้าง child ซ้ำ
-
-Leave approval assignment มี generation แบบ persisted ที่ `LeaveRequest.approvalActionVersion`
-โดยคำขอใหม่เริ่มที่ `1` และ identity ที่ production producer สร้างมีรูปแบบ
-`leaveId:approverUserId:generation:approvalActionVersion` เช่น
-`leave-123:42:generation:3` ค่า version นี้เปลี่ยนเฉพาะเมื่อ effective approver
-เปลี่ยนเป็น assignment ใหม่ และเปลี่ยนพร้อมกับการเขียน approver state ภายใต้
-`LeaveRequest` row lock เดียวกัน การ retry หรือการเขียน assignment ซ้ำที่ยังมี effective
-approver เดิมจึงไม่เพิ่ม version
-
-กรณี `A → B → A` จะเป็น version `1 → 2 → 3` ทำให้ notification ของ A รอบแรกและรอบที่สอง
-มี `deliveryIdentity`, `eventKey` และ LINE retry key คนละค่า แม้ recipient จะเป็น User เดิม
-อีกครั้ง ส่วนการเปลี่ยนผู้อนุมัติของคำขอ `PENDING` ตาม policy เดิมยังใช้
-cancel-before-reassign และคำขอใหม่จะเริ่ม generation ของตัวเอง
-
-ระหว่าง migration จะไม่ลบ outbox ที่ค้างอยู่ payload เก่าที่ไม่มี generation identity จะยอมรับ
-เป็น generation `1` เฉพาะเมื่อ Leave ปัจจุบันยัง `PENDING`, ไม่มี exception approver และ
-recipient ตรงกับ effective approver ปัจจุบันเท่านั้น หาก state หรือ recipient ไม่ตรง
-จะ mark เป็น `SUPERSEDED` เพื่อไม่ส่ง notification ที่คลุมเครือ
-
-## Routine behavior
-
-Routine ยังคงมี reminder version validation, schedule/due-time validation, recipient scope,
-stale suppression และ `SUPERSEDED`/`DEFERRED` semantics เดิม การ refactor ใช้ shared
-`sendAppLineNotification()` เป็น transport boundary เดียวกัน และสร้าง LINE retry key แบบ
-deterministic จาก event key เดิมเพื่อให้การประมวลผลซ้ำส่ง provider key เดิม
-
-## Stock coexistence
-
-Stock แบ่งเป็นสองกลุ่ม:
-
-- Personal request result เพิ่ม `STOCK_REQUEST_RESULT_LINE` สำหรับ requester และใช้
-  `LINE_APP_CHANNEL_ACCESS_TOKEN` ผ่าน `LineAccountLink` และ Stock LIFF
-- Operational/team events (`STOCK_REQUEST_LINE` และ `STOCK_LOW_LINE`) ยังใช้
-  `sendStockLineBroadcast()` และ `LINE_STOCK_CHANNEL_ACCESS_TOKEN` ตามเดิม; เฉพาะ
-  Outbox dispatch จะส่ง retry key ที่ derive จาก `NotificationOutbox.id` เพื่อให้
-  retry ของ row เดิมใช้ provider identity เดิม โดยไม่สร้าง eventKey contract ใหม่
-
-ห้ามนำ `LINE_APP_CHANNEL_ACCESS_TOKEN` ไปแทน legacy Stock token ใน operational broadcast
-และห้ามลบ `LINE_STOCK_CHANNEL_ACCESS_TOKEN` ใน phase นี้
-
-## Failure, retry และ idempotency
-
-- Outbox parent กับ personal LINE child เป็นคนละ row และประมวลผลแยกกัน ดังนั้น LINE failure
-  จะไม่ทำให้ Email ถูกส่งซ้ำเพียงเพราะ LINE retry
-- Child row ใช้ deterministic `eventKey` และ `createLineRetryKey(eventKey)`; unique
-  `eventKey` ทำให้ enqueue ซ้ำจาก parent retry ไม่สร้าง child ซ้ำ
-- `sendLineAppMessage()` ส่ง `X-Line-Retry-Key`; provider duplicate acknowledgement (`409`)
-  ที่มี retry key ถือว่าสำเร็จตาม implementation ปัจจุบัน
-- Email Request parent สร้าง per-recipient `EMAIL_REQUEST_EMAIL` และ
-  `EMAIL_REQUEST_LINE` child rows แบบ idempotent; Email กับ LINE retry แยกกัน
-  และ historical parent ที่ไม่มี request ID ใช้ parent outbox ID เป็น fallback identity
-- Stock operational broadcast ใช้ `outbox:<type>:<id>` เป็น retry identity โดยตรง
-  เพราะสอง historical event types นี้ไม่มี eventKey contract ที่เชื่อถือได้
-- LINE retry key ของ Messaging API มี retention window 24 ชั่วโมงเท่านั้น การใช้ key
-  เดิมหลัง window อาจถูก provider รับเป็นคำขอใหม่ จึงช่วยลด duplicate ในช่วง recovery
-  แต่ไม่ใช่ deduplication ถาวร และไม่รับประกัน end-user delivery
-- User/Employee ที่ inactive, deleted, ผูก link ไม่ได้ หรือไม่มี `LineAccountLink` เป็น
-  business state ที่ valid: ไม่ throw จาก business action; ถ้ามี child row แล้วจะถูก
-  `SUPERSEDED` เพื่อไม่ retry ถาวร (Routine อาจไม่สร้าง child ตั้งแต่ enqueue เมื่อยังไม่ link)
-- ความล้มเหลวชั่วคราวของ LINE provider จะ throw จาก child processor เพื่อใช้ outbox retry
-  เดิม สูงสุด 3 attempts ก่อน `DEAD`; Email และ In-app row ไม่ถูก duplicate จาก retry นี้
-- Routine ยังคง stale validation และ `DEFERRED`/`SUPERSEDED` behavior เดิม
-- SMTP ยังคง at-least-once: deterministic `Message-ID` เป็น correlation hint ไม่ใช่
-  provider idempotency key; timeout หรือ connection failure หลัง server รับข้อความแล้ว
-  ยังอาจทำให้ retry ส่งซ้ำได้
-
-## Configuration and operations
-
-Personal application LINE ใช้ค่าต่อไปนี้:
-
-- `NEXT_PUBLIC_LINE_LIFF_ID`: LIFF ID สำหรับ deep link และ client bootstrap
-- `LINE_LOGIN_CHANNEL_ID`: LINE Login channel ที่ใช้ตรวจ identity
-- `LINE_APP_CHANNEL_ACCESS_TOKEN`: NHFapp Messaging API token สำหรับ personal push
-- `LINE_APP_CHANNEL_SECRET`: channel secret ของ NHFapp Messaging API ตาม integration เดิม
-- `LINE_LIFF_SESSION_SECRET`, `LINE_LIFF_SESSION_TTL_SECONDS`: LIFF session configuration
-
-Legacy integrations ยังคงแยก configuration:
-
-- `LINE_STOCK_CHANNEL_ACCESS_TOKEN`: Stock operational broadcast เดิม
-- `LINE_STOCK_CHANNEL_SECRET`: Stock legacy webhook/integration เดิม
-- `LINE_IT_CHANNEL_SECRET`: inbound `/api/line/webhook`; Email Request และ IT Ticket ใช้ NHFapp personal LINE
-- `LINE_IT_CHANNEL_ACCESS_TOKEN`: retained low-level compatibility transport; ไม่มี current Email Request business producer
-
-ลำดับ migration, LIFF configuration, account linking และ outbox production verification อยู่ใน [production runbook](../operations/production-deployment.md); ตรวจ provider logs โดยไม่เปิดเผย token หรือ ID token
-
-## Future retirement criteria for Stock legacy LINE
-
-การ retire legacy Stock LINE ต้องเป็น phase แยกและทำได้เมื่อมีครบอย่างน้อย:
-
-1. มี recipient policy ที่ได้รับการอนุมัติสำหรับ processor/admin และ low-stock operations
-2. operational recipients ทุกกลุ่มมี account linking และ fallback ที่ยืนยันแล้ว
-3. มี production acceptance, delivery metrics และ retry/dead-letter monitoring ต่อกลุ่ม
-4. มีแผน cutover/rollback ที่ไม่ทำให้ operational alert หาย
-5. ยืนยันแล้วว่าไม่ต้องใช้ `LINE_STOCK_CHANNEL_ACCESS_TOKEN` กับ integration อื่น
-
-Phase นี้ intentionally ไม่ migrate operational broadcast และไม่ retire legacy token
-
-## Stock K1 implementation boundary
-
-หลัง K1, Stock-specific subject/template และ Flex/message composition อยู่ใต้
-`modules/stock/infrastructure/notifications/**` ส่วน `lib/email/**` และ
-`lib/line/**` เหลือบทบาทเป็น generic transport/channel mechanics ตามเดิม
-
-ความแตกต่างของ delivery context ต้องคงไว้เสมอ:
-
-- `STOCK_REQUEST_RESULT_LINE` ใช้ LINE_APP และ `LineAccountLink` ผ่าน
-  `sendAppLineNotification(...)`
-- `STOCK_REQUEST_LINE` และ `STOCK_LOW_LINE` ใช้ operational Stock Messaging
-  channel ผ่าน `LINE_STOCK_CHANNEL_ACCESS_TOKEN` และ
-  `sendStockLineBroadcast(...)`
+ขั้นตอนตั้งค่าและตรวจบนเครื่องจริงอยู่ใน
+[Production deployment](../operations/production-deployment.md)
 
 ## Notification content contract
 
@@ -325,13 +135,10 @@ action. Shared code owns presentation only, never business audiences or workflow
 - **Email subject:** `[NHFapp][Module] <event>`; Module is `IT`, `Leave`,
   `Routine`, `Stock` or `Account`. Append a short reference when useful. Use
   `notificationSubject()` to remove CR/LF from dynamic subject content.
-- **Email sender:** `NHFapp | ระบบ IT`, `NHFapp | ระบบวันลา`,
-  `NHFapp | ระบบ Routine`, `NHFapp | ระบบ Stock`, `NHFapp | บัญชีผู้ใช้`.
-  Identities live in `shared/notifications/presentation.ts`.
-- **Canonical labels:** `IT` (category `Ticket IT` or
-  `คำขออีเมลพนักงานใหม่`), `วันลา` (category `คำขอลา`), `Routine`
-  (category `งานตามกำหนด` or `สัญญา`), `Stock` (category `คำขอเบิกวัสดุ`
-  or `คลังวัสดุ`), and `บัญชีผู้ใช้`.
+- **Sender names, module labels and call-to-action labels** come from
+  `shared/notifications/presentation.ts`. Do not write them in a module.
+- **Categories:** `Ticket IT` and `คำขออีเมลพนักงานใหม่` for IT, `คำขอลา` for Leave,
+  `งานตามกำหนด` and `สัญญา` for Routine, `คำขอเบิกวัสดุ` and `คลังวัสดุ` for Stock.
 - **Email structure:** pale page background, centered table-based card,
   NHFapp/module header, hidden preheader, category, event heading, concise intro,
   structured details, primary CTA, fallback URL and compact automated-message
@@ -351,44 +158,24 @@ action. Shared code owns presentation only, never business audiences or workflow
   without repeating the title. Name an actor only when the payload identifies the
   actor. Email Request `thaiName` is the requested employee, so creation reads
   `มีคำขออีเมลพนักงานใหม่` / `สำหรับ <thaiName> (<position>, <department>)`.
-- **CTA vocabulary:** `เปิด Ticket`, `ตรวจสอบคำขอ`, `เปิดรายละเอียด`,
-  `เปิดดูงาน`, `เปิดคลังวัสดุ`, `ตั้งรหัสผ่านใหม่`. Review and informational
-  intents remain distinct even when their existing destinations share a page.
+- **Call to action:** use the review label when the reader must decide, and the
+  details label when the message only informs, even if both open the same page.
 
-No recipient, capability, event/key, outbox, retry, read/unread or routing behavior
-changes with this contract. IT Email/LINE still exclude description, comment,
-attachment, grant and contact details. Stock operational LINE remains a legacy
-broadcast channel; personal result LINE remains NHFapp. Existing notification
-rows are not rewritten. Channel coverage and implementation references are listed
-in [notification inventory](./notification-inventory.md).
+IT Email and LINE exclude the description, comments, attachments, grants and
+contact details.
 
 ## Shared presentation design system
 
 Email and LINE use serializable channel-safe tokens from
-`shared/notifications/presentation.ts`. The brand colors stay fixed across modules;
-semantic status color is separate from brand and CTA color.
-
-| Token | Value | Use |
-| --- | --- | --- |
-| Brand primary | `#174A63` | NHFapp header identity |
-| Brand action | `#176B87` | Primary CTA |
-| Heading | `#173B50` | Default event title |
-| Body | `#374151` | Main content |
-| Muted | `#6B7280` | Secondary details and labels |
-| Surface | `#FFFFFF` | Message card |
-| Subtle surface | `#F3F7F9` | Page and detail background |
-| Border | `#E5E7EB` | Detail rows and dividers |
-
-Semantic colors are defined once in `NOTIFICATION_STATUS_COLORS`:
-`information` (`#2563EB`), `success` (`#047857`), `warning` (`#B45309`),
-`danger` (`#B91C1C`) and `neutral` (the muted text color). Producers pass a status
-from typed event/state data. Presentation code never guesses status from a
-localized title. Success is reserved for a confirmed outcome, such as approved
-Leave, resolved IT Ticket or issued Stock. Warning marks work needing attention,
-including Routine reminders and requests awaiting review. Rejected Leave and
-cancelled Stock results use danger. Neutral identifies Leave cancellation and
-confirmation events whose meaning is factual rather than a failed outcome. A text
-title or status label always carries the meaning alongside its color.
+`shared/notifications/presentation.ts`, which holds their names and values. The brand colors, the semantic status
+colors and the call-to-action color are separate. Producers pass a status from
+typed event data; presentation code never guesses it from a localized title.
+Success is for a confirmed outcome, such as approved Leave, a resolved Ticket or
+issued Stock. Warning marks work that needs attention, including Routine reminders
+and requests waiting for review. Rejected Leave and cancelled Stock use danger.
+Neutral is for a fact that is not a failure, such as a confirmed Leave
+cancellation. A text title or status label always carries the meaning next to the
+color.
 
 All active module Email producers delegate their HTML shell to
 `generateNotificationEmailHTML()`: IT and Email Request wrappers, Leave event

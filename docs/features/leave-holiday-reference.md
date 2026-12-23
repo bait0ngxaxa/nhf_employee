@@ -1,14 +1,14 @@
 # ปฏิทินเลือกวันที่ลาพร้อมข้อมูลวันหยุดภาษาไทย
 
-ขั้นตอน 1 ของ Dashboard Dialog และ LIFF Sheet ใช้ LeaveDateCalendar ผ่าน shared fields แทน native date inputs และ dialog วันหยุดเดิม ปฏิทินใช้ React DayPicker 10.0.2 พร้อม lockfile เพื่อใช้ grid, keyboard navigation และ focus management ที่มีอยู่แล้ว แสดงภาษาไทย ปี พ.ศ. และ Asia/Bangkok โดยใช้ documented custom selection (onDayClick + modifiers) ไม่ใช้ excludeDisabled
+ขั้นตอน 1 ของ Dashboard Dialog และ LIFF Sheet ใช้ LeaveDateCalendar ผ่าน shared fields ปฏิทินใช้ React DayPicker เพื่อใช้ grid, keyboard navigation และ focus management ที่มีอยู่แล้ว แสดงภาษาไทย ปี พ.ศ. และ Asia/Bangkok โดยใช้ documented custom selection (onDayClick + modifiers) ไม่ใช้ excludeDisabled
 
 ## ฟอร์มและกฎธุรกิจ
 
-React Hook Form ใน useLeaveRequestFormModel ยังคงเป็นเจ้าของ startDate/endDate/period และข้อมูลคำขอทั้งหมด model เดิมเก็บ draft วันที่เท่านั้น เมื่อเลือกวันครบ ระบบตรวจ evaluateLeaveSelection แล้วอัปเดตคำขอทันทีผ่าน handler/setValue เดิม ตั้ง dirty/touched และ validate หลังอัปเดตทั้งสองวัน ไม่มีปุ่มยืนยันวันที่แยก การคำนวณระยะเวลา โควตา และเหตุผลลาย้อนหลังจึงใช้เส้นทางเดิม
+React Hook Form ใน useLeaveRequestFormModel เป็นเจ้าของ startDate/endDate/period และข้อมูลคำขอทั้งหมด ส่วน model เก็บ draft วันที่เท่านั้น เมื่อเลือกวันครบ ระบบตรวจ evaluateLeaveSelection แล้วอัปเดตคำขอทันที ตั้ง dirty/touched และ validate หลังอัปเดตทั้งสองวัน ไม่มีปุ่มยืนยันวันที่แยก
 
 - วันเดียว: แตะวันทำงาน ได้ start/end วันเดียวกัน รองรับเต็มวัน เช้า บ่าย
 - หลายวัน: ช่อง **วันเริ่มต้น** และ **วันสิ้นสุด** ใต้ปฏิทินบอกว่าการแตะครั้งถัดไปตั้งวันใด แตะช่องเพื่อแก้เฉพาะวันนั้น หลังได้วันเริ่มจะย้ายไปช่องวันสิ้นสุด และแตะวันถัดไปปรับวันสิ้นสุดได้ต่อ แตะก่อนวันเริ่มจะเริ่มช่วงใหม่ ณ วันนั้น
-- เปลี่ยนเป็นหลายวัน: ตั้งเต็มวันตามพฤติกรรมเดิมและเริ่ม draft ว่าง; กลับวันเดียว: ยกเลิก draft และใช้วันเริ่มในคำขอ
+- เปลี่ยนเป็นหลายวัน: ตั้งเต็มวันและเริ่ม draft ว่าง; กลับวันเดียว: ยกเลิก draft และใช้วันเริ่มในคำขอ
 - ช่วงที่ไม่ครบหรือผิดกฎค้างเป็น draft และไม่เปลี่ยนคำขอ กด **คืนค่าวันที่เดิม** เพื่อยกเลิก; goToReview และ submit ปฏิเสธ draft ที่ต่างจาก committed แม้เรียกโดยตรงหรือส่งฟอร์มผ่าน Enter แล้วพาไปที่ช่องที่ยังไม่ได้เลือก
 
 วันทำงานคือวันจันทร์ถึงศุกร์ตาม Asia/Bangkok ที่ไม่มีเหตุการณ์ `public-holiday` จาก Google Thailand ในชุดข้อมูลที่เซิร์ฟเวอร์ตรวจแล้ว นับวันซ้ำเพียงครั้งเดียวและนับวันหยุดที่ตรงเสาร์–อาทิตย์ในกลุ่มสุดสัปดาห์เท่านั้น `observance` และ `unverified` ไม่มีผลต่อสิทธิ์เลือกวัน ไม่มีการสร้างวันชดเชยเอง แตะวันที่เป็นวันเริ่มหรือวันสิ้นสุดไม่ได้จะเห็นเหตุผลและปุ่มเลือกวันทำงานใกล้เคียง
@@ -26,27 +26,19 @@ React Hook Form ใน useLeaveRequestFormModel ยังคงเป็นเ�
 3. วันที่ในคำขอ จำนวนวันลา และวันที่ไม่นับ ประกาศผ่าน aria-live
 4. คำแนะนำขั้นถัดไป หรือปัญหาของช่วงที่เลือก
 
-Popover รายละเอียดวันหยุดถูกถอดออก รายการทั้งปียังเป็น details แบบ read-only จัดกลุ่มตามเดือนและใช้ข้อมูลชุดเดียวกัน เหตุผลของการออกแบบและหน้าตรวจสอบอยู่ใน [บันทึกการออกแบบ](../engineering/leave-date-picker-redesign.md)
+รายการวันหยุดทั้งปีเป็น details แบบ read-only จัดกลุ่มตามเดือนและใช้ข้อมูลชุดเดียวกัน เหตุผลของการออกแบบและหน้าตรวจสอบอยู่ใน [บันทึกการออกแบบ](../engineering/leave-date-picker-redesign.md)
 
 เอกสารที่ใช้: [DayPicker custom selection](https://daypicker.dev/guides/custom-selections)
 
-## ตรวจ feed จริง: 1 พฤศจิกายน 2569
+## แหล่งข้อมูลและการจัดประเภท
 
-| แหล่งข้อมูล | HTTP / Content type | ขนาด | ปี 2026 |
-| --- | --- | --- | --- |
-| [Google Thai ICS](https://calendar.google.com/calendar/ical/th.th%23holiday%40group.v.calendar.google.com/public/basic.ics) | 200 / text/calendar; charset=utf-8 | 153,251 bytes | 28 รายการ |
-| [Google English ICS](https://calendar.google.com/calendar/ical/en.th%23holiday%40group.v.calendar.google.com/public/basic.ics) | 200 / text/calendar; charset=utf-8 | 114,785 bytes | 28 รายการ |
-
-ทั้งสอง feed เป็น iCalendar 2.0 มี 322 VEVENT ครอบคลุม 2021–2031 วันที่และจำนวนรายการต่อวันตรงกัน ปี 2026 เริ่ม 1 มกราคมถึง 31 ธันวาคม ครบสี่ไตรมาส ผ่าน parser ของโครงการจริง ทุก DTSTART เป็น all-day date จึงไม่เลื่อน business date ตัวอย่างวันที่ตรงกัน: วันจักรี 6 เมษายน และวันปิยมหาราช 23 ตุลาคม การตรวจนี้ยืนยันความสอดคล้องระหว่างสองแหล่ง ไม่รับรองว่าครบทุกวันหยุดราชการ
-
-ใช้ Thai feed ก่อน หาก network/timeout/parse/coverage ไม่ผ่าน ลอง English feed ซึ่งต้องผ่าน safeguards เดียวกันแยกต่างหาก ไม่ผสมข้อมูลที่ไม่ครบจากสอง feed:
+ใช้ [Google Thai ICS](https://calendar.google.com/calendar/ical/th.th%23holiday%40group.v.calendar.google.com/public/basic.ics) ก่อน หาก network/timeout/parse/coverage ไม่ผ่าน ลอง [Google English ICS](https://calendar.google.com/calendar/ical/en.th%23holiday%40group.v.calendar.google.com/public/basic.ics) ซึ่งต้องผ่าน safeguards เดียวกันแยกต่างหาก ไม่ผสมข้อมูลที่ไม่ครบจากสอง feed ทุก DTSTART ต้องเป็น all-day date จึงไม่เลื่อน business date:
 
 - DESCRIPTION วันหยุดนักขัตฤกษ์ / Public holiday → public-holiday
 - บรรทัดแรก วันสำคัญ / Observance → observance
 - คำอื่น → unverified; ไม่ใช้ SUMMARY หรือชื่อแปลในการจัดประเภท
 
-เก็บ name จาก source ไว้ตามเดิม holidayDisplayName ใช้เฉพาะ exact-name mappings ที่ตรวจเทียบ เช่น Chakri Day → วันจักรี ชื่อที่ไม่รู้จักคงภาษาอังกฤษ ชื่อไทยคงต้นฉบับแม้แหล่งข้อมูลสะกดคลาดเคลื่อน ไม่มี runtime LLM และไม่รวมรายการตามชื่อที่แปลแล้ว thai-reference.ics เป็นตัวอย่างสี่รายการจาก Thai feed จริงสำหรับ regression tests
-
+เก็บ name จาก source ไว้ตามเดิม holidayDisplayName ใช้เฉพาะ exact-name mappings เช่น Chakri Day → วันจักรี ชื่อที่ไม่รู้จักคงภาษาอังกฤษ ชื่อไทยคงต้นฉบับแม้แหล่งข้อมูลสะกดคลาดเคลื่อน ไม่มี runtime LLM และไม่รวมรายการตามชื่อที่แปลแล้ว
 
 ## การอ่านและยื่นคำขอ
 
@@ -58,17 +50,17 @@ Dashboard และ LIFF เรียก GET `/api/leave/holidays` และ `/a
 
 LeaveRequest.holidaySnapshotId ระบุชุดข้อมูลเดิมตลอดอายุคำขอ การตรวจวันซ้อนใช้ปฏิทินของแต่ละรายการ หากยืนยันไม่ได้จะระงับการยื่นที่อาจซ้อนกัน ประวัติแสดงยอดสุทธิที่บันทึกไว้ การยื่นยังไม่หักสิทธิ์ เมื่ออนุมัติตรวจโควตาอีกครั้งและหัก durationHalfDays ระหว่างรอยกเลิกยังคงยอด เมื่อยืนยันยกเลิกหรือยืนยันไม่ได้ใช้วันลา คืนยอดเดิมได้โดยไม่ต้องอ่านปฏิทินล่าสุด
 
-ดู [รายงาน](leave-reports.md) และ [รายการตรวจรับ](../verification/leave-holiday-sync.md)
+การใช้ปฏิทินในรายงานอยู่ใน [รายงานการลา](leave-reports.md)
 
 ## การจัดเก็บปฏิทิน
 
-CLI ดาวน์โหลด ICS สดจาก URL เดิมครั้งเดียวต่อภาษาในแต่ละรอบ ตรวจข้อมูลไทยก่อนรายปี หากไม่ผ่านจึงตรวจอังกฤษแยกทั้งปี ห้ามรวมผล ใช้ parser เดิมรวมถึงการตรวจวันเริ่มจริงครบสี่ไตรมาส และต้องมี public-holiday อย่างน้อยหนึ่งรายการ เกณฑ์นี้ช่วยพบช่องว่างขนาดใหญ่ แต่ยืนยันไม่ได้ว่าครบทุกวันหยุด Google อาจไม่มีข้อมูลบางปีในช่วงที่ขอ
+CLI ดาวน์โหลด ICS สดครั้งเดียวต่อภาษาในแต่ละรอบ ตรวจข้อมูลไทยก่อนรายปี หากไม่ผ่านจึงตรวจอังกฤษแยกทั้งปี ห้ามรวมผล ตรวจว่ามีวันเริ่มจริงครบสี่ไตรมาส และต้องมี public-holiday อย่างน้อยหนึ่งรายการ เกณฑ์นี้ช่วยพบช่องว่างขนาดใหญ่ แต่ยืนยันไม่ได้ว่าครบทุกวันหยุด Google อาจไม่มีข้อมูลบางปีในช่วงที่ขอ
 
 เก็บวันที่ ค.ศ. ตาม Asia/Bangkok แบบ DATE โดยรักษาวันของ all-day event เฉพาะ DESCRIPTION ที่ตรวจสอบแล้วเท่านั้นที่กำหนด public-holiday ส่วน observance และ unverified เก็บไว้ตรวจสอบ วันเดียวมีหลายรายการได้ นับวันที่เป็นวันหยุดสาธารณะเพียงครั้งเดียว
 
 ใช้ SHA-256 ของ JSON ที่เรียงตามข้อความ tuple [วันที่, ประเภท, ชื่อต้นทางตัดช่องว่างหัวท้าย] ตัดรายการซ้ำ ไม่ขึ้นกับ locale, UID, ลำดับ ICS หรือเวลาดึง เปรียบเทียบกับรุ่น active เท่านั้น A → B → A จึงได้สามรุ่น การเปลี่ยนภาษาแล้วชื่อเปลี่ยนสร้างรุ่นใหม่แม้วันหยุดเท่าเดิม หากเนื้อหาเหมือนเดิมจะปรับ verifiedAt และ verifiedBy โดย source ของรุ่นเดิมคงอยู่ ตรวจ added และ removed แยกจากการเปลี่ยนชื่อ ตรวจ classificationChanges จากกลุ่มประเภทรายวันซึ่งอาจเปลี่ยนเพราะจำนวนรายการเปลี่ยน ไม่มีการจับคู่เหตุการณ์ข้ามภาษาด้วยชื่อ
 
-ดู [คู่มือปฏิบัติการ](../operations/production-deployment.md#leave-holiday-sync) และ [การตรวจสอบ](../verification/leave-holiday-sync.md)
+ขั้นตอนปฏิบัติการอยู่ใน [production-deployment.md](../operations/production-deployment.md#leave-holiday-sync)
 
 ### การกู้คืน snapshot
 
