@@ -37,6 +37,19 @@ describe("shared transaction helpers", () => {
         expect(prisma.$transaction).toHaveBeenCalledTimes(2);
     });
 
+    it("retries a raw query deadlock and resolves on the next attempt", async () => {
+        vi.useFakeTimers();
+        vi.mocked(prisma.$transaction)
+            .mockRejectedValueOnce({ code: "P2010", meta: { code: "1213" } })
+            .mockResolvedValueOnce("done" as never);
+
+        const resultPromise = runSerializableTransaction(async () => "done");
+        await vi.advanceTimersByTimeAsync(28);
+
+        await expect(resultPromise).resolves.toBe("done");
+        expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    });
+
     it("uses bounded exponential retry delays with jitter", async () => {
         vi.useFakeTimers();
         const delays: number[] = [];
@@ -64,6 +77,12 @@ describe("shared transaction helpers", () => {
         ["different Prisma code", { code: "P2002" }, false],
         ["business conflict", { statusCode: 409 }, false],
         ["ordinary error", new Error("database unavailable"), false],
+        ["raw deadlock", { code: "P2010", meta: { code: "1213" } }, true],
+        ["raw lock wait timeout", { code: "P2010", meta: { code: "1205" } }, false],
+        ["raw syntax error", { code: "P2010", meta: { code: "1064" } }, false],
+        ["raw error without meta", { code: "P2010" }, false],
+        ["raw error with null meta", { code: "P2010", meta: null }, false],
+        ["1213 under another Prisma code", { code: "P2002", meta: { code: "1213" } }, false],
     ])(
         "classifies retryable transaction errors: %s",
         (_label, error, expected) => {
@@ -91,6 +110,25 @@ describe("shared transaction helpers", () => {
 
         const resultPromise = runSerializableTransaction(async () => "done");
         const resultExpectation = expect(resultPromise).rejects.toBe(finalConflict);
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        await resultExpectation;
+        expect(prisma.$transaction).toHaveBeenCalledTimes(4);
+    });
+
+    it("throws the final raw deadlock unchanged after the retry limit", async () => {
+        vi.useFakeTimers();
+        const deadlocks = [1, 2, 3, 4].map((attempt) => ({
+            code: "P2010",
+            meta: { code: "1213" },
+            attempt,
+        }));
+        for (const deadlock of deadlocks) {
+            vi.mocked(prisma.$transaction).mockRejectedValueOnce(deadlock);
+        }
+
+        const resultPromise = runSerializableTransaction(async () => "done");
+        const resultExpectation = expect(resultPromise).rejects.toBe(deadlocks[3]);
         await vi.advanceTimersByTimeAsync(1_000);
 
         await resultExpectation;

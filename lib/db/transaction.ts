@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db/prisma";
 const MAX_TRANSACTION_RETRIES = 4;
 const RETRY_BASE_DELAY_MS = 25;
 const RETRY_MAX_DELAY_MS = 200;
+const MYSQL_DEADLOCK_ERROR_CODE = "1213";
 
 export function hasPrismaErrorCode(error: unknown, code: string): boolean {
     return (
@@ -16,7 +17,17 @@ export function hasPrismaErrorCode(error: unknown, code: string): boolean {
 }
 
 export function isRetryableTransactionError(error: unknown): boolean {
-    return hasPrismaErrorCode(error, "P2034");
+    if (hasPrismaErrorCode(error, "P2034")) return true;
+
+    // Prisma maps a deadlock to P2034 only in model queries. In a raw query, which every
+    // row lock uses, it reports P2010 with the MySQL error code (1213) in meta.
+    return (
+        hasPrismaErrorCode(error, "P2010")
+        && typeof error === "object"
+        && error !== null
+        && "meta" in error
+        && hasPrismaErrorCode(error.meta, MYSQL_DEADLOCK_ERROR_CODE)
+    );
 }
 
 function getRetryDelayMs(attempt: number): number {

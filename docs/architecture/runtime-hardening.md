@@ -3139,3 +3139,37 @@ problem-free days of owner monitoring in production enforce mode. On 2026-11-14,
 the `CSRF_ENFORCEMENT_MODE` switch and rollout options were removed. All guarded
 routes now always enforce the unchanged trusted-Origin/XHR contract; a leftover
 environment variable has no effect.
+
+## 25. Deadlock retry contract (`lib/db/transaction.ts`)
+
+`runSerializableTransaction` makes at most four attempts, with exponential
+backoff and jitter. It retries only a lost deadlock or a write conflict. Prisma
+reports these in two forms:
+
+| Where it happens | Prisma error |
+| --- | --- |
+| Model query | `P2034` |
+| Raw query, including every `SELECT ... FOR UPDATE` row lock | `P2010` with `meta.code` `"1213"` |
+
+MySQL rolls back the whole transaction on a deadlock, so running it again is
+safe and is what MySQL expects of applications. A lock wait timeout (`1205`) is
+not retried: MySQL rolls back only the waiting statement, and the user has
+already waited. `__tests__/integration/transaction-retry.integration.test.ts`
+pins the raw-query error shape against the real engine.
+
+Rules for new code:
+
+- A transaction that locks rows must use `runSerializableTransaction`.
+- Its callback may run more than once, so it must have no effect outside the
+  database. Send external effects after commit or through the Outbox.
+
+Known limit: these direct `prisma.$transaction` calls take raw row locks but do
+not retry a deadlock in either form:
+
+- `persistAnnouncement` in
+  `modules/announcements/infrastructure/persistence/repository.ts`;
+- `revokeRefreshFamily`, `revokeAllRefreshTokensForUser`,
+  `rotateRefreshTokenAtomically` and `revokeCurrentRefreshToken` in
+  `modules/auth/infrastructure/persistence/refresh-token-repository.ts`;
+- `createCategory`, `deleteCategory` and `createItem` in
+  `modules/stock/application/items/item-mutations.ts`.
