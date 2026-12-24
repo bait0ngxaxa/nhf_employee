@@ -48,7 +48,7 @@ Rules:
 
 - A restart clears all counters. This is accepted.
 - Sign-in counts only failed attempts. It reserves a slot before the password check and releases it on success. A check followed by a later count let parallel requests exceed the limit.
-- Known limit: only the in-memory limiter effectively limits password-reset requests, and a restart clears it. `requestPasswordReset` also counts the email's recent tokens in the database, but each request deletes the unused ones before it creates a new one, so repeated requests never reach that limit. Every outcome of a valid request looks the same to the caller.
+- Two limits apply to password-reset requests. The in-memory limiter also covers emails without an account. `requestPasswordReset` counts the email's recent tokens in the database, so that limit survives a restart, but it covers only existing accounts. Every outcome of a valid request looks the same to the caller.
 - The per-user limit uses the user ID from the session, never one sent by the client.
 - The mutation limiter holds a bounded number of entries. When it is full of live entries, new keys are refused. Existing keys keep working.
 - The client IP comes only from a valid `CF-Connecting-IP` header (`lib/network/trusted-client-ip.ts`). There is no fallback to `X-Forwarded-For` or `X-Real-IP`, because a client can set them. Requests without a valid value share one bucket.

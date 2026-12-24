@@ -12,10 +12,11 @@ export type PasswordResetRecord = Prisma.PasswordResetTokenGetPayload<{
 }>;
 
 export async function countRecentPasswordResetRequests(
+    tx: Prisma.TransactionClient,
     email: string,
     since: Date,
 ): Promise<number> {
-    return prisma.passwordResetToken.count({
+    return tx.passwordResetToken.count({
         where: {
             email,
             createdAt: { gte: since },
@@ -23,18 +24,37 @@ export async function countRecentPasswordResetRequests(
     });
 }
 
-export async function deleteUnusedPasswordResetTokens(email: string): Promise<void> {
-    await prisma.passwordResetToken.deleteMany({
-        where: { email, used: false },
+export async function expireUnusedPasswordResetTokens(
+    tx: Prisma.TransactionClient,
+    email: string,
+    expiredAt: Date,
+): Promise<void> {
+    await tx.passwordResetToken.updateMany({
+        where: { email, used: false, expiresAt: { gt: expiredAt } },
+        data: { expiresAt: expiredAt },
     });
 }
 
-export async function createPasswordResetToken(input: {
-    token: string;
-    email: string;
-    expiresAt: Date;
-}): Promise<void> {
-    await prisma.passwordResetToken.create({ data: input });
+export async function deleteUnusedPasswordResetTokensBefore(
+    tx: Prisma.TransactionClient,
+    email: string,
+    createdBefore: Date,
+): Promise<void> {
+    await tx.passwordResetToken.deleteMany({
+        where: { email, used: false, createdAt: { lt: createdBefore } },
+    });
+}
+
+export async function createPasswordResetToken(
+    tx: Prisma.TransactionClient,
+    input: {
+        token: string;
+        email: string;
+        createdAt: Date;
+        expiresAt: Date;
+    },
+): Promise<void> {
+    await tx.passwordResetToken.create({ data: input });
 }
 
 export async function findPasswordResetToken(
