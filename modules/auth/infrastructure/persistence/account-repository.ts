@@ -125,6 +125,16 @@ export async function findAccountForRecovery(email: string): Promise<AuthRecover
     });
 }
 
+export async function findAccountForRecoveryInTransaction(
+    tx: Prisma.TransactionClient,
+    userId: number,
+): Promise<AuthRecoveryAccount | null> {
+    return tx.user.findUnique({
+        where: { id: userId },
+        select: AUTH_RECOVERY_USER_SELECT,
+    });
+}
+
 export async function findAccountByEmail(email: string): Promise<{ id: number } | null> {
     return prisma.user.findUnique({
         where: { email },
