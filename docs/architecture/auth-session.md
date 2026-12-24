@@ -105,7 +105,7 @@ The database unique constraints are the last protection against a double submit.
 
 - The request always gives the same answer, whether the account exists, is inactive, or the limit is reached. The email is sent after the response, so timing does not reveal it either.
 - The reset link uses only the configured public origin, never the request's `Host` header. Without that setting no token is created, so a working earlier link is not destroyed.
-- The token is random, stored as a hash, valid for one hour, and usable once. A new request deletes earlier unused tokens for that email.
+- The token is random, stored as a hash, valid for one hour, and usable once. A new request expires the earlier unused links for that email, so only one link is valid at a time. A request refused by the limit leaves the latest link valid.
 - Resetting claims the token, changes the password, increases `tokenVersion` and revokes every session in one serializable transaction. If two requests use the same token, only one succeeds.
 
 The password rules for sign-up and for reset differ today. Both are in `lib/validations/auth.ts`.
