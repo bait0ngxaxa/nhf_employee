@@ -193,6 +193,73 @@ describe("Authorization Administration effective-access composition", () => {
         expect(resolveMany.mock.calls[0]?.[1]).not.toContain("email.request.read");
     });
 
+    it("returns a row for every registered capability on every channel it supports", async () => {
+        const rows = await authorizationAdministrationEffectiveAccessProvider.inspect({
+            actor: USER_DASHBOARD_ACTOR,
+            dashboardDecisions: noGrantMap(),
+            resolver: { resolveMany: async () => noGrantMap() },
+        });
+
+        const missing = CAPABILITY_REGISTRY.definitions.flatMap(({ key, channels }) =>
+            channels
+                .filter((channel) => !rows.some((row) =>
+                    row.capability === key && row.context.channel === channel))
+                .map((channel) => `${key} on ${channel}`),
+        );
+        // Do not add exemptions here: a missing row hides grants from administrators.
+        expect(missing).toEqual([]);
+    });
+
+    it("shows IT requester defaults and leaves operator capabilities unavailable without a grant", async () => {
+        const rows = await authorizationAdministrationEffectiveAccessProvider.inspect({
+            actor: USER_DASHBOARD_ACTOR,
+            dashboardDecisions: noGrantMap(),
+            resolver: { resolveMany: async () => noGrantMap() },
+        });
+
+        for (const key of ["it.ticket.read", "it.ticket.create", "it.ticket.comment"]) {
+            for (const context of ["dashboard", "liff.self-service"]) {
+                expect(findRow(rows, key, context)).toMatchObject({
+                    defaultScopes: ["OWN"],
+                    effectiveScopes: ["OWN"],
+                    state: "AVAILABLE",
+                });
+            }
+        }
+        for (const key of ["it.ticket.manage", "it.analytics.read"]) {
+            expect(findRow(rows, key, "dashboard")).toMatchObject({
+                defaultScopes: [],
+                effectiveScopes: [],
+                state: "UNAVAILABLE",
+            });
+            expect(findRow(rows, key, "liff.self-service")).toBeUndefined();
+        }
+    });
+
+    it("keeps a configured IT ALL scope on the Dashboard and clamps it to OWN in LIFF", async () => {
+        const decisions = new Map(noGrantMap());
+        decisions.set("it.ticket.read", allowedDecision(
+            "it.ticket.read",
+            "ALL",
+            { type: "USER", userId: 7 },
+        ));
+
+        const rows = await authorizationAdministrationEffectiveAccessProvider.inspect({
+            actor: USER_DASHBOARD_ACTOR,
+            dashboardDecisions: decisions,
+            resolver: { resolveMany: async () => decisions },
+        });
+
+        expect(findRow(rows, "it.ticket.read", "dashboard")).toMatchObject({
+            composedScopes: ["ALL"],
+            effectiveScopes: ["ALL"],
+        });
+        expect(findRow(rows, "it.ticket.read", "liff.self-service")).toMatchObject({
+            composedScopes: ["ALL"],
+            effectiveScopes: ["OWN"],
+        });
+    });
+
     it("keeps configured broader authority visible and preserves Stock LIFF processor semantics", async () => {
         const directStockRead: AuthorizationDecision = allowedDecision(
             "stock.request.read",

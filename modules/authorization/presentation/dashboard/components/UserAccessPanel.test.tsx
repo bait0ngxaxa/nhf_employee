@@ -63,6 +63,18 @@ const emailCapability = {
     administrativelyGrantable: true,
 } satisfies AuthorizationAdministrationOverviewData["capabilities"][number];
 
+const itManageCapability = {
+    key: "it.ticket.manage",
+    registered: true,
+    domain: "it",
+    description: "จัดการ Ticket ไอที",
+    supportedScopes: ["ALL"],
+    supportedChannels: ["DASHBOARD"],
+    runtimeAuthorizationMode: "CENTRAL_ONLY",
+    administrativeStatus: "GRANTABLE",
+    administrativelyGrantable: true,
+} satisfies AuthorizationAdministrationGrantProjectionData["capability"];
+
 const teamReference = {
     id: 11,
     key: "operations",
@@ -678,6 +690,47 @@ describe("User Access presentation", () => {
         await vi.waitFor(() => {
             expect(grantApi.removeUserGrant).toHaveBeenCalledWith(7, {
                 capabilityKey: "audit.read",
+                scope: "ALL",
+            });
+        });
+        expect(onRefresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows a direct IT grant in its capability card and removes it", async () => {
+        grantApi.removeUserGrant.mockResolvedValue(undefined);
+        const onRefresh = vi.fn(async () => undefined);
+        renderPanel({
+            ...normalUser,
+            directGrants: [{
+                capabilityKey: "it.ticket.manage",
+                scope: "ALL",
+                capability: itManageCapability,
+                validation: { status: "VALID" },
+            }],
+            effectiveAccess: [{
+                capability: itManageCapability,
+                context: { key: "dashboard", label: "Dashboard", channel: "DASHBOARD" },
+                defaultAuthority: { scopes: [] },
+                additionalAuthority: {
+                    scopes: ["ALL"],
+                    grants: [{ ...directGrant, capability: "it.ticket.manage" }],
+                },
+                effectiveAuthority: { state: "AVAILABLE", scopes: ["ALL"], redundant: false },
+                limitations: [{ code: "it.ticket.operator", label: "การรับงานต้องมีครบสามสิทธิ์" }],
+            }],
+        }, onRefresh);
+
+        const card = screen.getByTestId("effective-capability-card-it.ticket.manage");
+        expect(within(card).getByText("มี 1 ขอบเขตที่เพิ่มไว้")).toBeInTheDocument();
+        expect(within(card).getByText("การรับงานต้องมีครบสามสิทธิ์")).toBeInTheDocument();
+        fireEvent.click(within(card).getByRole("button", { name: "ปรับสิทธิ์เฉพาะบุคคล" }));
+        fireEvent.click(within(card).getByRole("button", { name: /นำสิทธิ์เฉพาะบุคคล จัดการ Ticket ไอที ทั้งหมด ออก/ }));
+        const dialog = await screen.findByRole("alertdialog");
+        fireEvent.click(within(dialog).getByRole("button", { name: "นำสิทธิ์ออก" }));
+
+        await vi.waitFor(() => {
+            expect(grantApi.removeUserGrant).toHaveBeenCalledWith(7, {
+                capabilityKey: "it.ticket.manage",
                 scope: "ALL",
             });
         });

@@ -112,6 +112,9 @@ describe("Authorization Administration presentation vocabulary", () => {
             "leave.approver.workflow",
             "audit.server_resource",
             "email.request.workflow",
+            "it.ticket.requester",
+            "it.ticket.workflow",
+            "it.ticket.operator",
         ];
 
         for (const code of currentCodes) {

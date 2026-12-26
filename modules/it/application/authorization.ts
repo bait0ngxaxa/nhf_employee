@@ -145,7 +145,7 @@ function buildITCapabilityAuthorization(
 }
 
 /** LIFF is a requester channel; configured operator scopes never widen IT self-service. */
-function applyITChannelPolicy(
+export function applyITChannelPolicy(
     actor: ITAuthorizationActor,
     capability: ITCapability,
     composedScopes: readonly AuthorizationScope[],

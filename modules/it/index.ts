@@ -9,6 +9,7 @@ export {
     resolveITCapability,
     resolveITCapabilityInTransaction,
 } from "./application/authorization";
+export { inspectITEffectiveAccess } from "./application/effective-access";
 export { buildCurrentITAuthorizationContext } from "./application/workforce";
 export { createITCommandRequestMetadata } from "./server/command-actor";
 export { buildITLiffUrl, buildITTicketLiffUrl } from "./application/liff-links";
