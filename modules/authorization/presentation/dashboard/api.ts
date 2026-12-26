@@ -10,18 +10,16 @@ import { API_ROUTES } from "@/lib/ssot/routes";
 
 import type {
     AddAuthorizationTeamMemberInput,
+    AuthorizationAdministrationGrantChangesData,
     AuthorizationAdministrationMutationMembershipData,
     AuthorizationAdministrationMutationTeamData,
-    AuthorizationAdministrationMutationTeamGrantData,
     AuthorizationAdministrationMutationTeamRoleData,
-    AuthorizationAdministrationMutationTeamRoleGrantData,
-    AuthorizationAdministrationMutationUserGrantData,
     AuthorizationAdministrationOverviewData,
     AuthorizationAdministrationSystemRoleData,
     AuthorizationAdministrationTeamDetailData,
     AuthorizationAdministrationUserDetailData,
     AuthorizationAdministrationUserSummaryData,
-    AuthorizationCapabilityGrantInput,
+    AuthorizationCapabilityGrantChangesInput,
     ChangeSystemRoleInput,
     ChangeAuthorizationTeamMemberRoleInput,
     CreateAuthorizationTeamInput,
@@ -182,75 +180,39 @@ export async function removeMember(
     return (await readEnvelope(response)).membership;
 }
 
-export async function addTeamGrant(
-    teamId: number,
-    input: AuthorizationCapabilityGrantInput,
-): Promise<AuthorizationAdministrationMutationTeamGrantData> {
-    const response = await apiPost<{
-        readonly grant: AuthorizationAdministrationMutationTeamGrantData;
-    }>(API_ROUTES.authorizationAdministration.teamGrants(teamId), input);
-    return (await readEnvelope(response)).grant;
+async function patchGrants(
+    route: string,
+    changes: AuthorizationCapabilityGrantChangesInput,
+): Promise<AuthorizationAdministrationGrantChangesData> {
+    const response = await apiPatch<{
+        readonly changes: AuthorizationAdministrationGrantChangesData;
+    }>(route, { add: changes.add, remove: changes.remove });
+    return (await readEnvelope(response)).changes;
 }
 
-export async function removeTeamGrant(
+export function changeTeamGrants(
     teamId: number,
-    input: AuthorizationCapabilityGrantInput,
-): Promise<AuthorizationAdministrationMutationTeamGrantData> {
-    const response = await apiRequest<{
-        readonly grant: AuthorizationAdministrationMutationTeamGrantData;
-    }>(API_ROUTES.authorizationAdministration.teamGrants(teamId), {
-        method: "DELETE",
-        data: input,
-    });
-    return (await readEnvelope(response)).grant;
+    changes: AuthorizationCapabilityGrantChangesInput,
+): Promise<AuthorizationAdministrationGrantChangesData> {
+    return patchGrants(API_ROUTES.authorizationAdministration.teamGrants(teamId), changes);
 }
 
-export async function addTeamRoleGrant(
+export function changeTeamRoleGrants(
     teamId: number,
     roleId: number,
-    input: AuthorizationCapabilityGrantInput,
-): Promise<AuthorizationAdministrationMutationTeamRoleGrantData> {
-    const response = await apiPost<{
-        readonly grant: AuthorizationAdministrationMutationTeamRoleGrantData;
-    }>(API_ROUTES.authorizationAdministration.teamRoleGrants(teamId, roleId), input);
-    return (await readEnvelope(response)).grant;
+    changes: AuthorizationCapabilityGrantChangesInput,
+): Promise<AuthorizationAdministrationGrantChangesData> {
+    return patchGrants(
+        API_ROUTES.authorizationAdministration.teamRoleGrants(teamId, roleId),
+        changes,
+    );
 }
 
-export async function removeTeamRoleGrant(
-    teamId: number,
-    roleId: number,
-    input: AuthorizationCapabilityGrantInput,
-): Promise<AuthorizationAdministrationMutationTeamRoleGrantData> {
-    const response = await apiRequest<{
-        readonly grant: AuthorizationAdministrationMutationTeamRoleGrantData;
-    }>(API_ROUTES.authorizationAdministration.teamRoleGrants(teamId, roleId), {
-        method: "DELETE",
-        data: input,
-    });
-    return (await readEnvelope(response)).grant;
-}
-
-export async function addUserGrant(
+export function changeUserGrants(
     userId: number,
-    input: AuthorizationCapabilityGrantInput,
-): Promise<AuthorizationAdministrationMutationUserGrantData> {
-    const response = await apiPost<{
-        readonly grant: AuthorizationAdministrationMutationUserGrantData;
-    }>(API_ROUTES.authorizationAdministration.userGrants(userId), input);
-    return (await readEnvelope(response)).grant;
-}
-
-export async function removeUserGrant(
-    userId: number,
-    input: AuthorizationCapabilityGrantInput,
-): Promise<AuthorizationAdministrationMutationUserGrantData> {
-    const response = await apiRequest<{
-        readonly grant: AuthorizationAdministrationMutationUserGrantData;
-    }>(API_ROUTES.authorizationAdministration.userGrants(userId), {
-        method: "DELETE",
-        data: input,
-    });
-    return (await readEnvelope(response)).grant;
+    changes: AuthorizationCapabilityGrantChangesInput,
+): Promise<AuthorizationAdministrationGrantChangesData> {
+    return patchGrants(API_ROUTES.authorizationAdministration.userGrants(userId), changes);
 }
 
 export type AuthorizationAdministrationTransportErrorCode = ApiErrorCode;

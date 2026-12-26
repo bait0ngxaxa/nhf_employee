@@ -1,111 +1,22 @@
-import { useState } from "react";
+import { useState, type ReactElement } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const teamApi = vi.hoisted(() => ({
-    addMember: vi.fn(),
-    addTeamGrant: vi.fn(),
-    addTeamRoleGrant: vi.fn(),
-    changeMemberRole: vi.fn(),
-    createTeamRole: vi.fn(),
-    removeMember: vi.fn(),
-    removeTeamGrant: vi.fn(),
-    removeTeamRoleGrant: vi.fn(),
-    updateTeam: vi.fn(),
-    updateTeamRole: vi.fn(),
+const client = vi.hoisted(() => ({
+    apiGet: vi.fn(),
+    apiPatch: vi.fn(),
+    apiPost: vi.fn(),
+    apiRequest: vi.fn(),
 }));
+vi.mock("@/lib/client/api-client", () => client);
 
-vi.mock("../api", async (importOriginal) => {
-    const actual = await importOriginal<typeof AuthorizationApiModule>();
-    return { ...actual, ...teamApi };
-});
-
-import { TeamAdministration } from "./TeamAdministration";
-import type * as AuthorizationApiModule from "../api";
+import { capabilityFixtures, teamFixture } from "../test-fixtures";
 import type {
-    AuthorizationAdministrationOverviewData,
     AuthorizationAdministrationTeamDetailData,
     AuthorizationAdministrationUserSummaryData,
 } from "../types";
-
-const capability = {
-    key: "employee.create",
-    registered: true,
-    domain: "employee",
-    description: "สร้างข้อมูลพนักงาน",
-    supportedScopes: ["ALL"],
-    defaultScopes: [],
-    supportedChannels: ["DASHBOARD"],
-    runtimeAuthorizationMode: "CENTRAL_ONLY",
-    administrativeStatus: "GRANTABLE",
-    administrativelyGrantable: true,
-} satisfies AuthorizationAdministrationOverviewData["capabilities"][number];
-
-const team = {
-    id: 11,
-    key: "operations",
-    name: "Operations",
-    description: "ทีมปฏิบัติการ",
-    isActive: true,
-    createdAt: "2026-01-01T00:00:00.000Z",
-    updatedAt: "2026-01-02T00:00:00.000Z",
-    roleCount: 1,
-    membershipCount: 1,
-    teamGrantCount: 0,
-    roles: [{
-        id: 21,
-        teamId: 11,
-        key: "operator",
-        name: "Operator",
-        isActive: true,
-        createdAt: "2026-01-01T00:00:00.000Z",
-        updatedAt: "2026-01-02T00:00:00.000Z",
-        membershipCount: 1,
-        grantCount: 0,
-    }],
-    memberships: [{
-        teamId: 11,
-        userId: 7,
-        teamRoleId: 21,
-        teamRole: {
-            id: 21,
-            teamId: 11,
-            key: "operator",
-            name: "Operator",
-            isActive: true,
-        },
-        user: {
-            id: 7,
-            name: "สมชาย ใจดี",
-            email: "somchai@example.com",
-            role: "USER",
-            isActive: true,
-            deletedAt: null,
-            employee: null,
-        },
-    }],
-    teamGrants: [],
-    teamRoleGrants: [],
-    configurationIssues: [{
-        source: "TEAM_GRANT",
-        code: "UNKNOWN_PERSISTED_CAPABILITY",
-        capabilityKey: "old.capability",
-        scope: "ALL",
-    }],
-} satisfies AuthorizationAdministrationTeamDetailData;
-
-const overview = {
-    capabilities: [capability],
-    teams: [team],
-    summary: {
-        registeredCapabilityCount: 1,
-        administrativelyGrantableCapabilityCount: 1,
-        policyActivationRequiredCapabilityCount: 0,
-        deferredCapabilityCount: 0,
-        teamCount: 1,
-        activeTeamCount: 1,
-    },
-} satisfies AuthorizationAdministrationOverviewData;
+import { TeamAdministration } from "./TeamAdministration";
+import { UnsavedChangesProvider } from "./UnsavedChanges";
 
 const directoryUser = {
     id: 8,
@@ -118,127 +29,296 @@ const directoryUser = {
     teams: [],
 } satisfies AuthorizationAdministrationUserSummaryData;
 
-function renderTeam() {
-    return render(
-        <TeamAdministration
-            team={team}
-            loading={false}
-            error={undefined}
-            overview={overview}
-            directoryQuery=""
-            directoryUsers={[]}
-            directoryLoading={false}
-            directoryError={undefined}
-            onDirectoryQueryChange={vi.fn()}
-            onSelectUser={vi.fn()}
-            onRefresh={vi.fn(async () => undefined)}
-        />,
+const onSelectUser = vi.fn();
+const onRefresh = vi.fn(async () => undefined);
+const onQueryChange = vi.fn();
+
+function Harness({
+    team = teamFixture,
+    initialRoleId,
+}: {
+    readonly team?: AuthorizationAdministrationTeamDetailData;
+    readonly initialRoleId?: number;
+}): ReactElement {
+    const [query, setQuery] = useState("คำค้นเดิม");
+    return (
+        <UnsavedChangesProvider>
+            <TeamAdministration
+                team={team}
+                loading={false}
+                error={undefined}
+                capabilities={capabilityFixtures}
+                initialRoleId={initialRoleId}
+                directory={{
+                    query,
+                    users: [directoryUser],
+                    loading: false,
+                    error: undefined,
+                    onQueryChange: (next) => { onQueryChange(next); setQuery(next); },
+                }}
+                onSelectUser={onSelectUser}
+                onRefresh={onRefresh}
+            />
+        </UnsavedChangesProvider>
     );
 }
 
-function renderTeamWithDirectory() {
-    const onDirectoryQueryChange = vi.fn();
-    function DirectoryHarness() {
-        const [directoryQuery, setDirectoryQuery] = useState("stale query");
-        const [, setParentRender] = useState(0);
+const click = (name: string | RegExp): void => {
+    fireEvent.click(screen.getByRole("button", { name }));
+};
+const chooseFromMenu = async (menu: string, item: string): Promise<void> => {
+    fireEvent.keyDown(screen.getByRole("button", { name: menu }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+};
+const saveChecklist = async (count: number): Promise<void> => {
+    click("ตรวจและบันทึก");
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: `บันทึก ${count} รายการ` }));
+};
 
-        return (
-            <>
-                <button type="button" onClick={() => setParentRender((current) => current + 1)}>
-                    parent team rerender
-                </button>
-                <TeamAdministration
-                    team={team}
-                    loading={false}
-                    error={undefined}
-                    overview={overview}
-                    directoryQuery={directoryQuery}
-                    directoryUsers={[directoryUser]}
-                    directoryLoading={false}
-                    directoryError={undefined}
-                    onDirectoryQueryChange={(query) => {
-                        onDirectoryQueryChange(query);
-                        setDirectoryQuery(query);
-                    }}
-                    onSelectUser={vi.fn()}
-                    onRefresh={vi.fn(async () => undefined)}
-                />
-            </>
-        );
-    }
+beforeEach(() => {
+    vi.clearAllMocks();
+    client.apiPatch.mockResolvedValue({ success: true, data: {}, status: 200, requestId: "req" });
+    client.apiPost.mockResolvedValue({ success: true, data: {}, status: 201, requestId: "req" });
+    client.apiRequest.mockResolvedValue({ success: true, data: {}, status: 200, requestId: "req" });
+});
 
-    return { ...render(<DirectoryHarness />), onDirectoryQueryChange };
-}
+describe("TeamAdministration permissions", () => {
+    it("shows who a change affects for everyone in the Team and for one role", () => {
+        render(<Harness />);
 
-describe("TeamAdministration", () => {
-    it("keeps configuration issues visible and exposes Team/member sections", () => {
-        renderTeam();
+        expect(screen.getByRole("button", { name: "ทุกคนในทีม 2 คน" })).toHaveAttribute("aria-pressed", "true");
+        expect(screen.getByText("มีผลกับ 2 คน: สมชาย ใจดี, วราภรณ์ แสงทอง")).toBeInTheDocument();
+        click("ผู้ดูแลคลัง 1 คน");
+        expect(screen.getByText("มีผลกับ 1 คน: สมชาย ใจดี")).toBeInTheDocument();
+        click("หน้าที่เดิม 0 คน · ปิดใช้งาน");
+        expect(screen.getByText(/ยังไม่มีใครมีหน้าที่นี้/)).toHaveTextContent("สิทธิ์ยังไม่มีผลจนกว่าจะเปิดใช้งาน");
+    });
 
-        expect(screen.getByText(/พบการตั้งค่าสิทธิ์ของทีมที่ต้องตรวจสอบ/)).toBeInTheDocument();
+    it("saves the changes of the Team in one PATCH", async () => {
+        render(<Harness />);
+
+        fireEvent.click(screen.getByRole("checkbox", { name: "เพิ่มพนักงาน" }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "จัดการวัสดุและยอดคงเหลือ" }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "ดำเนินการคำขอเบิก" }));
+        await saveChecklist(3);
+
+        await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
+        expect(client.apiPatch).toHaveBeenCalledTimes(1);
+        expect(client.apiPatch).toHaveBeenCalledWith("/api/authorization/administration/teams/11/grants", {
+            add: [
+                { capabilityKey: "employee.create", scope: "ALL" },
+                { capabilityKey: "stock.inventory.manage", scope: "ALL" },
+            ],
+            remove: [{ capabilityKey: "stock.request.process", scope: "ALL" }],
+        });
+    });
+
+    it("locks what the role gets from its Team and saves the role in one PATCH", async () => {
+        const team = {
+            ...teamFixture,
+            teamRoleGrants: [{
+                ...teamFixture.teamGrants[0],
+                capabilityKey: "employee.create",
+                scope: "ALL",
+                teamId: 11,
+                teamRoleId: 21,
+                capability: null,
+                validation: { status: "VALID" },
+                teamRole: { id: 21, teamId: 11, key: "operator", name: "ผู้ดูแลคลัง", isActive: true },
+            }],
+        } satisfies AuthorizationAdministrationTeamDetailData;
+        render(<Harness team={team} initialRoleId={21} />);
+
+        expect(screen.getByRole("heading", { name: "สิทธิ์ของหน้าที่ ผู้ดูแลคลัง" })).toBeInTheDocument();
+        expect(screen.getByText("ทุกคนในทีมได้อยู่แล้ว")).toBeInTheDocument();
+        expect(screen.queryByRole("checkbox", { name: "ดำเนินการคำขอเบิก" })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("checkbox", { name: "ดูคำขอเบิกของทุกคน" }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "จัดการวัสดุและยอดคงเหลือ" }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "เพิ่มพนักงาน" }));
+        await saveChecklist(3);
+
+        await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
+        expect(client.apiPatch).toHaveBeenCalledTimes(1);
+        expect(client.apiPatch).toHaveBeenCalledWith("/api/authorization/administration/teams/11/roles/21/grants", {
+            add: [
+                { capabilityKey: "stock.request.read", scope: "ALL" },
+                { capabilityKey: "stock.inventory.manage", scope: "ALL" },
+            ],
+            remove: [{ capabilityKey: "employee.create", scope: "ALL" }],
+        });
+    });
+
+    it.each([
+        ["another target", "ผู้ดูแลคลัง 1 คน"],
+        ["the member pane", "สมาชิก 2"],
+    ])("asks before a draft is lost by opening %s", async (_case, button) => {
+        render(<Harness />);
+        fireEvent.click(screen.getByRole("checkbox", { name: "เพิ่มพนักงาน" }));
+
+        click(button);
+        let dialog = await screen.findByRole("alertdialog");
+        fireEvent.click(within(dialog).getByRole("button", { name: "อยู่หน้านี้ต่อ" }));
+        await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+        expect(screen.getByRole("checkbox", { name: "เพิ่มพนักงาน" })).toBeChecked();
+
+        click(button);
+        dialog = await screen.findByRole("alertdialog");
+        fireEvent.click(within(dialog).getByRole("button", { name: "ทิ้งและไปต่อ" }));
+        await waitFor(() => expect(screen.getByRole("button", { name: button })).toHaveAttribute("aria-pressed", "true"));
+        expect(screen.queryByText(/ยังไม่บันทึก/)).not.toBeInTheDocument();
+    });
+});
+
+describe("TeamAdministration lifecycle", () => {
+    it("keeps configuration issues visible with the codes behind a disclosure", () => {
+        render(<Harness team={{
+            ...teamFixture,
+            configurationIssues: [{ source: "TEAM_GRANT", code: "UNKNOWN_PERSISTED_CAPABILITY", capabilityKey: "old.capability", scope: "ALL" }],
+        }} />);
+
         const warning = screen.getByRole("alert");
+        expect(warning).toHaveTextContent(/พบการตั้งค่าสิทธิ์ของทีมที่ต้องตรวจสอบ \(1\)/);
         expect(warning).toHaveTextContent(/อาจใช้กำหนดการเข้าถึงอย่างปลอดภัยไม่ได้/);
-        expect(warning).toHaveTextContent(/ที่ต้องตรวจสอบ \(1\)/);
         expect(screen.getByText("old.capability")).not.toBeVisible();
-
         const disclosure = screen.getByText("รายละเอียดทางเทคนิค");
-        expect(disclosure.tagName).toBe("SUMMARY");
         disclosure.focus();
         expect(disclosure).toHaveFocus();
         fireEvent.click(disclosure);
         expect(screen.getByText("old.capability")).toBeVisible();
-        fireEvent.click(screen.getByRole("button", { name: "หน้าที่ในทีมและสิทธิ์" }));
-        expect(screen.getByRole("button", { name: "เพิ่มหน้าที่" })).toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "สมาชิก" }));
-        expect(screen.getByText("สมชาย ใจดี")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /นำ สมชาย ใจดี ออกจากทีม/ })).toBeInTheDocument();
     });
 
-    it("requires confirmation before disabling a Team and explains retained configuration", () => {
-        renderTeam();
+    it("says that an inactive Team has no effect and offers to enable it", async () => {
+        render(<Harness team={{ ...teamFixture, isActive: false }} />);
 
-        fireEvent.click(screen.getByRole("button", { name: "ปิดใช้งานทีม" }));
-
-        expect(screen.getByRole("alertdialog")).toBeInTheDocument();
-        expect(screen.getByText(/สมาชิกและสิทธิ์ที่ตั้งค่าไว้จะไม่ถูกลบ/)).toBeInTheDocument();
-        expect(screen.getByText(/การเข้าถึงจากทีมจะหยุดใช้งาน/)).toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "ยกเลิก" }));
-        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        expect(screen.getByText(/ทีมนี้ปิดใช้งานอยู่/)).toHaveTextContent("ยังไม่มีผลจนกว่าจะเปิดใช้งานทีมอีกครั้ง");
+        await chooseFromMenu("จัดการทีม ปฏิบัติการ", "เปิดใช้งานทีม");
+        fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "เปิดใช้งาน" }));
+        await waitFor(() => expect(client.apiPatch)
+            .toHaveBeenCalledWith("/api/authorization/administration/teams/11", { isActive: true }));
     });
 
-    it("initializes and clears the parent-owned Add Member query at session boundaries", async () => {
-        const { onDirectoryQueryChange } = renderTeamWithDirectory();
+    it("confirms before disabling a Team, keeps a failure in the dialog, and starts clean next time", async () => {
+        client.apiPatch.mockRejectedValue(new Error("request failed"));
+        render(<Harness />);
 
-        fireEvent.click(screen.getByRole("button", { name: "สมาชิก" }));
-        fireEvent.click(screen.getByRole("button", { name: "เพิ่มสมาชิก" }));
-        expect(screen.getByLabelText("ค้นหาผู้ใช้")).toHaveValue("");
-        expect(onDirectoryQueryChange).toHaveBeenCalledWith("");
+        await chooseFromMenu("จัดการทีม ปฏิบัติการ", "ปิดใช้งานทีม");
+        let dialog = await screen.findByRole("alertdialog");
+        expect(dialog).toHaveTextContent("สมาชิกและสิทธิ์ที่ตั้งค่าไว้จะไม่ถูกลบ แต่การเข้าถึงจากทีมจะหยุดใช้งาน");
+        fireEvent.click(within(dialog).getByRole("button", { name: "ปิดใช้งาน" }));
+        expect(await within(dialog).findByText("ดำเนินการไม่สำเร็จ")).toBeInTheDocument();
+        fireEvent.click(within(dialog).getByRole("button", { name: "ยกเลิก" }));
+        await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
 
-        fireEvent.change(screen.getByLabelText("ค้นหาผู้ใช้"), { target: { value: "suda" } });
-        fireEvent.click(screen.getByText("parent team rerender"));
-        expect(screen.getByLabelText("ค้นหาผู้ใช้")).toHaveValue("suda");
+        await chooseFromMenu("จัดการทีม ปฏิบัติการ", "ปิดใช้งานทีม");
+        dialog = await screen.findByRole("alertdialog");
+        expect(within(dialog).queryByText("ดำเนินการไม่สำเร็จ")).not.toBeInTheDocument();
+    });
 
-        fireEvent.click(screen.getByRole("button", { name: "ปิดแบบฟอร์มเพิ่มสมาชิก" }));
-        const discardDialog = await screen.findByRole("alertdialog");
-        fireEvent.click(within(discardDialog).getByRole("button", { name: "ทิ้งข้อมูล" }));
+    it("edits the Team details without touching the draft", async () => {
+        render(<Harness />);
+        fireEvent.click(screen.getByRole("checkbox", { name: "เพิ่มพนักงาน" }));
+
+        await chooseFromMenu("จัดการทีม ปฏิบัติการ", "แก้ไขข้อมูลทีม");
+        const dialog = await screen.findByRole("dialog");
+        fireEvent.change(within(dialog).getByLabelText("ชื่อทีม"), { target: { value: "ปฏิบัติการกลาง" } });
+        fireEvent.click(within(dialog).getByRole("button", { name: "บันทึกข้อมูล" }));
+
+        await waitFor(() => expect(client.apiPatch).toHaveBeenCalledWith(
+            "/api/authorization/administration/teams/11",
+            { name: "ปฏิบัติการกลาง", description: "ทีมปฏิบัติการ" },
+        ));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+        expect(screen.getByRole("checkbox", { name: "เพิ่มพนักงาน" })).toBeChecked();
+        expect(screen.getByRole("button", { name: "จัดการทีม ปฏิบัติการ" })).toHaveFocus();
+    });
+
+    it("creates, renames, and disables a role", async () => {
+        render(<Harness initialRoleId={21} />);
+
+        click("เพิ่มหน้าที่");
+        let dialog = await screen.findByRole("dialog");
+        fireEvent.change(within(dialog).getByLabelText("ชื่อหน้าที่"), { target: { value: "ผู้ช่วย" } });
+        fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่มหน้าที่" }));
+        await waitFor(() => expect(client.apiPost).toHaveBeenCalledWith(
+            "/api/authorization/administration/teams/11/roles",
+            { key: expect.stringMatching(/^new-role-/), name: "ผู้ช่วย" },
+        ));
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 
-        fireEvent.click(screen.getByRole("button", { name: "เพิ่มสมาชิก" }));
-        expect(screen.getByLabelText("ค้นหาผู้ใช้")).toHaveValue("");
-        expect(onDirectoryQueryChange).toHaveBeenLastCalledWith("");
+        await chooseFromMenu("จัดการหน้าที่ ผู้ดูแลคลัง", "เปลี่ยนชื่อหน้าที่");
+        dialog = await screen.findByRole("dialog");
+        fireEvent.change(within(dialog).getByLabelText("ชื่อหน้าที่"), { target: { value: "หัวหน้าคลัง" } });
+        fireEvent.click(within(dialog).getByRole("button", { name: "บันทึกข้อมูล" }));
+        await waitFor(() => expect(client.apiPatch).toHaveBeenCalledWith(
+            "/api/authorization/administration/teams/11/roles/21",
+            { name: "หัวหน้าคลัง" },
+        ));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+        await chooseFromMenu("จัดการหน้าที่ ผู้ดูแลคลัง", "ปิดใช้งานหน้าที่");
+        dialog = await screen.findByRole("alertdialog");
+        expect(dialog).toHaveTextContent("จะไม่ลบสมาชิกหรือสิทธิ์ของหน้าที่นี้");
+        fireEvent.click(within(dialog).getByRole("button", { name: "ปิดใช้งาน" }));
+        await waitFor(() => expect(client.apiPatch).toHaveBeenLastCalledWith(
+            "/api/authorization/administration/teams/11/roles/21",
+            { isActive: false },
+        ));
+    });
+});
+
+describe("TeamAdministration members", () => {
+    it("opens a member, changes a role at once, and confirms a removal", async () => {
+        render(<Harness />);
+        click("สมาชิก 2");
+
+        click(/^สมชาย ใจดี/);
+        expect(onSelectUser).toHaveBeenCalledWith(7, "สมชาย ใจดี");
+
+        fireEvent.change(screen.getByLabelText("หน้าที่ในทีมของ วราภรณ์ แสงทอง"), { target: { value: "21" } });
+        await waitFor(() => expect(client.apiPatch).toHaveBeenCalledWith(
+            "/api/authorization/administration/teams/11/members/9",
+            { teamRoleId: 21 },
+        ));
+        await waitFor(() => expect(screen.getByRole("button", { name: "เพิ่มสมาชิก" })).toBeEnabled());
+
+        click("นำ สมชาย ใจดี ออกจากทีม");
+        const dialog = await screen.findByRole("alertdialog");
+        expect(client.apiRequest).not.toHaveBeenCalled();
+        fireEvent.click(within(dialog).getByRole("button", { name: "นำออกจากทีม" }));
+        await waitFor(() => expect(client.apiRequest).toHaveBeenCalledWith(
+            "/api/authorization/administration/teams/11/members/7",
+            { method: "DELETE" },
+        ));
     });
 
-    it("keeps a failed Team confirmation error in-session and clears it for the next confirmation", async () => {
-        teamApi.updateTeam.mockRejectedValue(new Error("request failed"));
-        renderTeam();
+    it("shows account and employee state only when it is not normal", () => {
+        const [first, second] = teamFixture.memberships;
+        if (!first || !second) throw new Error("fixture");
+        render(<Harness team={{
+            ...teamFixture,
+            memberships: [first, { ...second, user: { ...second.user, isActive: false, employee: null } }],
+        }} />);
+        click("สมาชิก 2");
 
-        fireEvent.click(screen.getByRole("button", { name: "ปิดใช้งานทีม" }));
-        let confirmation = await screen.findByRole("alertdialog");
-        fireEvent.click(within(confirmation).getByRole("button", { name: "ปิดใช้งาน" }));
-        await waitFor(() => expect(within(confirmation).getByText("ดำเนินการไม่สำเร็จ")).toBeInTheDocument());
+        const [normal, blocked] = screen.getAllByRole("listitem");
+        expect(normal).not.toHaveTextContent(/ปิดใช้งาน$|ใช้งานอยู่|ไม่เชื่อม/);
+        expect(blocked).toHaveTextContent("ไม่เชื่อมกับข้อมูลพนักงาน");
+        expect(within(blocked as HTMLElement).getAllByText("ปิดใช้งาน").length).toBeGreaterThan(0);
+    });
 
-        fireEvent.click(within(confirmation).getByRole("button", { name: "ยกเลิก" }));
-        fireEvent.click(screen.getByRole("button", { name: "ปิดใช้งานทีม" }));
-        confirmation = await screen.findByRole("alertdialog");
-        expect(within(confirmation).queryByText("ดำเนินการไม่สำเร็จ")).not.toBeInTheDocument();
+    it("starts and ends an Add Member session with an empty query", async () => {
+        render(<Harness />);
+        click("สมาชิก 2");
+        click("เพิ่มสมาชิก");
+        expect(screen.getByLabelText("ค้นหาผู้ใช้")).toHaveValue("");
+        fireEvent.change(screen.getByLabelText("ค้นหาผู้ใช้"), { target: { value: "suda" } });
+
+        click("ปิดแบบฟอร์มเพิ่มสมาชิก");
+        fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "ทิ้งข้อมูล" }));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+        click("เพิ่มสมาชิก");
+        expect(screen.getByLabelText("ค้นหาผู้ใช้")).toHaveValue("");
+        expect(onQueryChange).toHaveBeenLastCalledWith("");
     });
 });

@@ -1,42 +1,10 @@
 import { AuthorizationAdministrationApiError } from "./api";
-import type {
-    AuthorizationAdministrationGrantProjectionData,
-    AuthorizationAdministrationOverviewData,
-} from "./types";
-import {
-    getAuthorizationChannelPresentation,
-    getAuthorizationDomainPresentation,
-    getAuthorizationScopePresentation,
-} from "./permission-presentation";
+import { getAuthorizationChannelPresentation } from "./permission-presentation";
 
 export function getAuthorizationChannelLabel(
     channel: "DASHBOARD" | "LIFF_SELF_SERVICE" | "SYSTEM",
 ): string {
     return getAuthorizationChannelPresentation(channel).label;
-}
-
-export function getAuthorizationChannelDescription(
-    channel: "DASHBOARD" | "LIFF_SELF_SERVICE" | "SYSTEM",
-): string {
-    return getAuthorizationChannelPresentation(channel).description;
-}
-
-export function getAuthorizationDomainLabel(domain: string): string {
-    return getAuthorizationDomainPresentation(domain).label;
-}
-
-export function getAuthorizationScopeLabel(
-    scope: string,
-    capabilityKey?: string,
-): string {
-    return getAuthorizationScopePresentation(scope, capabilityKey).label;
-}
-
-export function getAuthorizationScopeDescription(
-    scope: string,
-    capabilityKey?: string,
-): string {
-    return getAuthorizationScopePresentation(scope, capabilityKey).description;
 }
 
 export function getEffectiveAccessStateLabel(
@@ -54,43 +22,36 @@ export function getEffectiveAccessStateLabel(
     }
 }
 
-export const authorizationTabLabels = {
-    teams: "ทีม",
-    users: "ผู้ใช้งาน",
-} as const;
+export const REFRESH_FAILED_AFTER_SAVE =
+    "บันทึกสำเร็จแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ กรุณากดโหลดข้อมูลล่าสุด";
 
-export const teamDetailTabLabels = {
-    details: "รายละเอียด",
-    members: "สมาชิก",
-    roles: "หน้าที่ในทีม",
-    teamGrants: "สิทธิ์ของทีม",
-    roleGrants: "สิทธิ์ของหน้าที่ในทีม",
-} as const;
+const MAX_AFFECTED_NAMES = 5;
 
-export function getReadinessLabel(
-    status: AuthorizationAdministrationOverviewData["capabilities"][number]["administrativeStatus"],
+export function describeAffectedPeople(
+    names: readonly string[],
+    emptyText: string,
 ): string {
-    switch (status) {
-        case "GRANTABLE":
-            return "พร้อมเพิ่มให้ผู้ใช้ ทีม หรือหน้าที่ในทีม";
-        case "POLICY_ACTIVATION_REQUIRED":
-            return "ยังไม่พร้อมให้จัดการ";
-        case "DEFERRED":
-            return "ยังไม่เปิดให้จัดการ";
-    }
+    if (names.length === 0) return emptyText;
+    const shown = names.slice(0, MAX_AFFECTED_NAMES).join(", ");
+    const hidden = names.length - MAX_AFFECTED_NAMES;
+    return `มีผลกับ ${names.length} คน: ${shown}${hidden > 0 ? ` และอีก ${hidden} คน` : ""}`;
 }
 
-export function getGrantStatusLabel(
-    grant: AuthorizationAdministrationGrantProjectionData,
+export function getEmployeeStatusLabel(
+    status: string,
+    deletedAt: Date | string | null,
 ): string {
-    if (grant.validation.status === "VALID") {
-        return grant.capability?.administrativeStatus === "GRANTABLE"
-            ? "ใช้งานได้"
-            : grant.capability?.administrativeStatus === "DEFERRED"
-                ? "ยังไม่เปิดให้จัดการ"
-                : "ต้องตรวจสอบ";
+    if (deletedAt !== null) return "ข้อมูลพนักงานถูกลบ";
+    switch (status) {
+        case "ACTIVE":
+            return "พนักงานใช้งานอยู่";
+        case "INACTIVE":
+            return "พนักงานปิดใช้งาน";
+        case "SUSPENDED":
+            return "พนักงานถูกระงับ";
+        default:
+            return "ต้องตรวจสอบสถานะพนักงาน";
     }
-    return "ต้องตรวจสอบข้อมูลสิทธิ์";
 }
 
 export function getMutationErrorCopy(error: unknown): {
