@@ -66,6 +66,9 @@ vi.mock("@/modules/auth", async (importOriginal) => ({
     changeSystemRole: mocks.changeSystemRole,
 }));
 
+import {
+    authorizationAdministrationEffectiveAccessProvider,
+} from "@/app/_lib/authorization/effective-access";
 import { POST as createTeam } from "@/app/api/authorization/administration/route";
 import { GET as getOverview } from "@/app/api/authorization/administration/route";
 import { PATCH as updateTeam } from "@/app/api/authorization/administration/teams/[id]/route";
@@ -410,7 +413,13 @@ describe("Authorization Administration mutation API boundary", () => {
 
         expect(response.status).toBe(200);
         expect(mocks.requireAdminSession).toHaveBeenCalledOnce();
-        expect(mocks.getOverview).toHaveBeenCalledWith({ userId: 41, systemRole: "ADMIN" });
+        const [principal, dependencies] = mocks.getOverview.mock.calls[0] ?? [];
+        expect(principal).toEqual({ userId: 41, systemRole: "ADMIN" });
+        // Compare identity directly: chai would call the provider's own inspect().
+        expect(
+            dependencies?.effectiveAccessProvider
+                === authorizationAdministrationEffectiveAccessProvider,
+        ).toBe(true);
     });
 
     it("rejects unauthenticated/non-ADMIN callers before the command", async () => {

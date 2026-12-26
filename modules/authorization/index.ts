@@ -123,6 +123,8 @@ export type {
     AuthorizationAdministrationGrantValidation,
     AuthorizationAdministrationGrantValidationCode,
     AuthorizationAdministrationOverview,
+    AuthorizationAdministrationOverviewCapability,
+    AuthorizationAdministrationOverviewQueryDependencies,
     AuthorizationAdministrationPrincipal,
     AuthorizationAdministrationQueryDependencies,
     AuthorizationAdministrationRepository,

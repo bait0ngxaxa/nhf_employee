@@ -34,6 +34,7 @@ const capability = {
     domain: "employee",
     description: "สร้างข้อมูลพนักงาน",
     supportedScopes: ["ALL"],
+    defaultScopes: [],
     supportedChannels: ["DASHBOARD"],
     runtimeAuthorizationMode: "CENTRAL_ONLY",
     administrativeStatus: "GRANTABLE",

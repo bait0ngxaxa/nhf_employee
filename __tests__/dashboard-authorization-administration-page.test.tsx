@@ -4,10 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
     guard: vi.fn(),
     getOverview: vi.fn(),
+    effectiveAccessProvider: { inspect: vi.fn() },
 }));
 
 vi.mock("@/app/dashboard/_lib/route-access", () => ({
     requireDashboardAuthorizationAdministration: mocks.guard,
+}));
+vi.mock("@/app/_lib/authorization/effective-access", () => ({
+    authorizationAdministrationEffectiveAccessProvider: mocks.effectiveAccessProvider,
 }));
 vi.mock("@/modules/authorization", () => ({
     getAuthorizationAdministrationOverview: mocks.getOverview,
@@ -39,10 +43,10 @@ describe("Authorization Administration Dashboard page boundary", () => {
         const page = await AuthorizationAdministrationPage();
 
         expect(mocks.guard).toHaveBeenCalledTimes(1);
-        expect(mocks.getOverview).toHaveBeenCalledWith({
-            userId: 41,
-            systemRole: "ADMIN",
-        });
+        expect(mocks.getOverview).toHaveBeenCalledWith(
+            { userId: 41, systemRole: "ADMIN" },
+            { effectiveAccessProvider: mocks.effectiveAccessProvider },
+        );
         expect(page).toBeTruthy();
     });
 

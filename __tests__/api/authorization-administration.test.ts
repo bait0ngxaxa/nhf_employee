@@ -25,6 +25,9 @@ vi.mock("@/modules/authorization", async (importOriginal) => {
     };
 });
 
+import {
+    authorizationAdministrationEffectiveAccessProvider,
+} from "@/app/_lib/authorization/effective-access";
 import { GET as getOverview } from "@/app/api/authorization/administration/route";
 import { GET as getTeam } from "@/app/api/authorization/administration/teams/[id]/route";
 import { GET as getUser } from "@/app/api/authorization/administration/users/[id]/route";
@@ -107,10 +110,13 @@ describe("Authorization Administration API boundary", () => {
                 },
             },
         });
-        expect(mocks.getOverview).toHaveBeenCalledWith({
-            userId: 41,
-            systemRole: "ADMIN",
-        });
+        const [principal, dependencies] = mocks.getOverview.mock.calls[0] ?? [];
+        expect(principal).toEqual({ userId: 41, systemRole: "ADMIN" });
+        // Compare identity directly: chai would call the provider's own inspect().
+        expect(
+            dependencies?.effectiveAccessProvider
+                === authorizationAdministrationEffectiveAccessProvider,
+        ).toBe(true);
     });
 
     it("does not let a client role parameter bypass the USER boundary", async () => {

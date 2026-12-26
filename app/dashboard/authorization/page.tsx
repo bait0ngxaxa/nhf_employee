@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 
 import {
+    authorizationAdministrationEffectiveAccessProvider,
+} from "@/app/_lib/authorization/effective-access";
+import {
     getAuthorizationAdministrationOverview,
 } from "@/modules/authorization";
 import { AuthorizationAdministrationWorkspace } from "@/modules/authorization/client";
@@ -12,7 +15,9 @@ export const metadata: Metadata = {
 
 export default async function AuthorizationAdministrationPage(): Promise<React.ReactElement> {
     const principal = await requireDashboardAuthorizationAdministration();
-    const overview = await getAuthorizationAdministrationOverview(principal);
+    const overview = await getAuthorizationAdministrationOverview(principal, {
+        effectiveAccessProvider: authorizationAdministrationEffectiveAccessProvider,
+    });
 
     return <AuthorizationAdministrationWorkspace initialOverview={overview} />;
 }

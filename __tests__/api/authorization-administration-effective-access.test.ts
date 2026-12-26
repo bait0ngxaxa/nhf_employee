@@ -10,7 +10,7 @@ import {
 
 import {
     authorizationAdministrationEffectiveAccessProvider,
-} from "@/app/api/authorization/administration/_lib/effective-access";
+} from "@/app/_lib/authorization/effective-access";
 
 function noGrantDecision(capability: CapabilityKey): AuthorizationDecision {
     return {

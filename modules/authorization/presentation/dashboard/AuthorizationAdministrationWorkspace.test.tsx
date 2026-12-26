@@ -16,6 +16,7 @@ const capability = {
     domain: "employee",
     description: "อ่านข้อมูลพนักงาน",
     supportedScopes: ["ALL"],
+    defaultScopes: ["ALL"],
     supportedChannels: ["DASHBOARD"],
     runtimeAuthorizationMode: "CENTRAL_WITH_DEFAULT_POLICY",
     administrativeStatus: "GRANTABLE",

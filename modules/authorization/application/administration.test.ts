@@ -5,6 +5,7 @@ import {
     assertAuthorizationAdministrationAccess,
     AuthorizationAdministrationAccessError,
     buildCapabilityAdministrationCatalog,
+    CAPABILITY_KEYS,
     CAPABILITY_REGISTRY,
     createCapabilityRegistry,
     createAuthorizationResolver,
@@ -325,6 +326,20 @@ function createEffectiveAccessProvider(
     };
 }
 
+function completeEffectiveAccessProvider(
+    omitted?: RegisteredCapabilityKey,
+): AuthorizationAdministrationEffectiveAccessProvider {
+    return createEffectiveAccessProvider(
+        CAPABILITY_KEYS.filter((capability) => capability !== omitted).map((capability) => ({
+            capability,
+            defaultScopes: [],
+            composedScopes: [],
+            effectiveScopes: [],
+            state: "UNAVAILABLE" as const,
+        })),
+    );
+}
+
 describe("Authorization Administration capability catalog", () => {
     it("projects the registry deterministically with explicit runtime/readiness metadata", () => {
         const first = buildCapabilityAdministrationCatalog();
@@ -632,7 +647,7 @@ describe("Authorization Administration read models", () => {
 
         const overview = await getAuthorizationAdministrationOverview(
             ADMIN_PRINCIPAL,
-            { repository },
+            { repository, effectiveAccessProvider: completeEffectiveAccessProvider() },
         );
 
         expect(overview.teams.map(({ id, isActive }) => ({ id, isActive }))).toEqual([
@@ -655,6 +670,26 @@ describe("Authorization Administration read models", () => {
                 ({ administrativeStatus }) => administrativeStatus === "DEFERRED",
             ).length,
         );
+    });
+
+    it("checks access before it derives the default scopes", async () => {
+        const effectiveAccessProvider = completeEffectiveAccessProvider();
+
+        await expect(getAuthorizationAdministrationOverview(
+            { userId: 41, systemRole: "USER" },
+            { repository: emptyRepository(), effectiveAccessProvider },
+        )).rejects.toBeInstanceOf(AuthorizationAdministrationAccessError);
+        expect(effectiveAccessProvider.inspect).not.toHaveBeenCalled();
+    });
+
+    it("fails instead of showing no default when the provider omits a capability", async () => {
+        await expect(getAuthorizationAdministrationOverview(
+            ADMIN_PRINCIPAL,
+            {
+                repository: emptyRepository(),
+                effectiveAccessProvider: completeEffectiveAccessProvider("it.ticket.read"),
+            },
+        )).rejects.toThrow("it.ticket.read");
     });
 
     it("preserves TeamRole ownership, lifecycle state, memberships, and invalid grants", async () => {
