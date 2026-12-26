@@ -22,17 +22,11 @@ const mocks = vi.hoisted(() => ({
     getOverview: vi.fn(),
     createTeam: vi.fn(),
     updateTeam: vi.fn(),
-    addTeamGrant: vi.fn(),
-    removeTeamGrant: vi.fn(),
     addTeamMember: vi.fn(),
     changeTeamMemberRole: vi.fn(),
     removeTeamMember: vi.fn(),
     createTeamRole: vi.fn(),
     updateTeamRole: vi.fn(),
-    addTeamRoleGrant: vi.fn(),
-    removeTeamRoleGrant: vi.fn(),
-    addUserGrant: vi.fn(),
-    removeUserGrant: vi.fn(),
     changeTeamGrants: vi.fn(),
     changeTeamRoleGrants: vi.fn(),
     changeUserGrants: vi.fn(),
@@ -50,17 +44,11 @@ vi.mock("@/modules/authorization", async (importOriginal) => {
         getAuthorizationAdministrationOverview: mocks.getOverview,
         createAuthorizationAdministrationTeam: mocks.createTeam,
         updateAuthorizationAdministrationTeam: mocks.updateTeam,
-        addAuthorizationAdministrationTeamGrant: mocks.addTeamGrant,
-        removeAuthorizationAdministrationTeamGrant: mocks.removeTeamGrant,
         addAuthorizationAdministrationTeamMember: mocks.addTeamMember,
         changeAuthorizationAdministrationTeamMemberRole: mocks.changeTeamMemberRole,
         removeAuthorizationAdministrationTeamMember: mocks.removeTeamMember,
         createAuthorizationAdministrationTeamRole: mocks.createTeamRole,
         updateAuthorizationAdministrationTeamRole: mocks.updateTeamRole,
-        addAuthorizationAdministrationTeamRoleGrant: mocks.addTeamRoleGrant,
-        removeAuthorizationAdministrationTeamRoleGrant: mocks.removeTeamRoleGrant,
-        addAuthorizationAdministrationUserGrant: mocks.addUserGrant,
-        removeAuthorizationAdministrationUserGrant: mocks.removeUserGrant,
         changeAuthorizationAdministrationTeamGrants: mocks.changeTeamGrants,
         changeAuthorizationAdministrationTeamRoleGrants: mocks.changeTeamRoleGrants,
         changeAuthorizationAdministrationUserGrants: mocks.changeUserGrants,
@@ -79,9 +67,7 @@ import { POST as createTeam } from "@/app/api/authorization/administration/route
 import { GET as getOverview } from "@/app/api/authorization/administration/route";
 import { PATCH as updateTeam } from "@/app/api/authorization/administration/teams/[id]/route";
 import {
-    DELETE as removeTeamGrant,
     PATCH as changeTeamGrants,
-    POST as addTeamGrant,
 } from "@/app/api/authorization/administration/teams/[id]/grants/route";
 import {
     POST as addTeamMember,
@@ -97,14 +83,10 @@ import {
     PATCH as updateTeamRole,
 } from "@/app/api/authorization/administration/teams/[id]/roles/[roleId]/route";
 import {
-    DELETE as removeTeamRoleGrant,
     PATCH as changeTeamRoleGrants,
-    POST as addTeamRoleGrant,
 } from "@/app/api/authorization/administration/teams/[id]/roles/[roleId]/grants/route";
 import {
-    DELETE as removeUserGrant,
     PATCH as changeUserGrants,
-    POST as addUserGrant,
 } from "@/app/api/authorization/administration/users/[id]/grants/route";
 import { PATCH as changeSystemRole } from "@/app/api/authorization/administration/users/[id]/system-role/route";
 import { AuthorizationAdministrationAccessError } from "@/modules/authorization";
@@ -173,22 +155,6 @@ const mutationRoutes = [
     },
     {
         method: "POST",
-        path: "/api/authorization/administration/teams/10/grants",
-        body: { capabilityKey: "audit.read", scope: "ALL" },
-        params: { id: "10" },
-        handler: addTeamGrant,
-        command: mocks.addTeamGrant,
-    },
-    {
-        method: "DELETE",
-        path: "/api/authorization/administration/teams/10/grants",
-        body: { capabilityKey: "audit.read", scope: "ALL" },
-        params: { id: "10" },
-        handler: removeTeamGrant,
-        command: mocks.removeTeamGrant,
-    },
-    {
-        method: "POST",
         path: "/api/authorization/administration/teams/10/members",
         body: { userId: 7 },
         params: { id: "10" },
@@ -226,38 +192,6 @@ const mutationRoutes = [
         params: { id: "10", roleId: "20" },
         handler: updateTeamRole,
         command: mocks.updateTeamRole,
-    },
-    {
-        method: "POST",
-        path: "/api/authorization/administration/teams/10/roles/20/grants",
-        body: { capabilityKey: "audit.read", scope: "ALL" },
-        params: { id: "10", roleId: "20" },
-        handler: addTeamRoleGrant,
-        command: mocks.addTeamRoleGrant,
-    },
-    {
-        method: "DELETE",
-        path: "/api/authorization/administration/teams/10/roles/20/grants",
-        body: { capabilityKey: "audit.read", scope: "ALL" },
-        params: { id: "10", roleId: "20" },
-        handler: removeTeamRoleGrant,
-        command: mocks.removeTeamRoleGrant,
-    },
-    {
-        method: "POST",
-        path: "/api/authorization/administration/users/7/grants",
-        body: { capabilityKey: "audit.read", scope: "ALL" },
-        params: { id: "7" },
-        handler: addUserGrant,
-        command: mocks.addUserGrant,
-    },
-    {
-        method: "DELETE",
-        path: "/api/authorization/administration/users/7/grants",
-        body: { capabilityKey: "audit.read", scope: "ALL" },
-        params: { id: "7" },
-        handler: removeUserGrant,
-        command: mocks.removeUserGrant,
     },
     {
         method: "PATCH",
@@ -325,16 +259,6 @@ describe("Authorization Administration mutation API boundary", () => {
         mocks.getOverview.mockResolvedValue({ teams: [] });
         mocks.createTeam.mockResolvedValue({ id: 10, key: "people" });
         mocks.updateTeam.mockResolvedValue({ id: 10, key: "people", isActive: false });
-        mocks.addTeamGrant.mockResolvedValue({
-            teamId: 10,
-            capabilityKey: "audit.read",
-            scope: "ALL",
-        });
-        mocks.removeTeamGrant.mockResolvedValue({
-            teamId: 10,
-            capabilityKey: "audit.read",
-            scope: "ALL",
-        });
         mocks.addTeamMember.mockResolvedValue({
             teamId: 10,
             userId: 7,
@@ -352,28 +276,6 @@ describe("Authorization Administration mutation API boundary", () => {
         });
         mocks.createTeamRole.mockResolvedValue({ id: 20, teamId: 10 });
         mocks.updateTeamRole.mockResolvedValue({ id: 20, teamId: 10 });
-        mocks.addTeamRoleGrant.mockResolvedValue({
-            teamId: 10,
-            teamRoleId: 20,
-            capabilityKey: "audit.read",
-            scope: "ALL",
-        });
-        mocks.removeTeamRoleGrant.mockResolvedValue({
-            teamId: 10,
-            teamRoleId: 20,
-            capabilityKey: "audit.read",
-            scope: "ALL",
-        });
-        mocks.addUserGrant.mockResolvedValue({
-            userId: 7,
-            capabilityKey: "audit.read",
-            scope: "ALL",
-        });
-        mocks.removeUserGrant.mockResolvedValue({
-            userId: 7,
-            capabilityKey: "audit.read",
-            scope: "ALL",
-        });
         mocks.changeTeamGrants.mockResolvedValue(GRANT_CHANGES);
         mocks.changeTeamRoleGrants.mockResolvedValue(GRANT_CHANGES);
         mocks.changeUserGrants.mockResolvedValue(GRANT_CHANGES);
@@ -537,41 +439,6 @@ describe("Authorization Administration mutation API boundary", () => {
         );
     });
 
-    it("uses the [id] segment for Team grant route handlers", async () => {
-        const input = { capabilityKey: "audit.read", scope: "ALL" };
-        const addResponse = await invokeRoute(
-            addTeamGrant,
-            jsonRequest(
-                "/api/authorization/administration/teams/10/grants",
-                "POST",
-                input,
-            ),
-            { id: "10" },
-        );
-        const removeResponse = await invokeRoute(
-            removeTeamGrant,
-            jsonRequest(
-                "/api/authorization/administration/teams/10/grants",
-                "DELETE",
-                input,
-            ),
-            { id: "10" },
-        );
-
-        expect(addResponse.status).toBe(201);
-        expect(removeResponse.status).toBe(200);
-        expect(mocks.addTeamGrant).toHaveBeenCalledWith(
-            expect.any(Object),
-            10,
-            input,
-        );
-        expect(mocks.removeTeamGrant).toHaveBeenCalledWith(
-            expect.any(Object),
-            10,
-            input,
-        );
-    });
-
     it("uses the [id] segment for Team lifecycle updates", async () => {
         const input = { name: "People Operations", isActive: false };
         const response = await invokeRoute(
@@ -641,7 +508,7 @@ describe("Authorization Administration mutation API boundary", () => {
         );
     });
 
-    it("uses the [id] segment for TeamRole and TeamRole grant handlers", async () => {
+    it("uses the [id] segment for TeamRole route handlers", async () => {
         const createResponse = await invokeRoute(
             createTeamRole,
             jsonRequest(
@@ -660,30 +527,9 @@ describe("Authorization Administration mutation API boundary", () => {
             ),
             { id: "10", roleId: "20" },
         );
-        const grantInput = { capabilityKey: "audit.read", scope: "ALL" };
-        const addGrantResponse = await invokeRoute(
-            addTeamRoleGrant,
-            jsonRequest(
-                "/api/authorization/administration/teams/10/roles/20/grants",
-                "POST",
-                grantInput,
-            ),
-            { id: "10", roleId: "20" },
-        );
-        const removeGrantResponse = await invokeRoute(
-            removeTeamRoleGrant,
-            jsonRequest(
-                "/api/authorization/administration/teams/10/roles/20/grants",
-                "DELETE",
-                grantInput,
-            ),
-            { id: "10", roleId: "20" },
-        );
 
         expect(createResponse.status).toBe(201);
         expect(updateResponse.status).toBe(200);
-        expect(addGrantResponse.status).toBe(201);
-        expect(removeGrantResponse.status).toBe(200);
         expect(mocks.createTeamRole).toHaveBeenCalledWith(
             expect.any(Object),
             10,
@@ -694,59 +540,6 @@ describe("Authorization Administration mutation API boundary", () => {
             10,
             20,
             { name: "Team Operator" },
-        );
-        expect(mocks.addTeamRoleGrant).toHaveBeenCalledWith(
-            expect.any(Object),
-            10,
-            20,
-            grantInput,
-        );
-        expect(mocks.removeTeamRoleGrant).toHaveBeenCalledWith(
-            expect.any(Object),
-            10,
-            20,
-            grantInput,
-        );
-    });
-
-    it("uses the [id] segment and exact body for direct User grant handlers", async () => {
-        const input = { capabilityKey: "audit.read", scope: "ALL" };
-        const addResponse = await invokeRoute(
-            addUserGrant,
-            jsonRequest(
-                "/api/authorization/administration/users/7/grants",
-                "POST",
-                input,
-            ),
-            { id: "7" },
-        );
-        const removeResponse = await invokeRoute(
-            removeUserGrant,
-            jsonRequest(
-                "/api/authorization/administration/users/7/grants",
-                "DELETE",
-                input,
-            ),
-            { id: "7" },
-        );
-
-        expect(addResponse.status).toBe(201);
-        expect(removeResponse.status).toBe(200);
-        expect(mocks.addUserGrant).toHaveBeenCalledWith(
-            expect.objectContaining({
-                principal: { userId: ADMIN_USER.id, systemRole: "ADMIN" },
-                userEmail: ADMIN_USER.email,
-            }),
-            7,
-            input,
-        );
-        expect(mocks.removeUserGrant).toHaveBeenCalledWith(
-            expect.objectContaining({
-                principal: { userId: ADMIN_USER.id, systemRole: "ADMIN" },
-                userEmail: ADMIN_USER.email,
-            }),
-            7,
-            input,
         );
     });
 
@@ -775,6 +568,7 @@ describe("Authorization Administration mutation API boundary", () => {
         expect(command).toHaveBeenCalledExactlyOnceWith(
             expect.objectContaining({
                 principal: { userId: ADMIN_USER.id, systemRole: "ADMIN" },
+                userEmail: ADMIN_USER.email,
             }),
             ...targetIds,
             input,
@@ -808,7 +602,7 @@ describe("Authorization Administration mutation API boundary", () => {
     const bodyLimitHeaders = { ...AUTH_MUTATION_HEADERS, origin: "http://localhost" };
 
     it("covers every JSON body mutation route with the body-limit cases", () => {
-        expect(bodyRoutes.length).toBe(16);
+        expect(bodyRoutes.length).toBe(10);
     });
 
     it.each(CONTENT_LENGTH_MODES)(

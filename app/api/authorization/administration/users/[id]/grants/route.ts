@@ -3,11 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { withTrustedMutation } from "@/lib/auth/csrf";
 
 import {
-    addAuthorizationAdministrationUserGrant,
     authorizationCapabilityGrantChangesSchema,
-    authorizationCapabilityGrantSchema,
     changeAuthorizationAdministrationUserGrants,
-    removeAuthorizationAdministrationUserGrant,
 } from "@/modules/authorization";
 import { badRequest, operationFailed } from "@/lib/ssot/http";
 import { parseAdministrationId } from "../../../_lib/route-input";
@@ -36,56 +33,6 @@ async function parseUserGrantRequest(
     if (!body.ok) return body;
     return { ok: true, userId: parsedId.id, body: body.body };
 }
-
-export const POST = withTrustedMutation(async (
-    request: NextRequest,
-    { params }: { readonly params: UserGrantRouteParams },
-): Promise<NextResponse> => {
-    try {
-        const auth = await requireAuthorizationAdministrationApiSession();
-        if (!auth.ok) return auth.response;
-        const route = await parseUserGrantRequest(request, params);
-        if (!route.ok) return route.response;
-        const parsed = authorizationCapabilityGrantSchema.safeParse(route.body);
-        if (!parsed.success) return badRequest({ code: "INVALID_INPUT" });
-        const grant = await addAuthorizationAdministrationUserGrant(
-            buildAuthorizationAdministrationMutationContext(auth, request),
-            route.userId,
-            parsed.data,
-        );
-        return NextResponse.json({ grant }, { status: 201 });
-    } catch (error) {
-        const response = authorizationAdministrationMutationErrorResponse(error);
-        if (response) return response;
-        console.error("Error adding Authorization Administration User grant:", error);
-        return operationFailed(500);
-    }
-});
-
-export const DELETE = withTrustedMutation(async (
-    request: NextRequest,
-    { params }: { readonly params: UserGrantRouteParams },
-): Promise<NextResponse> => {
-    try {
-        const auth = await requireAuthorizationAdministrationApiSession();
-        if (!auth.ok) return auth.response;
-        const route = await parseUserGrantRequest(request, params);
-        if (!route.ok) return route.response;
-        const parsed = authorizationCapabilityGrantSchema.safeParse(route.body);
-        if (!parsed.success) return badRequest({ code: "INVALID_INPUT" });
-        const grant = await removeAuthorizationAdministrationUserGrant(
-            buildAuthorizationAdministrationMutationContext(auth, request),
-            route.userId,
-            parsed.data,
-        );
-        return NextResponse.json({ grant }, { status: 200 });
-    } catch (error) {
-        const response = authorizationAdministrationMutationErrorResponse(error);
-        if (response) return response;
-        console.error("Error removing Authorization Administration User grant:", error);
-        return operationFailed(500);
-    }
-});
 
 export const PATCH = withTrustedMutation(async (
     request: NextRequest,

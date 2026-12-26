@@ -153,20 +153,14 @@ export {
     AUTHORIZATION_ADMINISTRATION_USER_SEARCH_MAX_LENGTH,
 } from "./application/administration-types";
 export {
-    addAuthorizationAdministrationTeamGrant,
     addAuthorizationAdministrationTeamMember,
-    addAuthorizationAdministrationTeamRoleGrant,
-    addAuthorizationAdministrationUserGrant,
     changeAuthorizationAdministrationTeamGrants,
     changeAuthorizationAdministrationTeamMemberRole,
     changeAuthorizationAdministrationTeamRoleGrants,
     changeAuthorizationAdministrationUserGrants,
     createAuthorizationAdministrationTeam,
     createAuthorizationAdministrationTeamRole,
-    removeAuthorizationAdministrationTeamGrant,
     removeAuthorizationAdministrationTeamMember,
-    removeAuthorizationAdministrationTeamRoleGrant,
-    removeAuthorizationAdministrationUserGrant,
     updateAuthorizationAdministrationTeam,
     updateAuthorizationAdministrationTeamRole,
 } from "./application/administration-mutations";
@@ -176,7 +170,6 @@ export type {
 export {
     addAuthorizationTeamMemberSchema,
     authorizationCapabilityGrantChangesSchema,
-    authorizationCapabilityGrantSchema,
     changeAuthorizationTeamMemberRoleSchema,
     createAuthorizationTeamRoleSchema,
     createAuthorizationTeamSchema,
@@ -186,7 +179,6 @@ export {
 export type {
     AddAuthorizationTeamMemberInput,
     AuthorizationCapabilityGrantChangesInput,
-    AuthorizationCapabilityGrantInput,
     ChangeAuthorizationTeamMemberRoleInput,
     CreateAuthorizationTeamInput,
     CreateAuthorizationTeamRoleInput,
@@ -201,11 +193,8 @@ export type {
     AuthorizationAdministrationMutationMembership,
     AuthorizationAdministrationMutationRepository,
     AuthorizationAdministrationMutationTeam,
-    AuthorizationAdministrationMutationTeamGrant,
     AuthorizationAdministrationMutationTeamRole,
-    AuthorizationAdministrationMutationTeamRoleGrant,
     AuthorizationAdministrationMutationUser,
-    AuthorizationAdministrationMutationUserGrant,
 } from "./application/administration-mutation-types";
 export {
     AUTHORIZATION_PRODUCTION_REQUIRED_MIGRATIONS,

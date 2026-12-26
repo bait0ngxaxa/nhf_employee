@@ -67,11 +67,6 @@ export function getMutationErrorCopy(error: unknown): {
                 title: "ผู้ใช้อยู่ในทีมนี้แล้ว",
                 description: "ตรวจสอบรายชื่อสมาชิกปัจจุบันก่อนเพิ่มอีกครั้ง",
             };
-        case "DUPLICATE_GRANT":
-            return {
-                title: "มีสิทธิ์เพิ่มเติมนี้อยู่แล้ว",
-                description: "ข้อมูลอาจเปลี่ยนโดยผู้มีสิทธิ์จัดการสิทธิ์คนอื่น กรุณาโหลดข้อมูลใหม่",
-            };
         case "TEAM_ROLE_TEAM_MISMATCH":
             return {
                 title: "หน้าที่นี้ไม่อยู่ในทีมที่เลือก",

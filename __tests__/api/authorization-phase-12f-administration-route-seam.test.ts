@@ -13,17 +13,11 @@ const mocks = vi.hoisted(() => ({
     searchUsers: vi.fn(),
     createTeam: vi.fn(),
     updateTeam: vi.fn(),
-    addTeamGrant: vi.fn(),
-    removeTeamGrant: vi.fn(),
     addTeamMember: vi.fn(),
     changeTeamMemberRole: vi.fn(),
     removeTeamMember: vi.fn(),
     createTeamRole: vi.fn(),
     updateTeamRole: vi.fn(),
-    addTeamRoleGrant: vi.fn(),
-    removeTeamRoleGrant: vi.fn(),
-    addUserGrant: vi.fn(),
-    removeUserGrant: vi.fn(),
     changeTeamGrants: vi.fn(),
     changeTeamRoleGrants: vi.fn(),
     changeUserGrants: vi.fn(),
@@ -47,19 +41,12 @@ vi.mock("@/modules/authorization", async (importOriginal) => {
         searchAuthorizationAdministrationUsers: mocks.searchUsers,
         createAuthorizationAdministrationTeam: mocks.createTeam,
         updateAuthorizationAdministrationTeam: mocks.updateTeam,
-        addAuthorizationAdministrationTeamGrant: mocks.addTeamGrant,
-        removeAuthorizationAdministrationTeamGrant: mocks.removeTeamGrant,
         addAuthorizationAdministrationTeamMember: mocks.addTeamMember,
         changeAuthorizationAdministrationTeamMemberRole:
             mocks.changeTeamMemberRole,
         removeAuthorizationAdministrationTeamMember: mocks.removeTeamMember,
         createAuthorizationAdministrationTeamRole: mocks.createTeamRole,
         updateAuthorizationAdministrationTeamRole: mocks.updateTeamRole,
-        addAuthorizationAdministrationTeamRoleGrant: mocks.addTeamRoleGrant,
-        removeAuthorizationAdministrationTeamRoleGrant:
-            mocks.removeTeamRoleGrant,
-        addAuthorizationAdministrationUserGrant: mocks.addUserGrant,
-        removeAuthorizationAdministrationUserGrant: mocks.removeUserGrant,
         changeAuthorizationAdministrationTeamGrants: mocks.changeTeamGrants,
         changeAuthorizationAdministrationTeamRoleGrants: mocks.changeTeamRoleGrants,
         changeAuthorizationAdministrationUserGrants: mocks.changeUserGrants,
@@ -73,8 +60,6 @@ import {
     PATCH as updateTeam,
 } from "@/app/api/authorization/administration/teams/[id]/route";
 import {
-    POST as addTeamGrant,
-    DELETE as removeTeamGrant,
     PATCH as changeTeamGrants,
 } from "@/app/api/authorization/administration/teams/[id]/grants/route";
 import {
@@ -91,8 +76,6 @@ import {
     PATCH as updateTeamRole,
 } from "@/app/api/authorization/administration/teams/[id]/roles/[roleId]/route";
 import {
-    POST as addTeamRoleGrant,
-    DELETE as removeTeamRoleGrant,
     PATCH as changeTeamRoleGrants,
 } from "@/app/api/authorization/administration/teams/[id]/roles/[roleId]/grants/route";
 import {
@@ -102,8 +85,6 @@ import {
     GET as getAdministrationUser,
 } from "@/app/api/authorization/administration/users/[id]/route";
 import {
-    POST as addUserGrant,
-    DELETE as removeUserGrant,
     PATCH as changeUserGrants,
 } from "@/app/api/authorization/administration/users/[id]/grants/route";
 
@@ -166,17 +147,11 @@ describe("Phase 12F direct Authorization Administration route seams", () => {
         mocks.searchUsers.mockResolvedValue([{ id: 7 }]);
         mocks.createTeam.mockResolvedValue({ id: 10 });
         mocks.updateTeam.mockResolvedValue({ id: 10 });
-        mocks.addTeamGrant.mockResolvedValue({ teamId: 10 });
-        mocks.removeTeamGrant.mockResolvedValue({ teamId: 10 });
         mocks.addTeamMember.mockResolvedValue({ teamId: 10, userId: 7 });
         mocks.changeTeamMemberRole.mockResolvedValue({ teamId: 10, userId: 7 });
         mocks.removeTeamMember.mockResolvedValue({ teamId: 10, userId: 7 });
         mocks.createTeamRole.mockResolvedValue({ id: 20, teamId: 10 });
         mocks.updateTeamRole.mockResolvedValue({ id: 20, teamId: 10 });
-        mocks.addTeamRoleGrant.mockResolvedValue({ teamRoleId: 20 });
-        mocks.removeTeamRoleGrant.mockResolvedValue({ teamRoleId: 20 });
-        mocks.addUserGrant.mockResolvedValue({ userId: 7 });
-        mocks.removeUserGrant.mockResolvedValue({ userId: 7 });
         mocks.changeTeamGrants.mockResolvedValue({ added: [], removed: [], unchanged: [] });
         mocks.changeTeamRoleGrants.mockResolvedValue({ added: [], removed: [], unchanged: [] });
         mocks.changeUserGrants.mockResolvedValue({ added: [], removed: [], unchanged: [] });
@@ -208,22 +183,6 @@ describe("Phase 12F direct Authorization Administration route seams", () => {
                     "/api/authorization/administration/teams/10",
                     "PATCH",
                     { name: "People Operations", isActive: true },
-                ),
-                params({ id: "10" }),
-            ),
-            addTeamGrant(
-                jsonRequest(
-                    "/api/authorization/administration/teams/10/grants",
-                    "POST",
-                    GRANT_INPUT,
-                ),
-                params({ id: "10" }),
-            ),
-            removeTeamGrant(
-                jsonRequest(
-                    "/api/authorization/administration/teams/10/grants",
-                    "DELETE",
-                    GRANT_INPUT,
                 ),
                 params({ id: "10" }),
             ),
@@ -266,38 +225,6 @@ describe("Phase 12F direct Authorization Administration route seams", () => {
                 ),
                 params({ id: "10", roleId: "20" }),
             ),
-            addTeamRoleGrant(
-                jsonRequest(
-                    "/api/authorization/administration/teams/10/roles/20/grants",
-                    "POST",
-                    GRANT_INPUT,
-                ),
-                params({ id: "10", roleId: "20" }),
-            ),
-            removeTeamRoleGrant(
-                jsonRequest(
-                    "/api/authorization/administration/teams/10/roles/20/grants",
-                    "DELETE",
-                    GRANT_INPUT,
-                ),
-                params({ id: "10", roleId: "20" }),
-            ),
-            addUserGrant(
-                jsonRequest(
-                    "/api/authorization/administration/users/7/grants",
-                    "POST",
-                    GRANT_INPUT,
-                ),
-                params({ id: "7" }),
-            ),
-            removeUserGrant(
-                jsonRequest(
-                    "/api/authorization/administration/users/7/grants",
-                    "DELETE",
-                    GRANT_INPUT,
-                ),
-                params({ id: "7" }),
-            ),
             changeTeamGrants(
                 jsonRequest(
                     "/api/authorization/administration/teams/10/grants",
@@ -325,18 +252,11 @@ describe("Phase 12F direct Authorization Administration route seams", () => {
         ]);
 
         expect(responses.map((response) => response.status)).toEqual([
-            200, 200, 200, 200, 201, 200, 201, 200, 201,
-            200, 200, 201, 200, 201, 200, 201, 200,
+            200, 200, 200, 200, 201, 200, 201,
+            200, 200, 201, 200,
             200, 200, 200,
         ]);
         expect(mocks.buildUserContext).toHaveBeenCalled();
-        expect(mocks.addUserGrant).toHaveBeenCalledWith(
-            expect.objectContaining({
-                principal: { userId: ADMIN_SESSION_USER.id, systemRole: "ADMIN" },
-            }),
-            7,
-            GRANT_INPUT,
-        );
         for (const [command, targetIds] of [
             [mocks.changeTeamGrants, [10]],
             [mocks.changeTeamRoleGrants, [10, 20]],
@@ -350,13 +270,6 @@ describe("Phase 12F direct Authorization Administration route seams", () => {
                 GRANT_CHANGES_INPUT,
             );
         }
-        expect(mocks.removeUserGrant).toHaveBeenCalledWith(
-            expect.objectContaining({
-                principal: { userId: ADMIN_SESSION_USER.id, systemRole: "ADMIN" },
-            }),
-            7,
-            GRANT_INPUT,
-        );
     });
 
     it("denies a persisted USER through the server boundary even with target/admin input", async () => {

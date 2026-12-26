@@ -315,16 +315,6 @@ export function createAuthorizationAdministrationMutationRepository():
             });
         },
 
-        async findTeamGrant(tx, teamId, capabilityKey, scope) {
-            const row = await tx.teamCapabilityGrant.findUnique({
-                where: {
-                    teamId_capabilityKey_scope: { teamId, capabilityKey, scope },
-                },
-                select: TEAM_GRANT_SELECT,
-            });
-            return row === null ? null : projectTeamGrant(row);
-        },
-
         async createTeamGrant(tx, input) {
             const row = await tx.teamCapabilityGrant.create({
                 data: input,
@@ -341,20 +331,6 @@ export function createAuthorizationAdministrationMutationRepository():
                 select: TEAM_GRANT_SELECT,
             });
             return projectTeamGrant(row);
-        },
-
-        async findTeamRoleGrant(tx, teamRoleId, capabilityKey, scope) {
-            const row = await tx.teamRoleCapabilityGrant.findUnique({
-                where: {
-                    teamRoleId_capabilityKey_scope: {
-                        teamRoleId,
-                        capabilityKey,
-                        scope,
-                    },
-                },
-                select: TEAM_ROLE_GRANT_SELECT,
-            });
-            return row === null ? null : projectTeamRoleGrant(row);
         },
 
         async createTeamRoleGrant(tx, input) {
@@ -381,16 +357,6 @@ export function createAuthorizationAdministrationMutationRepository():
                 select: TEAM_ROLE_GRANT_SELECT,
             });
             return projectTeamRoleGrant(row);
-        },
-
-        async findUserGrant(tx, userId, capabilityKey, scope) {
-            const row = await tx.userCapabilityGrant.findUnique({
-                where: {
-                    userId_capabilityKey_scope: { userId, capabilityKey, scope },
-                },
-                select: { userId: true, capabilityKey: true, scope: true },
-            });
-            return row;
         },
 
         async createUserGrant(tx, input) {

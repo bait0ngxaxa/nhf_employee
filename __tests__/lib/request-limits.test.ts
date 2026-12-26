@@ -18,8 +18,9 @@ import {
     updateEmployeeSchema,
 } from "@/modules/employee";
 import {
+    CAPABILITY_REGISTRY,
     addAuthorizationTeamMemberSchema,
-    authorizationCapabilityGrantSchema,
+    authorizationCapabilityGrantChangesSchema,
     changeAuthorizationTeamMemberRoleSchema,
     createAuthorizationTeamRoleSchema,
     createAuthorizationTeamSchema,
@@ -119,8 +120,10 @@ describe("request body limit derivations", () => {
             }],
             ["authorization member", addAuthorizationTeamMemberSchema, { userId: MAX_INT, teamRoleId: MAX_INT }],
             ["authorization member role", changeAuthorizationTeamMemberRoleSchema, { teamRoleId: MAX_INT }],
-            ["authorization grant", authorizationCapabilityGrantSchema, {
-                capabilityKey: "a".repeat(191), scope: "a".repeat(191),
+            ["authorization grant batch", authorizationCapabilityGrantChangesSchema, {
+                add: CAPABILITY_REGISTRY.definitions.flatMap(({ key, scopes }) =>
+                    scopes.map((scope) => ({ capabilityKey: key, scope }))),
+                remove: [],
             }],
             ["IT triage", triageITTicketBodySchema, {
                 priority: "P0", reason: THAI(500), categoryId: 2147483647,
