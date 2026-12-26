@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import useSWR, { type KeyedMutator } from "swr";
+import { useCallback, useMemo } from "react";
+import useSWR, { useSWRConfig, type KeyedMutator } from "swr";
 
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { API_ROUTES } from "@/lib/ssot/routes";
@@ -21,15 +21,16 @@ export interface AuthorizationAdministrationDataState {
     readonly overview: AuthorizationAdministrationOverviewData | undefined;
     readonly overviewError: Error | undefined;
     readonly overviewLoading: boolean;
-    readonly refreshOverview: KeyedMutator<AuthorizationAdministrationOverviewData>;
+    /** Rejects when the reload failed; SWR itself resolves and only sets the error. */
+    readonly refreshOverview: () => Promise<void>;
     readonly team: AuthorizationAdministrationTeamDetailData | undefined;
     readonly teamError: Error | undefined;
     readonly teamLoading: boolean;
-    readonly refreshTeam: KeyedMutator<AuthorizationAdministrationTeamDetailData>;
+    readonly refreshTeam: () => Promise<void>;
     readonly user: AuthorizationAdministrationUserDetailData | undefined;
     readonly userError: Error | undefined;
     readonly userLoading: boolean;
-    readonly refreshUser: KeyedMutator<AuthorizationAdministrationUserDetailData>;
+    readonly refreshUser: () => Promise<void>;
     readonly directoryUsers: readonly AuthorizationAdministrationUserSummaryData[] | undefined;
     readonly directoryError: Error | undefined;
     readonly directoryLoading: boolean;
@@ -47,6 +48,7 @@ export function useAuthorizationAdministrationData({
     readonly selectedUserId: number | null;
     readonly userSearchQuery: string;
 }): AuthorizationAdministrationDataState {
+    const { cache } = useSWRConfig();
     const overviewState = useSWR<AuthorizationAdministrationOverviewData>(
         API_ROUTES.authorizationAdministration.overview,
         fetchOverview,
@@ -108,19 +110,43 @@ export function useAuthorizationAdministrationData({
         },
     );
 
+    const reload = useCallback(async (
+        key: string,
+        mutate: () => Promise<unknown>,
+    ): Promise<void> => {
+        await mutate();
+        const error: unknown = cache.get(key)?.error;
+        if (error) throw error;
+    }, [cache]);
+    const { mutate: mutateOverview } = overviewState;
+    const { mutate: mutateTeam } = teamState;
+    const { mutate: mutateUser } = userState;
+    const refreshOverview = useCallback(
+        () => reload(API_ROUTES.authorizationAdministration.overview, mutateOverview),
+        [mutateOverview, reload],
+    );
+    const refreshTeam = useCallback(async (): Promise<void> => {
+        if (selectedTeamId === null) return;
+        await reload(API_ROUTES.authorizationAdministration.teamById(selectedTeamId), mutateTeam);
+    }, [mutateTeam, reload, selectedTeamId]);
+    const refreshUser = useCallback(async (): Promise<void> => {
+        if (selectedUserId === null) return;
+        await reload(API_ROUTES.authorizationAdministration.userById(selectedUserId), mutateUser);
+    }, [mutateUser, reload, selectedUserId]);
+
     return {
         overview: overviewState.data,
         overviewError: overviewState.error,
         overviewLoading: overviewState.isLoading,
-        refreshOverview: overviewState.mutate,
+        refreshOverview,
         team: teamState.data,
         teamError: teamState.error,
         teamLoading: selectedTeamId !== null && teamState.isLoading,
-        refreshTeam: teamState.mutate,
+        refreshTeam,
         user: userState.data,
         userError: userState.error,
         userLoading: selectedUserId !== null && userState.isLoading,
-        refreshUser: userState.mutate,
+        refreshUser,
         directoryUsers: directoryState.data,
         directoryError: directoryState.error,
         directoryLoading: directoryState.isLoading,

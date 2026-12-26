@@ -3,6 +3,7 @@ import type { RegisteredCapabilityKey } from "../../registry";
 import type {
     AuthorizationAdministrationGrantProjectionData,
     AuthorizationAdministrationOverviewData,
+    AuthorizationAdministrationTeamDetailData,
 } from "./types";
 
 /** Fixtures shared by the presentation tests. */
@@ -79,3 +80,51 @@ export function overviewFixture(
         },
     };
 }
+
+const timestamps = {
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-02T00:00:00.000Z",
+} as const;
+
+function memberFixture(
+    userId: number,
+    name: string,
+    teamRoleId: number | null,
+): AuthorizationAdministrationTeamDetailData["memberships"][number] {
+    return {
+        teamId: 11,
+        userId,
+        teamRoleId,
+        teamRole: null,
+        user: {
+            id: userId,
+            name,
+            email: `user${userId}@example.com`,
+            role: "USER",
+            isActive: true,
+            deletedAt: null,
+            employee: { id: userId, displayName: name, status: "ACTIVE", deletedAt: null },
+        },
+    };
+}
+
+/** A Team with one active role held by the first of its two members. */
+export const teamFixture: AuthorizationAdministrationTeamDetailData = {
+    id: 11,
+    key: "operations",
+    name: "ปฏิบัติการ",
+    description: "ทีมปฏิบัติการ",
+    isActive: true,
+    ...timestamps,
+    roleCount: 2,
+    membershipCount: 2,
+    teamGrantCount: 1,
+    roles: [
+        { id: 21, teamId: 11, key: "operator", name: "ผู้ดูแลคลัง", isActive: true, ...timestamps, membershipCount: 1, grantCount: 0 },
+        { id: 22, teamId: 11, key: "former", name: "หน้าที่เดิม", isActive: false, ...timestamps, membershipCount: 0, grantCount: 0 },
+    ],
+    memberships: [memberFixture(7, "สมชาย ใจดี", 21), memberFixture(9, "วราภรณ์ แสงทอง", null)],
+    teamGrants: [{ ...grantFixture("stock.request.process"), teamId: 11 }],
+    teamRoleGrants: [],
+    configurationIssues: [],
+};
