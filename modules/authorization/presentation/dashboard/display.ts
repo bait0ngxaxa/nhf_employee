@@ -93,6 +93,38 @@ export function getGrantStatusLabel(
     return "ต้องตรวจสอบข้อมูลสิทธิ์";
 }
 
+export const REFRESH_FAILED_AFTER_SAVE =
+    "บันทึกสำเร็จแล้ว แต่โหลดข้อมูลล่าสุดไม่สำเร็จ กรุณากดโหลดข้อมูลล่าสุด";
+
+const MAX_AFFECTED_NAMES = 5;
+
+export function describeAffectedPeople(
+    names: readonly string[],
+    emptyText: string,
+): string {
+    if (names.length === 0) return emptyText;
+    const shown = names.slice(0, MAX_AFFECTED_NAMES).join(", ");
+    const hidden = names.length - MAX_AFFECTED_NAMES;
+    return `มีผลกับ ${names.length} คน: ${shown}${hidden > 0 ? ` และอีก ${hidden} คน` : ""}`;
+}
+
+export function getEmployeeStatusLabel(
+    status: string,
+    deletedAt: Date | string | null,
+): string {
+    if (deletedAt !== null) return "ข้อมูลพนักงานถูกลบ";
+    switch (status) {
+        case "ACTIVE":
+            return "พนักงานใช้งานอยู่";
+        case "INACTIVE":
+            return "พนักงานปิดใช้งาน";
+        case "SUSPENDED":
+            return "พนักงานถูกระงับ";
+        default:
+            return "ต้องตรวจสอบสถานะพนักงาน";
+    }
+}
+
 export function getMutationErrorCopy(error: unknown): {
     readonly title: string;
     readonly description: string;

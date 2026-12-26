@@ -42,7 +42,7 @@ import type {
     AuthorizationCapabilityGrantInput,
 } from "../types";
 
-function FormError({ error }: { readonly error: unknown }): React.ReactElement {
+export function FormError({ error }: { readonly error: unknown }): React.ReactElement {
     const copy = getMutationErrorCopy(error);
     const requestId = getRequestId(error);
     return (

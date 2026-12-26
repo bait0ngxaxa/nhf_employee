@@ -16,6 +16,9 @@ vi.mock("@/lib/client/api-client", () => ({
 }));
 
 import {
+    changeTeamGrants,
+    changeTeamRoleGrants,
+    changeUserGrants,
     changeUserSystemRole,
     removeTeamGrant,
     removeTeamRoleGrant,
@@ -23,6 +26,11 @@ import {
 } from "./api";
 
 const grant = { capabilityKey: "routine.task.read", scope: "OWN" } as const;
+
+const changes = {
+    add: [{ capabilityKey: "stock.request.read", scope: "ALL" }],
+    remove: [{ capabilityKey: "routine.task.read", scope: "ALL" }],
+};
 
 describe("Authorization Administration presentation API adapter", () => {
     beforeEach(() => {
@@ -60,6 +68,19 @@ describe("Authorization Administration presentation API adapter", () => {
             "/api/authorization/administration/users/7/grants",
             { method: "DELETE", data: grant },
         );
+    });
+
+    it.each([
+        ["Team", () => changeTeamGrants(11, changes), "/api/authorization/administration/teams/11/grants"],
+        ["TeamRole", () => changeTeamRoleGrants(11, 21, changes), "/api/authorization/administration/teams/11/roles/21/grants"],
+        ["User", () => changeUserGrants(7, changes), "/api/authorization/administration/users/7/grants"],
+    ])("sends every %s change in one PATCH", async (_target, send, route) => {
+        const result = { added: changes.add, removed: changes.remove, unchanged: [] };
+        mocks.apiPatch.mockResolvedValue({ success: true, data: { changes: result }, status: 200, requestId: "req-batch" });
+
+        await expect(send()).resolves.toEqual(result);
+        expect(mocks.apiPatch).toHaveBeenCalledTimes(1);
+        expect(mocks.apiPatch).toHaveBeenCalledWith(route, changes);
     });
 
     it("uses the dedicated system-role route", async () => {

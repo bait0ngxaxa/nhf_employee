@@ -11,6 +11,7 @@ import type {
     AuthorizationAdministrationUserSummary,
 } from "../../application/administration-types";
 import type {
+    AuthorizationAdministrationGrantChanges,
     AuthorizationAdministrationMutationMembership,
     AuthorizationAdministrationMutationTeam,
     AuthorizationAdministrationMutationTeamGrant,
@@ -20,6 +21,7 @@ import type {
 } from "../../application/administration-mutation-types";
 import type {
     AddAuthorizationTeamMemberInput,
+    AuthorizationCapabilityGrantChangesInput,
     AuthorizationCapabilityGrantInput,
     ChangeAuthorizationTeamMemberRoleInput,
     CreateAuthorizationTeamInput,
@@ -79,6 +81,9 @@ export type AuthorizationAdministrationEffectiveAccessSummaryData = Clientize<
     AuthorizationAdministrationEffectiveAccessSummary
 >;
 
+export type AuthorizationAdministrationGrantChangesData = Clientize<
+    AuthorizationAdministrationGrantChanges
+>;
 export type AuthorizationAdministrationMutationTeamData = Clientize<
     AuthorizationAdministrationMutationTeam
 >;
@@ -100,6 +105,7 @@ export type AuthorizationAdministrationMutationUserGrantData = Clientize<
 
 export type {
     AddAuthorizationTeamMemberInput,
+    AuthorizationCapabilityGrantChangesInput,
     AuthorizationCapabilityGrantInput,
     ChangeAuthorizationTeamMemberRoleInput,
     CreateAuthorizationTeamInput,

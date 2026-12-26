@@ -10,6 +10,7 @@ import { API_ROUTES } from "@/lib/ssot/routes";
 
 import type {
     AddAuthorizationTeamMemberInput,
+    AuthorizationAdministrationGrantChangesData,
     AuthorizationAdministrationMutationMembershipData,
     AuthorizationAdministrationMutationTeamData,
     AuthorizationAdministrationMutationTeamGrantData,
@@ -21,6 +22,7 @@ import type {
     AuthorizationAdministrationTeamDetailData,
     AuthorizationAdministrationUserDetailData,
     AuthorizationAdministrationUserSummaryData,
+    AuthorizationCapabilityGrantChangesInput,
     AuthorizationCapabilityGrantInput,
     ChangeSystemRoleInput,
     ChangeAuthorizationTeamMemberRoleInput,
@@ -180,6 +182,41 @@ export async function removeMember(
         method: "DELETE",
     });
     return (await readEnvelope(response)).membership;
+}
+
+async function patchGrants(
+    route: string,
+    changes: AuthorizationCapabilityGrantChangesInput,
+): Promise<AuthorizationAdministrationGrantChangesData> {
+    const response = await apiPatch<{
+        readonly changes: AuthorizationAdministrationGrantChangesData;
+    }>(route, { add: changes.add, remove: changes.remove });
+    return (await readEnvelope(response)).changes;
+}
+
+export function changeTeamGrants(
+    teamId: number,
+    changes: AuthorizationCapabilityGrantChangesInput,
+): Promise<AuthorizationAdministrationGrantChangesData> {
+    return patchGrants(API_ROUTES.authorizationAdministration.teamGrants(teamId), changes);
+}
+
+export function changeTeamRoleGrants(
+    teamId: number,
+    roleId: number,
+    changes: AuthorizationCapabilityGrantChangesInput,
+): Promise<AuthorizationAdministrationGrantChangesData> {
+    return patchGrants(
+        API_ROUTES.authorizationAdministration.teamRoleGrants(teamId, roleId),
+        changes,
+    );
+}
+
+export function changeUserGrants(
+    userId: number,
+    changes: AuthorizationCapabilityGrantChangesInput,
+): Promise<AuthorizationAdministrationGrantChangesData> {
+    return patchGrants(API_ROUTES.authorizationAdministration.userGrants(userId), changes);
 }
 
 export async function addTeamGrant(
