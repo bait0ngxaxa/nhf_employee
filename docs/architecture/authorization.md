@@ -140,7 +140,7 @@ Models are in `prisma/schema.prisma`: `Team`, `TeamRole`, `TeamMembership`, and 
 
 Commands are in `application/administration-mutations.ts`. Each one runs in a serializable transaction, checks again that the actor is an active `ADMIN` with an active Employee, validates the grant against the registry, and writes the audit entry in the same transaction. If the audit write fails, the change is rolled back. Every mutating route uses the trusted-mutation guard.
 
-The batch command (`PATCH` on the three grant paths) adds and removes grants of one Team, TeamRole or User in one transaction, so a permission set is never left partly changed. It has ensure semantics: a grant that is already present, or already absent, is returned as `unchanged` with no write and no audit entry, and a repeated request is safe. Every real change gets its own audit entry. One invalid item rejects the whole batch. The administration screen saves only through this command; [its design](../engineering/permission-administration.md) is in Thai.
+The batch command (`PATCH` on the three grant paths) is the only way to change grants through the API. It adds and removes grants of one Team, TeamRole or User in one transaction, so a permission set is never left partly changed. It has ensure semantics: a grant that is already present, or already absent, is returned as `unchanged` with no write and no audit entry, and a repeated request is safe. Every real change gets its own audit entry. One invalid item rejects the whole batch. The administration screen saves through this command; [its design](../engineering/permission-administration.md) is in Thai.
 
 Activating a Team or role, or changing a membership, validates the stored grants it would switch on before it takes effect.
 
