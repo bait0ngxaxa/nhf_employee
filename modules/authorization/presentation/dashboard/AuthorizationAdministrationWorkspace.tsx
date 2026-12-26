@@ -132,7 +132,7 @@ function WorkspaceContent({ initialOverview }: WorkspaceProps): ReactElement {
     };
 
     return (
-        <div className="@container space-y-5">
+        <div className="@container space-y-5 [&_:is(button,input,select)]:scroll-mb-32">
             <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-b border-border-subtle pb-5">
                 <WorkspaceHeading asset="authorization-administration" className="self-center">
                     <h1 data-page-heading tabIndex={-1} className="text-2xl font-semibold tracking-tight text-content-heading sm:text-3xl">

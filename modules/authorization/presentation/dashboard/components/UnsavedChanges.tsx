@@ -87,9 +87,11 @@ export function UnsavedChangesProvider({
     return (
         <UnsavedChangesContext.Provider value={value}>
             {children}
+            {/* The negative offsets mirror the bottom padding of <main> in
+                DashboardLayoutClient: sticky is measured from inside that padding. */}
             <div
                 ref={setBarSlot}
-                className="sticky bottom-0 z-20 -mx-4 -mb-5 mt-5 sm:-mx-6 sm:-mb-7 sm:mt-7 xl:-mx-8"
+                className="sticky -bottom-4 lg:-bottom-6 2xl:-bottom-8 z-20 -mx-4 -mb-5 mt-5 sm:-mx-6 sm:-mb-7 sm:mt-7 xl:-mx-8"
             />
             <AlertDialog
                 open={pending !== null}
