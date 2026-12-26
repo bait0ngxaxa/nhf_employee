@@ -9,6 +9,8 @@ import {
 } from "@/lib/db/transaction";
 import { lockEmployeeRows, lockUserRows } from "@/lib/db/row-locks";
 
+import { AUTHORIZATION_SCOPES } from "../contracts";
+import { CAPABILITY_KEYS } from "../registry";
 import {
     assertAuthorizationAdministrationAccess,
 } from "./administration";
@@ -16,6 +18,7 @@ import {
     buildCapabilityAdministrationCatalog,
 } from "./administration-catalog";
 import type {
+    AuthorizationAdministrationGrantChanges,
     AuthorizationAdministrationMutationActor,
     AuthorizationAdministrationMutationActorState,
     AuthorizationAdministrationMutationContext,
@@ -29,7 +32,9 @@ import type {
 } from "./administration-mutation-types";
 import {
     addAuthorizationTeamMemberSchema,
+    authorizationCapabilityGrantChangesSchema,
     authorizationCapabilityGrantSchema,
+    capabilityGrantIdentity,
     changeAuthorizationTeamMemberRoleSchema,
     createAuthorizationTeamRoleSchema,
     createAuthorizationTeamSchema,
@@ -37,6 +42,7 @@ import {
     updateAuthorizationTeamRoleSchema,
     updateAuthorizationTeamSchema,
     type AddAuthorizationTeamMemberInput,
+    type AuthorizationCapabilityGrantChangesInput,
     type AuthorizationCapabilityGrantInput,
     type ChangeAuthorizationTeamMemberRoleInput,
     type CreateAuthorizationTeamInput,
@@ -59,6 +65,38 @@ import { authorizationAdministrationMutationRepository } from "../infrastructure
 export interface AuthorizationAdministrationMutationDependencies {
     readonly repository?: AuthorizationAdministrationMutationRepository;
     readonly transactionRunner?: AuthorizationAdministrationMutationTransactionRunner;
+}
+
+interface PersistedGrant {
+    readonly capabilityKey: string;
+    readonly scope: string;
+}
+
+/** The persistence and audit parts of a grant batch that differ per target. */
+interface GrantChangeTarget<TGrant extends PersistedGrant> {
+    readonly entityType: "Team" | "TeamRole" | "User";
+    readonly entityId: number;
+    readonly addAction: AuditAction;
+    readonly removeAction: AuditAction;
+    readonly auditMetadata: Readonly<Record<string, number>>;
+    requireTarget(
+        tx: Prisma.TransactionClient,
+        repository: AuthorizationAdministrationMutationRepository,
+    ): Promise<unknown>;
+    list(
+        tx: Prisma.TransactionClient,
+        repository: AuthorizationAdministrationMutationRepository,
+    ): Promise<readonly TGrant[]>;
+    create(
+        tx: Prisma.TransactionClient,
+        repository: AuthorizationAdministrationMutationRepository,
+        grant: ValidatedCapabilityGrant,
+    ): Promise<TGrant>;
+    delete(
+        tx: Prisma.TransactionClient,
+        repository: AuthorizationAdministrationMutationRepository,
+        grant: TGrant,
+    ): Promise<TGrant>;
 }
 
 type MutationCallback<T> = (
@@ -587,6 +625,104 @@ function grantSnapshot(
         };
 }
 
+const CAPABILITY_ORDER: ReadonlyMap<string, number> = new Map(
+    CAPABILITY_KEYS.map((key, index) => [key, index] as const),
+);
+
+function compareInRegistryOrder(
+    left: ValidatedCapabilityGrant,
+    right: ValidatedCapabilityGrant,
+): number {
+    return (CAPABILITY_ORDER.get(left.capabilityKey) ?? 0)
+        - (CAPABILITY_ORDER.get(right.capabilityKey) ?? 0)
+        || AUTHORIZATION_SCOPES.indexOf(left.scope)
+        - AUTHORIZATION_SCOPES.indexOf(right.scope);
+}
+
+function toGrantInput(grant: PersistedGrant): AuthorizationCapabilityGrantInput {
+    return { capabilityKey: grant.capabilityKey, scope: grant.scope };
+}
+
+/**
+ * Applies additions and removals to one target in one transaction.
+ *
+ * Ensure semantics: adding a grant that exists, or removing one that does not,
+ * is reported as `unchanged`, with no write, no audit entry and no error. A
+ * request that is repeated after a lost response therefore succeeds with
+ * everything in `unchanged`.
+ */
+async function changeCapabilityGrants<TGrant extends PersistedGrant>(
+    context: AuthorizationAdministrationMutationContext,
+    input: unknown,
+    source: "TEAM" | "TEAM_ROLE" | "USER",
+    target: GrantChangeTarget<TGrant>,
+    dependencies: AuthorizationAdministrationMutationDependencies,
+): Promise<AuthorizationAdministrationGrantChanges> {
+    const data: AuthorizationCapabilityGrantChangesInput = parseMutationInput(
+        authorizationCapabilityGrantChangesSchema,
+        input,
+    );
+    const additions = data.add
+        .map((grant) => validateOrdinaryGrant(grant, source))
+        .sort(compareInRegistryOrder);
+    const removals = data.remove
+        .map((grant) => validateOrdinaryGrant(grant, source))
+        .sort(compareInRegistryOrder);
+
+    // The callback can run again after a retry, so it owns all of its state.
+    return runMutation(context, dependencies, async (tx, repository, actor) => {
+        await target.requireTarget(tx, repository);
+        const existing = new Map(
+            (await target.list(tx, repository)).map((grant) => [
+                capabilityGrantIdentity(grant),
+                grant,
+            ] as const),
+        );
+        const added: AuthorizationCapabilityGrantInput[] = [];
+        const removed: AuthorizationCapabilityGrantInput[] = [];
+        const unchanged: AuthorizationCapabilityGrantInput[] = [];
+        const appendGrantAudit = (
+            action: AuditAction,
+            before: PersistedGrant | null,
+            after: PersistedGrant | null,
+            grant: PersistedGrant,
+        ): Promise<void> => appendAuthorizationAudit(
+            tx,
+            actor,
+            action,
+            target.entityType,
+            target.entityId,
+            mutationDetails(
+                grantSnapshot(before),
+                grantSnapshot(after),
+                { ...target.auditMetadata, ...toGrantInput(grant) },
+            ),
+        );
+
+        for (const removal of removals) {
+            const current = existing.get(capabilityGrantIdentity(removal));
+            if (current === undefined) {
+                unchanged.push(toGrantInput(removal));
+                continue;
+            }
+            const grant = await target.delete(tx, repository, current);
+            await appendGrantAudit(target.removeAction, grant, null, grant);
+            removed.push(toGrantInput(grant));
+        }
+        for (const addition of additions) {
+            if (existing.has(capabilityGrantIdentity(addition))) {
+                unchanged.push(toGrantInput(addition));
+                continue;
+            }
+            const grant = await target.create(tx, repository, addition);
+            await appendGrantAudit(target.addAction, null, grant, grant);
+            added.push(toGrantInput(grant));
+        }
+
+        return { added, removed, unchanged };
+    });
+}
+
 export async function createAuthorizationAdministrationTeam(
     context: AuthorizationAdministrationMutationContext,
     input: unknown,
@@ -1096,4 +1232,76 @@ export async function removeAuthorizationAdministrationUserGrant(
         );
         return removed;
     });
+}
+
+/** Changes the grants of one Team atomically; see `changeCapabilityGrants` for its ensure semantics. */
+export async function changeAuthorizationAdministrationTeamGrants(
+    context: AuthorizationAdministrationMutationContext,
+    teamId: number,
+    input: unknown,
+    dependencies: AuthorizationAdministrationMutationDependencies = {},
+): Promise<AuthorizationAdministrationGrantChanges> {
+    assertTargetId(teamId, "Team identifier");
+    return changeCapabilityGrants(context, input, "TEAM", {
+        entityType: "Team",
+        entityId: teamId,
+        addAction: "TEAM_CAPABILITY_GRANT_UPDATE",
+        removeAction: "TEAM_CAPABILITY_GRANT_UPDATE",
+        auditMetadata: { teamId },
+        requireTarget: (tx, repository) => requireTeam(tx, repository, teamId),
+        list: (tx, repository) => repository.listTeamGrants(tx, teamId),
+        create: (tx, repository, grant) => repository.createTeamGrant(tx, { teamId, ...grant }),
+        delete: (tx, repository, grant) => repository.deleteTeamGrant(tx, grant),
+    }, dependencies);
+}
+
+/** Changes the grants of one TeamRole atomically; see `changeCapabilityGrants` for its ensure semantics. */
+export async function changeAuthorizationAdministrationTeamRoleGrants(
+    context: AuthorizationAdministrationMutationContext,
+    teamId: number,
+    teamRoleId: number,
+    input: unknown,
+    dependencies: AuthorizationAdministrationMutationDependencies = {},
+): Promise<AuthorizationAdministrationGrantChanges> {
+    assertTargetId(teamId, "Team identifier");
+    assertTargetId(teamRoleId, "TeamRole identifier");
+    return changeCapabilityGrants(context, input, "TEAM_ROLE", {
+        entityType: "TeamRole",
+        entityId: teamRoleId,
+        addAction: "TEAM_ROLE_CAPABILITY_GRANT_UPDATE",
+        removeAction: "TEAM_ROLE_CAPABILITY_GRANT_UPDATE",
+        auditMetadata: { teamId, teamRoleId },
+        requireTarget: (tx, repository) => requireTeamRoleInTeam(tx, repository, teamId, teamRoleId),
+        list: (tx, repository) => repository.listTeamRoleGrants(tx, teamRoleId),
+        create: async (tx, repository, grant) => {
+            const created = await repository.createTeamRoleGrant(tx, { teamRoleId, teamId, ...grant });
+            assertTeamRoleGrantOrigin(created, teamId, teamRoleId);
+            return created;
+        },
+        delete: (tx, repository, grant) => {
+            assertTeamRoleGrantOrigin(grant, teamId, teamRoleId);
+            return repository.deleteTeamRoleGrant(tx, grant);
+        },
+    }, dependencies);
+}
+
+/** Changes the direct grants of one User atomically; see `changeCapabilityGrants` for its ensure semantics. */
+export async function changeAuthorizationAdministrationUserGrants(
+    context: AuthorizationAdministrationMutationContext,
+    userId: number,
+    input: unknown,
+    dependencies: AuthorizationAdministrationMutationDependencies = {},
+): Promise<AuthorizationAdministrationGrantChanges> {
+    assertTargetId(userId, "User identifier");
+    return changeCapabilityGrants(context, input, "USER", {
+        entityType: "User",
+        entityId: userId,
+        addAction: "USER_CAPABILITY_GRANT_ADD",
+        removeAction: "USER_CAPABILITY_GRANT_REMOVE",
+        auditMetadata: { userId },
+        requireTarget: (tx, repository) => requireUser(tx, repository, userId),
+        list: (tx, repository) => repository.listUserGrants(tx, userId),
+        create: (tx, repository, grant) => repository.createUserGrant(tx, { userId, ...grant }),
+        delete: (tx, repository, grant) => repository.deleteUserGrant(tx, grant),
+    }, dependencies);
 }

@@ -4,7 +4,9 @@ import { withTrustedMutation } from "@/lib/auth/csrf";
 
 import {
     addAuthorizationAdministrationUserGrant,
+    authorizationCapabilityGrantChangesSchema,
     authorizationCapabilityGrantSchema,
+    changeAuthorizationAdministrationUserGrants,
     removeAuthorizationAdministrationUserGrant,
 } from "@/modules/authorization";
 import { badRequest, operationFailed } from "@/lib/ssot/http";
@@ -81,6 +83,31 @@ export const DELETE = withTrustedMutation(async (
         const response = authorizationAdministrationMutationErrorResponse(error);
         if (response) return response;
         console.error("Error removing Authorization Administration User grant:", error);
+        return operationFailed(500);
+    }
+});
+
+export const PATCH = withTrustedMutation(async (
+    request: NextRequest,
+    { params }: { readonly params: UserGrantRouteParams },
+): Promise<NextResponse> => {
+    try {
+        const auth = await requireAuthorizationAdministrationApiSession();
+        if (!auth.ok) return auth.response;
+        const route = await parseUserGrantRequest(request, params);
+        if (!route.ok) return route.response;
+        const parsed = authorizationCapabilityGrantChangesSchema.safeParse(route.body);
+        if (!parsed.success) return badRequest({ code: "INVALID_INPUT" });
+        const changes = await changeAuthorizationAdministrationUserGrants(
+            buildAuthorizationAdministrationMutationContext(auth, request),
+            route.userId,
+            parsed.data,
+        );
+        return NextResponse.json({ changes }, { status: 200 });
+    } catch (error) {
+        const response = authorizationAdministrationMutationErrorResponse(error);
+        if (response) return response;
+        console.error("Error changing Authorization Administration User grants:", error);
         return operationFailed(500);
     }
 });

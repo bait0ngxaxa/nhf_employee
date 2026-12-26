@@ -18,7 +18,10 @@ import {
     addAuthorizationAdministrationTeamMember,
     addAuthorizationAdministrationTeamRoleGrant,
     addAuthorizationAdministrationUserGrant,
+    changeAuthorizationAdministrationTeamGrants,
     changeAuthorizationAdministrationTeamMemberRole,
+    changeAuthorizationAdministrationTeamRoleGrants,
+    changeAuthorizationAdministrationUserGrants,
     createAuthorizationAdministrationTeam,
     createAuthorizationAdministrationTeamRole,
     removeAuthorizationAdministrationTeamGrant,
@@ -144,6 +147,7 @@ function repository(
         listTeamGrants: vi.fn().mockResolvedValue([]),
         listTeamRoleGrantsForTeam: vi.fn().mockResolvedValue([]),
         listTeamRoleGrants: vi.fn().mockResolvedValue([]),
+        listUserGrants: vi.fn().mockResolvedValue([]),
         findTeamGrant: method(),
         createTeamGrant: method(),
         deleteTeamGrant: method(),
@@ -1545,5 +1549,220 @@ describe("Phase 10B Authorization Administration commands", () => {
         ).resolves.toEqual(grant);
         expect(repo.findTeamGrant).toHaveBeenCalled();
         expect(deleteTeamGrant).toHaveBeenCalledWith(TX, grant);
+    });
+});
+
+describe("Authorization Administration grant batches", () => {
+    const AUDIT = { capabilityKey: "audit.read", scope: "ALL" };
+    const PROCESS = { capabilityKey: "stock.request.process", scope: "ALL" };
+    const MANAGE = { capabilityKey: "it.ticket.manage", scope: "ALL" };
+    const echo = () => vi.fn(async (_tx: unknown, grant: unknown) => grant);
+
+    beforeEach(() => {
+        vi.restoreAllMocks();
+        auditAppendMock.mockReset().mockResolvedValue(undefined);
+        lockUserRowsMock.mockReset().mockResolvedValue(undefined);
+        lockEmployeeRowsMock.mockReset().mockResolvedValue(undefined);
+    });
+
+    const targets = [
+        {
+            label: "Team",
+            ids: { teamId: 10 },
+            entity: { entityType: "Team", entityId: 10 },
+            addAction: "TEAM_CAPABILITY_GRANT_UPDATE",
+            removeAction: "TEAM_CAPABILITY_GRANT_UPDATE",
+            list: "listTeamGrants",
+            create: "createTeamGrant",
+            remove: "deleteTeamGrant",
+            change: (input: unknown, deps: AuthorizationAdministrationMutationDependencies) =>
+                changeAuthorizationAdministrationTeamGrants(ADMIN_CONTEXT, 10, input, deps),
+        },
+        {
+            label: "TeamRole",
+            ids: { teamId: 10, teamRoleId: 20 },
+            entity: { entityType: "TeamRole", entityId: 20 },
+            addAction: "TEAM_ROLE_CAPABILITY_GRANT_UPDATE",
+            removeAction: "TEAM_ROLE_CAPABILITY_GRANT_UPDATE",
+            list: "listTeamRoleGrants",
+            create: "createTeamRoleGrant",
+            remove: "deleteTeamRoleGrant",
+            change: (input: unknown, deps: AuthorizationAdministrationMutationDependencies) =>
+                changeAuthorizationAdministrationTeamRoleGrants(ADMIN_CONTEXT, 10, 20, input, deps),
+        },
+        {
+            label: "User",
+            ids: { userId: 7 },
+            entity: { entityType: "User", entityId: 7 },
+            addAction: "USER_CAPABILITY_GRANT_ADD",
+            removeAction: "USER_CAPABILITY_GRANT_REMOVE",
+            list: "listUserGrants",
+            create: "createUserGrant",
+            remove: "deleteUserGrant",
+            change: (input: unknown, deps: AuthorizationAdministrationMutationDependencies) =>
+                changeAuthorizationAdministrationUserGrants(ADMIN_CONTEXT, 7, input, deps),
+        },
+    ] as const;
+
+    function batchRepository(
+        overrides: Partial<AuthorizationAdministrationMutationRepository> = {},
+    ): AuthorizationAdministrationMutationRepository {
+        return repository({
+            findTeamById: vi.fn().mockResolvedValue(team()),
+            findTeamRoleById: vi.fn().mockResolvedValue(role()),
+            findUserById: vi.fn().mockResolvedValue({ id: 7 }),
+            ...overrides,
+        });
+    }
+
+    it.each(targets)("applies a mixed batch to a $label, removals first, in registry order", async (target) => {
+        const create = echo();
+        const remove = echo();
+        const list = vi.fn().mockResolvedValue([
+            { ...target.ids, ...AUDIT },
+            { ...target.ids, ...PROCESS },
+        ]);
+        const repo = batchRepository({
+            [target.list]: list,
+            [target.create]: create,
+            [target.remove]: remove,
+        });
+        const analytics = { capabilityKey: "it.analytics.read", scope: "ALL" };
+
+        const result = await target.change({
+            add: [analytics, MANAGE],
+            remove: [AUDIT, PROCESS],
+        }, dependencies(repo));
+
+        expect(result).toEqual({
+            added: [MANAGE, analytics],
+            removed: [PROCESS, AUDIT],
+            unchanged: [],
+        });
+        expect(list).toHaveBeenCalledTimes(1);
+        expect(remove.mock.calls.map(([, grant]) => grant)).toEqual([
+            { ...target.ids, ...PROCESS },
+            { ...target.ids, ...AUDIT },
+        ]);
+        expect(create.mock.calls.map(([, grant]) => grant)).toEqual([
+            { ...target.ids, ...MANAGE },
+            { ...target.ids, ...analytics },
+        ]);
+        expect(Math.max(...remove.mock.invocationCallOrder))
+            .toBeLessThan(Math.min(...create.mock.invocationCallOrder));
+
+        const base = {
+            ...target.entity,
+            userId: 1,
+            userEmail: "admin@example.com",
+            ipAddress: "203.0.113.10",
+            userAgent: "phase-10b-test",
+        };
+        const removal = (grant: typeof AUDIT) => ({
+            ...base,
+            action: target.removeAction,
+            details: {
+                before: { present: true, ...grant },
+                after: { present: false },
+                metadata: { ...target.ids, ...grant },
+            },
+        });
+        const addition = (grant: typeof AUDIT) => ({
+            ...base,
+            action: target.addAction,
+            details: {
+                before: { present: false },
+                after: { present: true, ...grant },
+                metadata: { ...target.ids, ...grant },
+            },
+        });
+        expect(auditAppendMock.mock.calls.map(([, entry]) => entry)).toEqual([
+            removal(PROCESS),
+            removal(AUDIT),
+            addition(MANAGE),
+            addition(analytics),
+        ]);
+    });
+
+    it.each(targets)("reports a repeated $label batch as unchanged without a write or an audit", async (target) => {
+        const create = echo();
+        const remove = echo();
+        const repo = batchRepository({
+            [target.list]: vi.fn().mockResolvedValue([{ ...target.ids, ...MANAGE }]),
+            [target.create]: create,
+            [target.remove]: remove,
+        });
+
+        await expect(target.change({ add: [MANAGE], remove: [AUDIT] }, dependencies(repo)))
+            .resolves.toEqual({ added: [], removed: [], unchanged: [AUDIT, MANAGE] });
+        expect(create).not.toHaveBeenCalled();
+        expect(remove).not.toHaveBeenCalled();
+        expect(auditAppendMock).not.toHaveBeenCalled();
+    });
+
+    it.each(targets)("rejects a whole $label batch for one invalid item before any repository call", async (target) => {
+        const repo = batchRepository();
+        const runner = vi.fn();
+        const deps = dependencies(repo, runner);
+
+        await expect(target.change(
+            { add: [MANAGE, { capabilityKey: "audit.read", scope: "OWN" }], remove: [] },
+            deps,
+        )).rejects.toMatchObject({ code: "UNSUPPORTED_SCOPE" });
+        await expect(target.change(
+            { add: [MANAGE], remove: [{ capabilityKey: "audit.unknown", scope: "ALL" }] },
+            deps,
+        )).rejects.toMatchObject({ code: "UNKNOWN_CAPABILITY" });
+
+        expect(runner).not.toHaveBeenCalled();
+        for (const method of Object.values(repo)) {
+            expect(method).not.toHaveBeenCalled();
+        }
+    });
+
+    it("rejects TEAM scope on a User", async () => {
+        await expect(changeAuthorizationAdministrationUserGrants(
+            ADMIN_CONTEXT,
+            7,
+            { add: [{ capabilityKey: "audit.read", scope: "TEAM" }], remove: [] },
+            dependencies(batchRepository()),
+        )).rejects.toMatchObject({ code: "UNSUPPORTED_SCOPE" });
+    });
+
+    it("rejects a role of another Team before it reads or writes grants", async () => {
+        const repo = batchRepository({
+            findTeamRoleById: vi.fn().mockResolvedValue(role({ teamId: 11 })),
+        });
+
+        await expect(changeAuthorizationAdministrationTeamRoleGrants(
+            ADMIN_CONTEXT,
+            10,
+            20,
+            { add: [AUDIT], remove: [] },
+            dependencies(repo),
+        )).rejects.toMatchObject({ code: "TEAM_ROLE_TEAM_MISMATCH" });
+        expect(repo.listTeamRoleGrants).not.toHaveBeenCalled();
+        expect(repo.createTeamRoleGrant).not.toHaveBeenCalled();
+        expect(auditAppendMock).not.toHaveBeenCalled();
+    });
+
+    it("returns only the result of the last attempt when the transaction is retried", async () => {
+        const repo = batchRepository({
+            listUserGrants: vi.fn()
+                .mockResolvedValueOnce([userGrant()])
+                .mockResolvedValueOnce([]),
+            createUserGrant: echo() as AuthorizationAdministrationMutationRepository["createUserGrant"],
+            deleteUserGrant: echo() as AuthorizationAdministrationMutationRepository["deleteUserGrant"],
+        });
+
+        await expect(changeAuthorizationAdministrationUserGrants(
+            ADMIN_CONTEXT,
+            7,
+            { add: [MANAGE], remove: [AUDIT] },
+            dependencies(repo, async (callback) => {
+                await callback(TX);
+                return callback(TX);
+            }),
+        )).resolves.toEqual({ added: [MANAGE], removed: [], unchanged: [AUDIT] });
     });
 });

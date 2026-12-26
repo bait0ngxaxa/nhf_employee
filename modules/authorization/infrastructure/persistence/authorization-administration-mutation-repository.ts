@@ -307,6 +307,14 @@ export function createAuthorizationAdministrationMutationRepository():
             return rows.map(projectTeamRoleGrant);
         },
 
+        async listUserGrants(tx, userId) {
+            return tx.userCapabilityGrant.findMany({
+                where: { userId },
+                orderBy: [{ capabilityKey: "asc" }, { scope: "asc" }],
+                select: { userId: true, capabilityKey: true, scope: true },
+            });
+        },
+
         async findTeamGrant(tx, teamId, capabilityKey, scope) {
             const row = await tx.teamCapabilityGrant.findUnique({
                 where: {

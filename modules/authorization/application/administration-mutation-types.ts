@@ -1,5 +1,6 @@
 import type { EmployeeStatus, Prisma } from "@prisma/client";
 
+import type { AuthorizationCapabilityGrantInput } from "./administration-mutation-schemas";
 import type { AuthorizationAdministrationPrincipal } from "./administration-types";
 
 export interface AuthorizationAdministrationMutationContext {
@@ -76,6 +77,13 @@ export interface AuthorizationAdministrationMutationUserGrant {
     readonly userId: number;
     readonly capabilityKey: string;
     readonly scope: string;
+}
+
+export interface AuthorizationAdministrationGrantChanges {
+    readonly added: readonly AuthorizationCapabilityGrantInput[];
+    readonly removed: readonly AuthorizationCapabilityGrantInput[];
+    /** Requested changes that the target already satisfied. */
+    readonly unchanged: readonly AuthorizationCapabilityGrantInput[];
 }
 
 export interface AuthorizationAdministrationMutationRepository {
@@ -185,6 +193,10 @@ export interface AuthorizationAdministrationMutationRepository {
         tx: Prisma.TransactionClient,
         teamRoleId: number,
     ): Promise<readonly AuthorizationAdministrationMutationTeamRoleGrant[]>;
+    listUserGrants(
+        tx: Prisma.TransactionClient,
+        userId: number,
+    ): Promise<readonly AuthorizationAdministrationMutationUserGrant[]>;
     findTeamGrant(
         tx: Prisma.TransactionClient,
         teamId: number,
