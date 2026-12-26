@@ -58,7 +58,7 @@ things live in `app/` on purpose because they need several modules at once:
 
 - `app/_lib/auth/current-user.ts` builds the `/api/auth/me` projection from
   Auth, Employee and the feature modules.
-- `app/api/authorization/administration/_lib/effective-access.ts` binds each
+- `app/_lib/authorization/effective-access.ts` binds each
   module's access inspector to the Authorization administration screen.
 - Employee routes bind the Leave and Auth implementations into Employee
   (see [Cross-module exceptions](#cross-module-exceptions)).

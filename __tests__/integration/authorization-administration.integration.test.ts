@@ -9,6 +9,9 @@ import {
     addAuthorizationAdministrationTeamMember,
     addAuthorizationAdministrationTeamRoleGrant,
     addAuthorizationAdministrationUserGrant,
+    changeAuthorizationAdministrationTeamGrants,
+    changeAuthorizationAdministrationTeamRoleGrants,
+    changeAuthorizationAdministrationUserGrants,
     createAuthorizationAdministrationTeam,
     createAuthorizationAdministrationTeamRole,
     removeAuthorizationAdministrationTeamMember,
@@ -341,6 +344,133 @@ describe.sequential("Phase 10B authorization administration with real MySQL", ()
                 { isActive: false },
             ),
         ).resolves.toMatchObject({ isActive: false });
+    });
+
+    it("applies one mixed grant batch per target and the resolver sees the result", async () => {
+        const context = mutationContext(await createUser("batch-admin", Role.ADMIN));
+        const member = await createUser("batch-member");
+        const holder = await createUser("batch-holder");
+        const team = await createAuthorizationAdministrationTeam(
+            context,
+            { key: `${TEST_PREFIX}-batch-team`, name: "Batch team" },
+        );
+        const role = await createAuthorizationAdministrationTeamRole(
+            context,
+            team.id,
+            { key: "operator", name: "Operator" },
+        );
+        await addAuthorizationAdministrationTeamMember(
+            context,
+            team.id,
+            { userId: member.id, teamRoleId: role.id },
+        );
+        const audit = { capabilityKey: "audit.read", scope: "ALL" };
+        const manage = { capabilityKey: "it.ticket.manage", scope: "ALL" };
+        const analytics = { capabilityKey: "it.analytics.read", scope: "ALL" };
+        const process = { capabilityKey: "stock.request.process", scope: "ALL" };
+        await addAuthorizationAdministrationTeamGrant(context, team.id, audit);
+        await addAuthorizationAdministrationTeamRoleGrant(context, team.id, role.id, analytics);
+        await addAuthorizationAdministrationUserGrant(context, holder.id, audit);
+
+        await expect(changeAuthorizationAdministrationTeamGrants(
+            context,
+            team.id,
+            { add: [manage], remove: [audit] },
+        )).resolves.toEqual({ added: [manage], removed: [audit], unchanged: [] });
+        await expect(changeAuthorizationAdministrationTeamRoleGrants(
+            context,
+            team.id,
+            role.id,
+            { add: [process], remove: [analytics] },
+        )).resolves.toEqual({ added: [process], removed: [analytics], unchanged: [] });
+        await expect(changeAuthorizationAdministrationUserGrants(
+            context,
+            holder.id,
+            { add: [manage], remove: [audit] },
+        )).resolves.toEqual({ added: [manage], removed: [audit], unchanged: [] });
+
+        const keys = [audit, manage, analytics, process].map(({ capabilityKey }) => capabilityKey);
+        const memberDecisions = await authorization.resolveMany(userActor(member.id), keys);
+        expect(memberDecisions.get("audit.read")?.allowed).toBe(false);
+        expect(memberDecisions.get("it.analytics.read")?.allowed).toBe(false);
+        expect(memberDecisions.get("it.ticket.manage")).toMatchObject({
+            allowed: true,
+            grants: [{ source: { type: "TEAM", teamId: team.id } }],
+        });
+        expect(memberDecisions.get("stock.request.process")).toMatchObject({
+            allowed: true,
+            grants: [{ source: { type: "TEAM_ROLE", teamId: team.id, teamRoleId: role.id } }],
+        });
+        const holderDecisions = await authorization.resolveMany(userActor(holder.id), keys);
+        expect(holderDecisions.get("audit.read")?.allowed).toBe(false);
+        expect(holderDecisions.get("it.ticket.manage")).toMatchObject({
+            allowed: true,
+            grants: [{ source: { type: "USER", userId: holder.id } }],
+        });
+    });
+
+    it("keeps neither the additions nor the removals of a batch when the audit append fails", async () => {
+        const admin = await createUser("batch-rollback-admin", Role.ADMIN);
+        const target = await createUser("batch-rollback-target");
+        await prisma.userCapabilityGrant.create({
+            data: { userId: target.id, capabilityKey: "audit.read", scope: "ALL" },
+        });
+
+        await expect(changeAuthorizationAdministrationUserGrants(
+            { ...mutationContext(admin), userAgent: "x".repeat(70_000) },
+            target.id,
+            {
+                add: [{ capabilityKey: "it.ticket.manage", scope: "ALL" }],
+                remove: [{ capabilityKey: "audit.read", scope: "ALL" }],
+            },
+        )).rejects.toBeDefined();
+
+        await expect(prisma.userCapabilityGrant.findMany({
+            where: { userId: target.id },
+            select: { capabilityKey: true, scope: true },
+        })).resolves.toEqual([{ capabilityKey: "audit.read", scope: "ALL" }]);
+    });
+
+    it("lets two administrators send the same batch at once with one audit entry per change", async () => {
+        const first = await createUser("batch-race-first", Role.ADMIN);
+        const second = await createUser("batch-race-second", Role.ADMIN);
+        const target = await createUser("batch-race-target");
+        const audit = { capabilityKey: "audit.read", scope: "ALL" };
+        const added = [
+            { capabilityKey: "it.ticket.manage", scope: "ALL" },
+            { capabilityKey: "it.analytics.read", scope: "ALL" },
+        ];
+        await prisma.userCapabilityGrant.create({ data: { userId: target.id, ...audit } });
+
+        const results = await Promise.all([first, second].map((admin) =>
+            changeAuthorizationAdministrationUserGrants(
+                mutationContext(admin),
+                target.id,
+                { add: added, remove: [audit] },
+            )));
+
+        expect(results.map((result) => result.added.length + result.removed.length).sort())
+            .toEqual([0, 3]);
+        expect(results.map((result) => result.unchanged.length).sort()).toEqual([0, 3]);
+        const grants = await prisma.userCapabilityGrant.findMany({
+            where: { userId: target.id },
+            select: { capabilityKey: true, scope: true },
+        });
+        expect(grants).toHaveLength(2);
+        expect(grants).toEqual(expect.arrayContaining(added));
+        const audits = await prisma.auditLog.findMany({
+            where: {
+                entityType: "User",
+                entityId: target.id,
+                userId: { in: [first.id, second.id] },
+            },
+            select: { action: true },
+        });
+        expect(audits.map(({ action }) => action).sort()).toEqual([
+            "USER_CAPABILITY_GRANT_ADD",
+            "USER_CAPABILITY_GRANT_ADD",
+            "USER_CAPABILITY_GRANT_REMOVE",
+        ]);
     });
 
     it("rolls back a Team mutation when strict audit append fails", async () => {

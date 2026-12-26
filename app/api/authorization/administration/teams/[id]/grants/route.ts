@@ -4,7 +4,9 @@ import { withTrustedMutation } from "@/lib/auth/csrf";
 
 import {
     addAuthorizationAdministrationTeamGrant,
+    authorizationCapabilityGrantChangesSchema,
     authorizationCapabilityGrantSchema,
+    changeAuthorizationAdministrationTeamGrants,
     removeAuthorizationAdministrationTeamGrant,
 } from "@/modules/authorization";
 import { badRequest, operationFailed } from "@/lib/ssot/http";
@@ -74,6 +76,34 @@ export const DELETE = withTrustedMutation(async (
         const response = authorizationAdministrationMutationErrorResponse(error);
         if (response) return response;
         console.error("Error removing Authorization Administration Team grant:", error);
+        return operationFailed(500);
+    }
+});
+
+export const PATCH = withTrustedMutation(async (
+    request: NextRequest,
+    { params }: { readonly params: TeamGrantRouteParams },
+): Promise<NextResponse> => {
+    try {
+        const auth = await requireAuthorizationAdministrationApiSession();
+        if (!auth.ok) return auth.response;
+        const { id: rawTeamId } = await params;
+        const parsedTeamId = parseAdministrationId(rawTeamId);
+        if (!parsedTeamId.ok) return parsedTeamId.response;
+        const body = await readAuthorizationAdministrationJsonBody(request);
+        if (!body.ok) return body.response;
+        const parsed = authorizationCapabilityGrantChangesSchema.safeParse(body.body);
+        if (!parsed.success) return badRequest({ code: "INVALID_INPUT" });
+        const changes = await changeAuthorizationAdministrationTeamGrants(
+            buildAuthorizationAdministrationMutationContext(auth, request),
+            parsedTeamId.id,
+            parsed.data,
+        );
+        return NextResponse.json({ changes }, { status: 200 });
+    } catch (error) {
+        const response = authorizationAdministrationMutationErrorResponse(error);
+        if (response) return response;
+        console.error("Error changing Authorization Administration Team grants:", error);
         return operationFailed(500);
     }
 });

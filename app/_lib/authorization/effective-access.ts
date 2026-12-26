@@ -6,7 +6,10 @@ import {
     type AuthorizationAdministrationEffectiveAccessProviderInput,
 } from "@/modules/authorization";
 import { inspectAuditEffectiveAccess } from "@/modules/audit";
-import { inspectEmailRequestEffectiveAccess } from "@/modules/it";
+import {
+    inspectEmailRequestEffectiveAccess,
+    inspectITEffectiveAccess,
+} from "@/modules/it";
 import { inspectDepartmentEffectiveAccess } from "@/modules/department";
 import { inspectEmployeeEffectiveAccess } from "@/modules/employee";
 import { inspectLeaveEffectiveAccess } from "@/modules/leave";
@@ -85,6 +88,11 @@ export const authorizationAdministrationEffectiveAccessProvider: AuthorizationAd
                 dashboardActor,
                 input.dashboardDecisions,
             ),
+            ...inspectITEffectiveAccess(
+                dashboardActor,
+                input.dashboardDecisions,
+            ),
+            ...inspectITEffectiveAccess(liffActor, liffDecisions),
         ]);
     },
 };

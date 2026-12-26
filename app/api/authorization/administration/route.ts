@@ -1,5 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import {
+    authorizationAdministrationEffectiveAccessProvider,
+} from "@/app/_lib/authorization/effective-access";
 import { withTrustedMutation } from "@/lib/auth/csrf";
 
 import {
@@ -24,6 +27,7 @@ export async function GET(): Promise<NextResponse> {
 
         const overview = await getAuthorizationAdministrationOverview(
             auth.principal,
+            { effectiveAccessProvider: authorizationAdministrationEffectiveAccessProvider },
         );
         return NextResponse.json({ overview }, { status: 200 });
     } catch (error) {

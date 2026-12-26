@@ -18,7 +18,7 @@ import { buildCapabilityAdministrationCatalog } from "./administration-catalog";
 import { createAuthorizationResolver } from "./resolver";
 import {
     authorizationAdministrationEffectiveAccessProvider,
-} from "@/app/api/authorization/administration/_lib/effective-access";
+} from "@/app/_lib/authorization/effective-access";
 
 const appliedMigrations = AUTHORIZATION_PRODUCTION_REQUIRED_MIGRATIONS.map(
     (migrationName) => ({

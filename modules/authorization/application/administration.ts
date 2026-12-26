@@ -10,6 +10,7 @@ import {
 import {
     buildCapabilityAdministrationCatalog,
 } from "./administration-catalog";
+import { deriveDefaultDashboardScopes } from "./default-authority";
 import {
     authorizationAdministrationRepository,
 } from "../infrastructure/persistence/authorization-administration-repository";
@@ -48,6 +49,7 @@ import {
     type AuthorizationAdministrationTeamRoleReference,
     type AuthorizationAdministrationTeamSummary,
     type AuthorizationAdministrationOverview,
+    type AuthorizationAdministrationOverviewQueryDependencies,
     type AuthorizationAdministrationUserSummary,
     type AuthorizationAdministrationUserDetail,
     type AuthorizationAdministrationUserQueryDependencies,
@@ -730,10 +732,21 @@ export async function listAuthorizationAdministrationTeams(
 
 export async function getAuthorizationAdministrationOverview(
     principal: AuthorizationAdministrationPrincipal,
-    dependencies: AuthorizationAdministrationQueryDependencies = {},
+    dependencies: AuthorizationAdministrationOverviewQueryDependencies,
 ): Promise<AuthorizationAdministrationOverview> {
     assertAuthorizationAdministrationAccess(principal);
-    const capabilities = buildCapabilityAdministrationCatalog();
+    const defaultScopesByCapability = await deriveDefaultDashboardScopes(
+        dependencies.effectiveAccessProvider,
+    );
+    const capabilities = freezeArray(
+        buildCapabilityAdministrationCatalog().map((capability) => {
+            const defaultScopes = defaultScopesByCapability.get(capability.key);
+            if (defaultScopes === undefined) {
+                throw new Error(`Default scopes are not derived for capability: ${capability.key}`);
+            }
+            return Object.freeze({ ...capability, defaultScopes });
+        }),
+    );
     const teams = await listAuthorizationAdministrationTeams(
         principal,
         dependencies,

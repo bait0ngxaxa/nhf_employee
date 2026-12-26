@@ -378,8 +378,14 @@ export interface AuthorizationAdministrationUserDetail {
     readonly configurationIssues: readonly AuthorizationAdministrationConfigurationIssue[];
 }
 
+export interface AuthorizationAdministrationOverviewCapability
+    extends CapabilityAdministrationProjection {
+    /** What every eligible person has on the Dashboard with no grant. */
+    readonly defaultScopes: readonly AuthorizationScope[];
+}
+
 export interface AuthorizationAdministrationOverview {
-    readonly capabilities: readonly CapabilityAdministrationProjection[];
+    readonly capabilities: readonly AuthorizationAdministrationOverviewCapability[];
     readonly teams: readonly AuthorizationAdministrationTeamSummary[];
     readonly summary: {
         readonly registeredCapabilityCount: number;
@@ -453,6 +459,12 @@ export interface AuthorizationAdministrationRepository {
 export interface AuthorizationAdministrationQueryDependencies {
     readonly repository?: AuthorizationAdministrationRepository;
     readonly resolver?: Pick<AuthorizationResolver, "resolveMany">;
+}
+
+export interface AuthorizationAdministrationOverviewQueryDependencies
+    extends AuthorizationAdministrationQueryDependencies {
+    /** Source of the default scopes; bound only by the outer application layer. */
+    readonly effectiveAccessProvider: AuthorizationAdministrationEffectiveAccessProvider;
 }
 
 export interface AuthorizationAdministrationUserQueryDependencies

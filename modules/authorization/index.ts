@@ -123,6 +123,8 @@ export type {
     AuthorizationAdministrationGrantValidation,
     AuthorizationAdministrationGrantValidationCode,
     AuthorizationAdministrationOverview,
+    AuthorizationAdministrationOverviewCapability,
+    AuthorizationAdministrationOverviewQueryDependencies,
     AuthorizationAdministrationPrincipal,
     AuthorizationAdministrationQueryDependencies,
     AuthorizationAdministrationRepository,
@@ -155,7 +157,10 @@ export {
     addAuthorizationAdministrationTeamMember,
     addAuthorizationAdministrationTeamRoleGrant,
     addAuthorizationAdministrationUserGrant,
+    changeAuthorizationAdministrationTeamGrants,
     changeAuthorizationAdministrationTeamMemberRole,
+    changeAuthorizationAdministrationTeamRoleGrants,
+    changeAuthorizationAdministrationUserGrants,
     createAuthorizationAdministrationTeam,
     createAuthorizationAdministrationTeamRole,
     removeAuthorizationAdministrationTeamGrant,
@@ -170,6 +175,7 @@ export type {
 } from "./application/administration-mutations";
 export {
     addAuthorizationTeamMemberSchema,
+    authorizationCapabilityGrantChangesSchema,
     authorizationCapabilityGrantSchema,
     changeAuthorizationTeamMemberRoleSchema,
     createAuthorizationTeamRoleSchema,
@@ -179,6 +185,7 @@ export {
 } from "./application/administration-mutation-schemas";
 export type {
     AddAuthorizationTeamMemberInput,
+    AuthorizationCapabilityGrantChangesInput,
     AuthorizationCapabilityGrantInput,
     ChangeAuthorizationTeamMemberRoleInput,
     CreateAuthorizationTeamInput,
@@ -187,6 +194,7 @@ export type {
     UpdateAuthorizationTeamRoleInput,
 } from "./application/administration-mutation-schemas";
 export type {
+    AuthorizationAdministrationGrantChanges,
     AuthorizationAdministrationMutationActor,
     AuthorizationAdministrationMutationActorState,
     AuthorizationAdministrationMutationContext,

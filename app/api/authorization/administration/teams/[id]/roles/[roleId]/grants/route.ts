@@ -4,7 +4,9 @@ import { withTrustedMutation } from "@/lib/auth/csrf";
 
 import {
     addAuthorizationAdministrationTeamRoleGrant,
+    authorizationCapabilityGrantChangesSchema,
     authorizationCapabilityGrantSchema,
+    changeAuthorizationAdministrationTeamRoleGrants,
     removeAuthorizationAdministrationTeamRoleGrant,
 } from "@/modules/authorization";
 import { badRequest, operationFailed } from "@/lib/ssot/http";
@@ -98,6 +100,32 @@ export const DELETE = withTrustedMutation(async (
         const response = authorizationAdministrationMutationErrorResponse(error);
         if (response) return response;
         console.error("Error removing Authorization Administration TeamRole grant:", error);
+        return operationFailed(500);
+    }
+});
+
+export const PATCH = withTrustedMutation(async (
+    request: NextRequest,
+    { params }: { readonly params: TeamRoleGrantRouteParams },
+): Promise<NextResponse> => {
+    try {
+        const auth = await requireAuthorizationAdministrationApiSession();
+        if (!auth.ok) return auth.response;
+        const route = await parseGrantRoute(request, params);
+        if (!route.ok) return route.response;
+        const parsed = authorizationCapabilityGrantChangesSchema.safeParse(route.body);
+        if (!parsed.success) return badRequest({ code: "INVALID_INPUT" });
+        const changes = await changeAuthorizationAdministrationTeamRoleGrants(
+            buildAuthorizationAdministrationMutationContext(auth, request),
+            route.teamId,
+            route.roleId,
+            parsed.data,
+        );
+        return NextResponse.json({ changes }, { status: 200 });
+    } catch (error) {
+        const response = authorizationAdministrationMutationErrorResponse(error);
+        if (response) return response;
+        console.error("Error changing Authorization Administration TeamRole grants:", error);
         return operationFailed(500);
     }
 });

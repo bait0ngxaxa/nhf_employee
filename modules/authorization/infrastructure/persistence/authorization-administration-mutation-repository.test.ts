@@ -55,6 +55,17 @@ describe("Authorization Administration mutation persistence adapter", () => {
         });
     });
 
+    it("lists only the direct grants of the requested User", async () => {
+        const rows = [{ userId: 7, capabilityKey: "audit.read", scope: "ALL" }];
+        const findMany = vi.fn().mockResolvedValue(rows);
+        const tx = { userCapabilityGrant: { findMany } } as unknown as Prisma.TransactionClient;
+
+        await expect(
+            createAuthorizationAdministrationMutationRepository().listUserGrants(tx, 7),
+        ).resolves.toEqual(rows);
+        expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 7 } }));
+    });
+
     it("loads TeamRole lifecycle impact grants only from active roles with members", async () => {
         const findMany = vi.fn().mockResolvedValue([]);
         const tx = {

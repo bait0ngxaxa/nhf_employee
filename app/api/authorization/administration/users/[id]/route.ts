@@ -11,7 +11,7 @@ import {
 } from "@/lib/ssot/http";
 import {
     authorizationAdministrationEffectiveAccessProvider,
-} from "../../_lib/effective-access";
+} from "@/app/_lib/authorization/effective-access";
 import { parseAdministrationId } from "../../_lib/route-input";
 import { requireAuthorizationAdministrationApiSession } from "../../_lib/route-auth";
 

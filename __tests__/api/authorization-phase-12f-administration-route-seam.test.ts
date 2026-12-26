@@ -24,6 +24,9 @@ const mocks = vi.hoisted(() => ({
     removeTeamRoleGrant: vi.fn(),
     addUserGrant: vi.fn(),
     removeUserGrant: vi.fn(),
+    changeTeamGrants: vi.fn(),
+    changeTeamRoleGrants: vi.fn(),
+    changeUserGrants: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/server", () => ({
@@ -57,6 +60,9 @@ vi.mock("@/modules/authorization", async (importOriginal) => {
             mocks.removeTeamRoleGrant,
         addAuthorizationAdministrationUserGrant: mocks.addUserGrant,
         removeAuthorizationAdministrationUserGrant: mocks.removeUserGrant,
+        changeAuthorizationAdministrationTeamGrants: mocks.changeTeamGrants,
+        changeAuthorizationAdministrationTeamRoleGrants: mocks.changeTeamRoleGrants,
+        changeAuthorizationAdministrationUserGrants: mocks.changeUserGrants,
     };
 });
 
@@ -69,6 +75,7 @@ import {
 import {
     POST as addTeamGrant,
     DELETE as removeTeamGrant,
+    PATCH as changeTeamGrants,
 } from "@/app/api/authorization/administration/teams/[id]/grants/route";
 import {
     POST as addTeamMember,
@@ -86,6 +93,7 @@ import {
 import {
     POST as addTeamRoleGrant,
     DELETE as removeTeamRoleGrant,
+    PATCH as changeTeamRoleGrants,
 } from "@/app/api/authorization/administration/teams/[id]/roles/[roleId]/grants/route";
 import {
     GET as searchAdministrationUsers,
@@ -96,6 +104,7 @@ import {
 import {
     POST as addUserGrant,
     DELETE as removeUserGrant,
+    PATCH as changeUserGrants,
 } from "@/app/api/authorization/administration/users/[id]/grants/route";
 
 const ADMIN_SESSION_USER = {
@@ -116,6 +125,8 @@ const GRANT_INPUT = {
     capabilityKey: "audit.read",
     scope: "ALL",
 } as const;
+
+const GRANT_CHANGES_INPUT = { add: [GRANT_INPUT], remove: [] };
 
 function jsonRequest(
     path: string,
@@ -166,6 +177,9 @@ describe("Phase 12F direct Authorization Administration route seams", () => {
         mocks.removeTeamRoleGrant.mockResolvedValue({ teamRoleId: 20 });
         mocks.addUserGrant.mockResolvedValue({ userId: 7 });
         mocks.removeUserGrant.mockResolvedValue({ userId: 7 });
+        mocks.changeTeamGrants.mockResolvedValue({ added: [], removed: [], unchanged: [] });
+        mocks.changeTeamRoleGrants.mockResolvedValue({ added: [], removed: [], unchanged: [] });
+        mocks.changeUserGrants.mockResolvedValue({ added: [], removed: [], unchanged: [] });
     });
 
     it("uses the real session, role, and administration route boundary", async () => {
@@ -284,11 +298,36 @@ describe("Phase 12F direct Authorization Administration route seams", () => {
                 ),
                 params({ id: "7" }),
             ),
+            changeTeamGrants(
+                jsonRequest(
+                    "/api/authorization/administration/teams/10/grants",
+                    "PATCH",
+                    GRANT_CHANGES_INPUT,
+                ),
+                params({ id: "10" }),
+            ),
+            changeTeamRoleGrants(
+                jsonRequest(
+                    "/api/authorization/administration/teams/10/roles/20/grants",
+                    "PATCH",
+                    GRANT_CHANGES_INPUT,
+                ),
+                params({ id: "10", roleId: "20" }),
+            ),
+            changeUserGrants(
+                jsonRequest(
+                    "/api/authorization/administration/users/7/grants",
+                    "PATCH",
+                    GRANT_CHANGES_INPUT,
+                ),
+                params({ id: "7" }),
+            ),
         ]);
 
         expect(responses.map((response) => response.status)).toEqual([
             200, 200, 200, 200, 201, 200, 201, 200, 201,
             200, 200, 201, 200, 201, 200, 201, 200,
+            200, 200, 200,
         ]);
         expect(mocks.buildUserContext).toHaveBeenCalled();
         expect(mocks.addUserGrant).toHaveBeenCalledWith(
@@ -298,6 +337,19 @@ describe("Phase 12F direct Authorization Administration route seams", () => {
             7,
             GRANT_INPUT,
         );
+        for (const [command, targetIds] of [
+            [mocks.changeTeamGrants, [10]],
+            [mocks.changeTeamRoleGrants, [10, 20]],
+            [mocks.changeUserGrants, [7]],
+        ] as const) {
+            expect(command).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    principal: { userId: ADMIN_SESSION_USER.id, systemRole: "ADMIN" },
+                }),
+                ...targetIds,
+                GRANT_CHANGES_INPUT,
+            );
+        }
         expect(mocks.removeUserGrant).toHaveBeenCalledWith(
             expect.objectContaining({
                 principal: { userId: ADMIN_SESSION_USER.id, systemRole: "ADMIN" },

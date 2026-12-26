@@ -282,6 +282,18 @@ export const authorizationLimitationPresentation: Readonly<
         label: "คำขออีเมลยังมีเงื่อนไขของรายการ",
         description: "การทำรายการจริงยังขึ้นอยู่กับการตรวจสอบข้อมูล idempotency และ workflow ของคำขออีเมล",
     },
+    "it.ticket.requester": {
+        label: "Ticket ยังขึ้นอยู่กับผู้แจ้ง",
+        description: "ถ้าไม่มีสิทธิ์ทั้งหมด ผู้ใช้ทำได้เฉพาะ Ticket ที่ตนเป็นผู้แจ้ง และการใช้งานผ่าน LINE จำกัดที่ Ticket ของตนเองเสมอ",
+    },
+    "it.ticket.workflow": {
+        label: "การทำงานกับ Ticket ยังขึ้นอยู่กับสถานะ",
+        description: "การตอบกลับหรือดำเนินการจริงยังขึ้นอยู่กับสถานะและขั้นตอนของ Ticket",
+    },
+    "it.ticket.operator": {
+        label: "การรับงานต้องมีครบสามสิทธิ์",
+        description: "ผู้ที่จะรับงานและได้รับแจ้งเตือนของทีมไอที ต้องมีสิทธิ์ดู ตอบกลับ และจัดการ Ticket ทั้งหมดครบทั้งสามสิทธิ์",
+    },
 });
 
 function capability(
