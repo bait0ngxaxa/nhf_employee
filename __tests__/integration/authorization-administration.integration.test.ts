@@ -5,17 +5,13 @@ import { prisma } from "@/lib/db/prisma";
 import { getAuditLogs } from "@/modules/audit";
 import { AuthorizationAdministrationAccessError } from "@/modules/authorization";
 import {
-    addAuthorizationAdministrationTeamGrant,
     addAuthorizationAdministrationTeamMember,
-    addAuthorizationAdministrationTeamRoleGrant,
-    addAuthorizationAdministrationUserGrant,
     changeAuthorizationAdministrationTeamGrants,
     changeAuthorizationAdministrationTeamRoleGrants,
     changeAuthorizationAdministrationUserGrants,
     createAuthorizationAdministrationTeam,
     createAuthorizationAdministrationTeamRole,
     removeAuthorizationAdministrationTeamMember,
-    removeAuthorizationAdministrationUserGrant,
     updateAuthorizationAdministrationTeam,
     updateAuthorizationAdministrationTeamRole,
 } from "@/modules/authorization";
@@ -141,10 +137,10 @@ describe.sequential("Phase 10B authorization administration with real MySQL", ()
             { key: `${TEST_PREFIX}-team`, name: "Team test" },
         );
 
-        await addAuthorizationAdministrationTeamGrant(
+        await changeAuthorizationAdministrationTeamGrants(
             mutationContext(admin),
             team.id,
-            { capabilityKey: "audit.read", scope: "ALL" },
+            { add: [{ capabilityKey: "audit.read", scope: "ALL" }], remove: [] },
         );
         await addAuthorizationAdministrationTeamMember(
             mutationContext(admin),
@@ -198,11 +194,11 @@ describe.sequential("Phase 10B authorization administration with real MySQL", ()
             team.id,
             { key: "operator", name: "Operator" },
         );
-        await addAuthorizationAdministrationTeamRoleGrant(
+        await changeAuthorizationAdministrationTeamRoleGrants(
             mutationContext(admin),
             team.id,
             role.id,
-            { capabilityKey: "audit.read", scope: "ALL" },
+            { add: [{ capabilityKey: "audit.read", scope: "ALL" }], remove: [] },
         );
         await addAuthorizationAdministrationTeamMember(
             mutationContext(admin),
@@ -233,20 +229,20 @@ describe.sequential("Phase 10B authorization administration with real MySQL", ()
         const admin = await createUser("admin-user", Role.ADMIN);
         const target = await createUser("target-user");
 
-        await addAuthorizationAdministrationUserGrant(
+        await changeAuthorizationAdministrationUserGrants(
             mutationContext(admin),
             target.id,
-            { capabilityKey: "audit.read", scope: "ALL" },
+            { add: [{ capabilityKey: "audit.read", scope: "ALL" }], remove: [] },
         );
         expect(await authorization.resolve(userActor(target.id), "audit.read")).toMatchObject({
             allowed: true,
             grants: [{ source: { type: "USER", userId: target.id } }],
         });
 
-        await removeAuthorizationAdministrationUserGrant(
+        await changeAuthorizationAdministrationUserGrants(
             mutationContext(admin),
             target.id,
-            { capabilityKey: "audit.read", scope: "ALL" },
+            { add: [], remove: [{ capabilityKey: "audit.read", scope: "ALL" }] },
         );
         expect(await authorization.resolve(userActor(target.id), "audit.read")).toMatchObject({
             allowed: false,
@@ -368,9 +364,9 @@ describe.sequential("Phase 10B authorization administration with real MySQL", ()
         const manage = { capabilityKey: "it.ticket.manage", scope: "ALL" };
         const analytics = { capabilityKey: "it.analytics.read", scope: "ALL" };
         const process = { capabilityKey: "stock.request.process", scope: "ALL" };
-        await addAuthorizationAdministrationTeamGrant(context, team.id, audit);
-        await addAuthorizationAdministrationTeamRoleGrant(context, team.id, role.id, analytics);
-        await addAuthorizationAdministrationUserGrant(context, holder.id, audit);
+        await changeAuthorizationAdministrationTeamGrants(context, team.id, { add: [audit], remove: [] });
+        await changeAuthorizationAdministrationTeamRoleGrants(context, team.id, role.id, { add: [analytics], remove: [] });
+        await changeAuthorizationAdministrationUserGrants(context, holder.id, { add: [audit], remove: [] });
 
         await expect(changeAuthorizationAdministrationTeamGrants(
             context,

@@ -80,7 +80,6 @@ export type AuthorizationAdministrationMutationErrorCode =
     | "NOT_FOUND"
     | "CONFLICT"
     | "DUPLICATE_MEMBERSHIP"
-    | "DUPLICATE_GRANT"
     | "TEAM_ROLE_TEAM_MISMATCH"
     | "UNKNOWN_CAPABILITY"
     | "UNSUPPORTED_SCOPE"

@@ -14,20 +14,15 @@ vi.mock("@/lib/db/row-locks", () => ({
 }));
 
 import {
-    addAuthorizationAdministrationTeamGrant,
+    CAPABILITY_REGISTRY,
     addAuthorizationAdministrationTeamMember,
-    addAuthorizationAdministrationTeamRoleGrant,
-    addAuthorizationAdministrationUserGrant,
     changeAuthorizationAdministrationTeamGrants,
     changeAuthorizationAdministrationTeamMemberRole,
     changeAuthorizationAdministrationTeamRoleGrants,
     changeAuthorizationAdministrationUserGrants,
     createAuthorizationAdministrationTeam,
     createAuthorizationAdministrationTeamRole,
-    removeAuthorizationAdministrationTeamGrant,
     removeAuthorizationAdministrationTeamMember,
-    removeAuthorizationAdministrationTeamRoleGrant,
-    removeAuthorizationAdministrationUserGrant,
     updateAuthorizationAdministrationTeam,
     updateAuthorizationAdministrationTeamRole,
 } from "@/modules/authorization";
@@ -36,11 +31,13 @@ import type {
     AuthorizationAdministrationMutationActorState,
     AuthorizationAdministrationMutationRepository,
     AuthorizationAdministrationMutationTeam,
-    AuthorizationAdministrationMutationTeamGrant,
     AuthorizationAdministrationMutationTeamRole,
+} from "@/modules/authorization";
+import type {
+    AuthorizationAdministrationMutationTeamGrant,
     AuthorizationAdministrationMutationTeamRoleGrant,
     AuthorizationAdministrationMutationUserGrant,
-} from "@/modules/authorization";
+} from "./administration-mutation-types";
 
 const ADMIN_CONTEXT = {
     principal: { userId: 1, systemRole: "ADMIN" as const },
@@ -148,13 +145,10 @@ function repository(
         listTeamRoleGrantsForTeam: vi.fn().mockResolvedValue([]),
         listTeamRoleGrants: vi.fn().mockResolvedValue([]),
         listUserGrants: vi.fn().mockResolvedValue([]),
-        findTeamGrant: method(),
         createTeamGrant: method(),
         deleteTeamGrant: method(),
-        findTeamRoleGrant: method(),
         createTeamRoleGrant: method(),
         deleteTeamRoleGrant: method(),
-        findUserGrant: method(),
         createUserGrant: method(),
         deleteUserGrant: method(),
         ...overrides,
@@ -371,7 +365,6 @@ describe("Phase 10B Authorization Administration commands", () => {
             findTeamByKey: vi.fn().mockResolvedValue(null),
             createTeam: vi.fn().mockResolvedValue(team()),
             findUserById: vi.fn().mockResolvedValue({ id: 7 }),
-            findUserGrant: vi.fn().mockResolvedValue(null),
             createUserGrant: vi.fn().mockResolvedValue(userGrant()),
         });
 
@@ -380,10 +373,10 @@ describe("Phase 10B Authorization Administration commands", () => {
             { key: "people", name: "People" },
             dependencies(repo),
         );
-        await addAuthorizationAdministrationUserGrant(
+        await changeAuthorizationAdministrationUserGrants(
             ADMIN_CONTEXT,
             7,
-            { capabilityKey: "audit.read", scope: "ALL" },
+            { add: [{ capabilityKey: "audit.read", scope: "ALL" }], remove: [] },
             dependencies(repo),
         );
 
@@ -417,714 +410,6 @@ describe("Phase 10B Authorization Administration commands", () => {
         expect(findActorStateById).not.toHaveBeenCalled();
         expect(createTeam).not.toHaveBeenCalled();
         expect(auditAppendMock).not.toHaveBeenCalled();
-    });
-
-    it("accepts add/remove for all eight registered Leave capabilities", async () => {
-        const requestReadGrant = teamGrant({
-            capabilityKey: "leave.request.read",
-            scope: "OWN",
-        });
-        const requestCancelGrant = teamGrant({
-            capabilityKey: "leave.request.cancel",
-            scope: "OWN",
-        });
-        const approvalReadGrant = roleGrant({
-            capabilityKey: "leave.approval.read",
-            scope: "ASSIGNED",
-        });
-        const requestApproveGrant = roleGrant({
-            capabilityKey: "leave.request.approve",
-            scope: "ASSIGNED",
-        });
-        const cancellationDecisionGrant = roleGrant({
-            capabilityKey: "leave.cancellation.decide",
-            scope: "ASSIGNED",
-        });
-        const requestCreateGrant = userGrant({
-            capabilityKey: "leave.request.create",
-            scope: "OWN",
-        });
-        const notTakenGrant = userGrant({
-            capabilityKey: "leave.request.not_taken",
-            scope: "OWN",
-        });
-        const recoveryGrant = userGrant({
-            capabilityKey: "leave.recovery.manage",
-            scope: "ALL",
-        });
-        const repo = repository({
-            findTeamById: vi.fn().mockResolvedValue(team()),
-            findTeamGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(requestReadGrant)
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(requestCancelGrant),
-            createTeamGrant: vi.fn().mockImplementation(async (_tx, grant) => grant),
-            deleteTeamGrant: vi.fn().mockImplementation(async (_tx, grant) => grant),
-            findTeamRoleById: vi.fn().mockResolvedValue(role()),
-            findTeamRoleGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(approvalReadGrant)
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(requestApproveGrant)
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(cancellationDecisionGrant),
-            createTeamRoleGrant: vi.fn().mockImplementation(async (_tx, grant) => grant),
-            deleteTeamRoleGrant: vi.fn().mockImplementation(async (_tx, grant) => grant),
-            findUserById: vi.fn().mockResolvedValue({ id: 7 }),
-            findUserGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(requestCreateGrant)
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(notTakenGrant)
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(recoveryGrant),
-            createUserGrant: vi.fn().mockImplementation(async (_tx, grant) => grant),
-            deleteUserGrant: vi.fn().mockImplementation(async (_tx, grant) => grant),
-        });
-        const deps = dependencies(repo);
-
-        await expect(addAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "leave.request.read", scope: "OWN" },
-            deps,
-        )).resolves.toEqual(requestReadGrant);
-        await expect(removeAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "leave.request.read", scope: "OWN" },
-            deps,
-        )).resolves.toEqual(requestReadGrant);
-        await expect(addAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "leave.request.cancel", scope: "OWN" },
-            deps,
-        )).resolves.toEqual(requestCancelGrant);
-        await expect(removeAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "leave.request.cancel", scope: "OWN" },
-            deps,
-        )).resolves.toEqual(requestCancelGrant);
-
-        await expect(addAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "leave.approval.read", scope: "ASSIGNED" },
-            deps,
-        )).resolves.toEqual(approvalReadGrant);
-        await expect(removeAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "leave.approval.read", scope: "ASSIGNED" },
-            deps,
-        )).resolves.toEqual(approvalReadGrant);
-        await expect(addAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "leave.request.approve", scope: "ASSIGNED" },
-            deps,
-        )).resolves.toEqual(requestApproveGrant);
-        await expect(removeAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "leave.request.approve", scope: "ASSIGNED" },
-            deps,
-        )).resolves.toEqual(requestApproveGrant);
-        await expect(addAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "leave.cancellation.decide", scope: "ASSIGNED" },
-            deps,
-        )).resolves.toEqual(cancellationDecisionGrant);
-        await expect(removeAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "leave.cancellation.decide", scope: "ASSIGNED" },
-            deps,
-        )).resolves.toEqual(cancellationDecisionGrant);
-
-        await expect(addAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "leave.request.create", scope: "OWN" },
-            deps,
-        )).resolves.toEqual(requestCreateGrant);
-        await expect(removeAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "leave.request.create", scope: "OWN" },
-            deps,
-        )).resolves.toEqual(requestCreateGrant);
-        await expect(addAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "leave.request.not_taken", scope: "OWN" },
-            deps,
-        )).resolves.toEqual(notTakenGrant);
-        await expect(removeAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "leave.request.not_taken", scope: "OWN" },
-            deps,
-        )).resolves.toEqual(notTakenGrant);
-
-        await expect(addAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "leave.recovery.manage", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(recoveryGrant);
-        await expect(removeAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "leave.recovery.manage", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(recoveryGrant);
-
-        expect(auditAppendMock).toHaveBeenCalledTimes(16);
-    });
-
-    it("accepts add/remove through generic Team, TeamRole, and User commands for default-policy capabilities", async () => {
-        const departmentGrant = teamGrant({
-            capabilityKey: "department.read",
-            scope: "ALL",
-        });
-        const notificationReadGrant = roleGrant({
-            capabilityKey: "notification.inbox.read",
-            scope: "OWN",
-        });
-        const notificationUpdateGrant = userGrant({
-            capabilityKey: "notification.inbox.update",
-            scope: "OWN",
-        });
-        const repo = repository({
-            findTeamById: vi.fn().mockResolvedValue(team()),
-            findTeamGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(departmentGrant),
-            createTeamGrant: vi.fn().mockResolvedValue(departmentGrant),
-            deleteTeamGrant: vi.fn().mockResolvedValue(departmentGrant),
-            findTeamRoleById: vi.fn().mockResolvedValue(role()),
-            findTeamRoleGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(notificationReadGrant),
-            createTeamRoleGrant: vi.fn().mockResolvedValue(notificationReadGrant),
-            deleteTeamRoleGrant: vi.fn().mockResolvedValue(notificationReadGrant),
-            findUserById: vi.fn().mockResolvedValue({ id: 7 }),
-            findUserGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(notificationUpdateGrant),
-            createUserGrant: vi.fn().mockResolvedValue(notificationUpdateGrant),
-            deleteUserGrant: vi.fn().mockResolvedValue(notificationUpdateGrant),
-        });
-        const deps = dependencies(repo);
-
-        await expect(
-            addAuthorizationAdministrationTeamGrant(
-                ADMIN_CONTEXT,
-                10,
-                { capabilityKey: "department.read", scope: "ALL" },
-                deps,
-            ),
-        ).resolves.toEqual(departmentGrant);
-        await expect(
-            removeAuthorizationAdministrationTeamGrant(
-                ADMIN_CONTEXT,
-                10,
-                { capabilityKey: "department.read", scope: "ALL" },
-                deps,
-            ),
-        ).resolves.toEqual(departmentGrant);
-
-        await expect(
-            addAuthorizationAdministrationTeamRoleGrant(
-                ADMIN_CONTEXT,
-                10,
-                20,
-                { capabilityKey: "notification.inbox.read", scope: "OWN" },
-                deps,
-            ),
-        ).resolves.toEqual(notificationReadGrant);
-        await expect(
-            removeAuthorizationAdministrationTeamRoleGrant(
-                ADMIN_CONTEXT,
-                10,
-                20,
-                { capabilityKey: "notification.inbox.read", scope: "OWN" },
-                deps,
-            ),
-        ).resolves.toEqual(notificationReadGrant);
-
-        await expect(
-            addAuthorizationAdministrationUserGrant(
-                ADMIN_CONTEXT,
-                7,
-                { capabilityKey: "notification.inbox.update", scope: "OWN" },
-                deps,
-            ),
-        ).resolves.toEqual(notificationUpdateGrant);
-        await expect(
-            removeAuthorizationAdministrationUserGrant(
-                ADMIN_CONTEXT,
-                7,
-                { capabilityKey: "notification.inbox.update", scope: "OWN" },
-                deps,
-            ),
-        ).resolves.toEqual(notificationUpdateGrant);
-
-        expect(repo.createTeamGrant).toHaveBeenCalledWith(TX, departmentGrant);
-        expect(repo.createTeamRoleGrant).toHaveBeenCalledWith(TX, notificationReadGrant);
-        expect(repo.createUserGrant).toHaveBeenCalledWith(TX, notificationUpdateGrant);
-        expect(auditAppendMock).toHaveBeenCalledTimes(6);
-    });
-
-    it("accepts add/remove for all newly unlocked Stock default-policy capabilities", async () => {
-        const catalogGrant = teamGrant({
-            capabilityKey: "stock.catalog.read",
-            scope: "ALL",
-        });
-        const requestReadGrant = roleGrant({
-            capabilityKey: "stock.request.read",
-            scope: "ALL",
-        });
-        const requestCreateGrant = userGrant({
-            capabilityKey: "stock.request.create",
-            scope: "OWN",
-        });
-        const requestCancelGrant = teamGrant({
-            capabilityKey: "stock.request.cancel",
-            scope: "ALL",
-        });
-        const repo = repository({
-            findTeamById: vi.fn().mockResolvedValue(team()),
-            findTeamGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(catalogGrant)
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(requestCancelGrant),
-            createTeamGrant: vi.fn().mockImplementation(async (_tx, grant) => grant),
-            deleteTeamGrant: vi.fn().mockImplementation(async (_tx, grant) => grant),
-            findTeamRoleById: vi.fn().mockResolvedValue(role()),
-            findTeamRoleGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(requestReadGrant),
-            createTeamRoleGrant: vi.fn().mockImplementation(async (_tx, grant) => grant),
-            deleteTeamRoleGrant: vi.fn().mockImplementation(async (_tx, grant) => grant),
-            findUserById: vi.fn().mockResolvedValue({ id: 7 }),
-            findUserGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(requestCreateGrant),
-            createUserGrant: vi.fn().mockImplementation(async (_tx, grant) => grant),
-            deleteUserGrant: vi.fn().mockImplementation(async (_tx, grant) => grant),
-        });
-        const deps = dependencies(repo);
-
-        await expect(addAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "stock.catalog.read", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(catalogGrant);
-        await expect(removeAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "stock.catalog.read", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(catalogGrant);
-
-        await expect(addAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "stock.request.read", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(requestReadGrant);
-        await expect(removeAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "stock.request.read", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(requestReadGrant);
-
-        await expect(addAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "stock.request.create", scope: "OWN" },
-            deps,
-        )).resolves.toEqual(requestCreateGrant);
-        await expect(removeAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "stock.request.create", scope: "OWN" },
-            deps,
-        )).resolves.toEqual(requestCreateGrant);
-
-        await expect(addAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "stock.request.cancel", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(requestCancelGrant);
-        await expect(removeAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "stock.request.cancel", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(requestCancelGrant);
-
-        expect(auditAppendMock).toHaveBeenCalledTimes(8);
-    });
-
-    it("accepts add/remove for all newly unlocked Routine default-policy capabilities", async () => {
-        const routineReadGrant = teamGrant({
-            capabilityKey: "routine.task.read",
-            scope: "ALL",
-        });
-        const routineCreateGrant = roleGrant({
-            capabilityKey: "routine.task.create",
-            scope: "ALL",
-        });
-        const routineUpdateGrant = userGrant({
-            capabilityKey: "routine.task.update",
-            scope: "ALL",
-        });
-        const routineDeleteGrant = teamGrant({
-            capabilityKey: "routine.task.delete",
-            scope: "ALL",
-        });
-        const routineOccurrenceReadGrant = roleGrant({
-            capabilityKey: "routine.occurrence.read",
-            scope: "ALL",
-        });
-        const routineExportGrant = teamGrant({
-            capabilityKey: "routine.task.export",
-            scope: "ALL",
-        });
-        const routineSummaryGrant = roleGrant({
-            capabilityKey: "routine.summary.read",
-            scope: "ASSIGNED",
-        });
-        const routineReferenceGrant = userGrant({
-            capabilityKey: "routine.reference.read",
-            scope: "OWN",
-        });
-        const repo = repository({
-            findTeamById: vi.fn().mockResolvedValue(team()),
-            findTeamGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(routineReadGrant)
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(routineDeleteGrant)
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(routineExportGrant),
-            createTeamGrant: vi.fn()
-                .mockResolvedValueOnce(routineReadGrant)
-                .mockResolvedValueOnce(routineDeleteGrant)
-                .mockResolvedValueOnce(routineExportGrant),
-            deleteTeamGrant: vi.fn()
-                .mockResolvedValueOnce(routineReadGrant)
-                .mockResolvedValueOnce(routineDeleteGrant)
-                .mockResolvedValueOnce(routineExportGrant),
-            findTeamRoleById: vi.fn().mockResolvedValue(role()),
-            findTeamRoleGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(routineCreateGrant)
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(routineOccurrenceReadGrant)
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(routineSummaryGrant),
-            createTeamRoleGrant: vi.fn()
-                .mockResolvedValueOnce(routineCreateGrant)
-                .mockResolvedValueOnce(routineOccurrenceReadGrant)
-                .mockResolvedValueOnce(routineSummaryGrant),
-            deleteTeamRoleGrant: vi.fn()
-                .mockResolvedValueOnce(routineCreateGrant)
-                .mockResolvedValueOnce(routineOccurrenceReadGrant)
-                .mockResolvedValueOnce(routineSummaryGrant),
-            findUserById: vi.fn().mockResolvedValue({ id: 7 }),
-            findUserGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(routineUpdateGrant)
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(routineReferenceGrant),
-            createUserGrant: vi.fn()
-                .mockResolvedValueOnce(routineUpdateGrant)
-                .mockResolvedValueOnce(routineReferenceGrant),
-            deleteUserGrant: vi.fn()
-                .mockResolvedValueOnce(routineUpdateGrant)
-                .mockResolvedValueOnce(routineReferenceGrant),
-        });
-        const deps = dependencies(repo);
-
-        await expect(addAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "routine.task.read", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(routineReadGrant);
-        await expect(removeAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "routine.task.read", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(routineReadGrant);
-
-        await expect(addAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "routine.task.create", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(routineCreateGrant);
-        await expect(removeAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "routine.task.create", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(routineCreateGrant);
-
-        await expect(addAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "routine.task.update", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(routineUpdateGrant);
-        await expect(removeAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "routine.task.update", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(routineUpdateGrant);
-
-        await expect(addAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "routine.task.delete", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(routineDeleteGrant);
-        await expect(removeAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "routine.task.delete", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(routineDeleteGrant);
-
-        await expect(addAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "routine.task.export", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(routineExportGrant);
-        await expect(removeAuthorizationAdministrationTeamGrant(
-            ADMIN_CONTEXT,
-            10,
-            { capabilityKey: "routine.task.export", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(routineExportGrant);
-
-        await expect(addAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "routine.occurrence.read", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(routineOccurrenceReadGrant);
-        await expect(removeAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "routine.occurrence.read", scope: "ALL" },
-            deps,
-        )).resolves.toEqual(routineOccurrenceReadGrant);
-
-        await expect(addAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "routine.summary.read", scope: "ASSIGNED" },
-            deps,
-        )).resolves.toEqual(routineSummaryGrant);
-        await expect(removeAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "routine.summary.read", scope: "ASSIGNED" },
-            deps,
-        )).resolves.toEqual(routineSummaryGrant);
-
-        await expect(addAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "routine.reference.read", scope: "OWN" },
-            deps,
-        )).resolves.toEqual(routineReferenceGrant);
-        await expect(removeAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "routine.reference.read", scope: "OWN" },
-            deps,
-        )).resolves.toEqual(routineReferenceGrant);
-
-        expect(auditAppendMock).toHaveBeenCalledTimes(16);
-    });
-
-    it("accepts newly activated Employee grants through Team, TeamRole, and User commands", async () => {
-        const employeeTeamGrant = teamGrant({
-            capabilityKey: "employee.read",
-            scope: "ALL",
-        });
-        const employeeTeamRoleGrant = roleGrant({
-            capabilityKey: "employee.stats.read",
-            scope: "ALL",
-        });
-        const employeeUserGrant = userGrant({
-            capabilityKey: "employee.export",
-            scope: "ALL",
-        });
-        const repo = repository({
-            findTeamById: vi.fn().mockResolvedValue(team()),
-            findTeamGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(employeeTeamGrant),
-            createTeamGrant: vi.fn().mockResolvedValue(employeeTeamGrant),
-            deleteTeamGrant: vi.fn().mockResolvedValue(employeeTeamGrant),
-            findTeamRoleById: vi.fn().mockResolvedValue(role()),
-            findTeamRoleGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(employeeTeamRoleGrant),
-            createTeamRoleGrant: vi.fn().mockResolvedValue(employeeTeamRoleGrant),
-            deleteTeamRoleGrant: vi.fn().mockResolvedValue(employeeTeamRoleGrant),
-            findUserById: vi.fn().mockResolvedValue({ id: 7 }),
-            findUserGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(employeeUserGrant),
-            createUserGrant: vi.fn().mockResolvedValue(employeeUserGrant),
-            deleteUserGrant: vi.fn().mockResolvedValue(employeeUserGrant),
-        });
-        const deps = dependencies(repo);
-
-        await expect(
-            addAuthorizationAdministrationTeamGrant(
-                ADMIN_CONTEXT,
-                10,
-                { capabilityKey: "employee.read", scope: "ALL" },
-                deps,
-            ),
-        ).resolves.toEqual(employeeTeamGrant);
-        await expect(
-            removeAuthorizationAdministrationTeamGrant(
-                ADMIN_CONTEXT,
-                10,
-                { capabilityKey: "employee.read", scope: "ALL" },
-                deps,
-            ),
-        ).resolves.toEqual(employeeTeamGrant);
-
-        await expect(
-            addAuthorizationAdministrationTeamRoleGrant(
-                ADMIN_CONTEXT,
-                10,
-                20,
-                { capabilityKey: "employee.stats.read", scope: "ALL" },
-                deps,
-            ),
-        ).resolves.toEqual(employeeTeamRoleGrant);
-        await expect(
-            removeAuthorizationAdministrationTeamRoleGrant(
-                ADMIN_CONTEXT,
-                10,
-                20,
-                { capabilityKey: "employee.stats.read", scope: "ALL" },
-                deps,
-            ),
-        ).resolves.toEqual(employeeTeamRoleGrant);
-
-        await expect(
-            addAuthorizationAdministrationUserGrant(
-                ADMIN_CONTEXT,
-                7,
-                { capabilityKey: "employee.export", scope: "ALL" },
-                deps,
-            ),
-        ).resolves.toEqual(employeeUserGrant);
-        await expect(
-            removeAuthorizationAdministrationUserGrant(
-                ADMIN_CONTEXT,
-                7,
-                { capabilityKey: "employee.export", scope: "ALL" },
-                deps,
-            ),
-        ).resolves.toEqual(employeeUserGrant);
-
-        expect(repo.createTeamGrant).toHaveBeenCalledWith(TX, employeeTeamGrant);
-        expect(repo.createTeamRoleGrant).toHaveBeenCalledWith(TX, employeeTeamRoleGrant);
-        expect(repo.createUserGrant).toHaveBeenCalledWith(TX, employeeUserGrant);
-        expect(auditAppendMock).toHaveBeenCalledTimes(6);
-    });
-
-    it("rejects unknown and unsupported grant values without normalizing them", async () => {
-        const transactionRunner = vi.fn(
-            async <T>(callback: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> =>
-                callback(TX),
-        ) as unknown as NonNullable<AuthorizationAdministrationMutationDependencies["transactionRunner"]>;
-        const repo = repository();
-
-        await expect(
-            addAuthorizationAdministrationTeamGrant(
-                ADMIN_CONTEXT,
-                10,
-                { capabilityKey: " unknown.capability ", scope: "ALL" },
-                dependencies(repo, transactionRunner),
-            ),
-        ).rejects.toMatchObject({ code: "UNKNOWN_CAPABILITY" });
-        await expect(
-            addAuthorizationAdministrationTeamGrant(
-                ADMIN_CONTEXT,
-                10,
-                { capabilityKey: "audit.read", scope: " ALL " },
-                dependencies(repo, transactionRunner),
-            ),
-        ).rejects.toMatchObject({ code: "UNSUPPORTED_SCOPE" });
-        expect(transactionRunner).not.toHaveBeenCalled();
-
-        const emailGrant = teamGrant({ capabilityKey: "email.request.create" });
-        const emailRepo = repository({
-            findTeamById: vi.fn().mockResolvedValue(team()),
-            findTeamGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(emailGrant),
-            createTeamGrant: vi.fn().mockResolvedValue(emailGrant),
-            deleteTeamGrant: vi.fn().mockResolvedValue(emailGrant),
-        });
-        await expect(
-            addAuthorizationAdministrationTeamGrant(
-                ADMIN_CONTEXT,
-                10,
-                { capabilityKey: "email.request.create", scope: "ALL" },
-                dependencies(emailRepo, transactionRunner),
-            ),
-        ).resolves.toEqual(emailGrant);
-        await expect(
-            removeAuthorizationAdministrationTeamGrant(
-                ADMIN_CONTEXT,
-                10,
-                { capabilityKey: "email.request.create", scope: "ALL" },
-                dependencies(emailRepo, transactionRunner),
-            ),
-        ).resolves.toEqual(emailGrant);
-        expect(transactionRunner).toHaveBeenCalledTimes(2);
-        expect(auditAppendMock).toHaveBeenCalledTimes(2);
     });
 
     it("allows Team lifecycle changes for affected Email Request grants", async () => {
@@ -1412,144 +697,6 @@ describe("Phase 10B Authorization Administration commands", () => {
             "TEAM_MEMBER_REMOVE",
         ]);
     });
-
-    it("keeps the authenticated principal separate from direct User grant targets in audit", async () => {
-        const roleGrantValue = roleGrant();
-        const directGrant = userGrant();
-        const repo = repository({
-            findTeamRoleById: vi.fn().mockResolvedValue(role()),
-            findTeamRoleGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(roleGrantValue),
-            createTeamRoleGrant: vi.fn().mockResolvedValue(roleGrantValue),
-            deleteTeamRoleGrant: vi.fn().mockResolvedValue(roleGrantValue),
-            findUserById: vi.fn().mockResolvedValue({ id: 7 }),
-            findUserGrant: vi.fn()
-                .mockResolvedValueOnce(null)
-                .mockResolvedValueOnce(directGrant),
-            createUserGrant: vi.fn().mockResolvedValue(directGrant),
-            deleteUserGrant: vi.fn().mockResolvedValue(directGrant),
-        });
-        const deps = dependencies(repo);
-
-        await addAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "audit.read", scope: "ALL" },
-            deps,
-        );
-        await removeAuthorizationAdministrationTeamRoleGrant(
-            ADMIN_CONTEXT,
-            10,
-            20,
-            { capabilityKey: "audit.read", scope: "ALL" },
-            deps,
-        );
-        await addAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "audit.read", scope: "ALL" },
-            deps,
-        );
-        await removeAuthorizationAdministrationUserGrant(
-            ADMIN_CONTEXT,
-            7,
-            { capabilityKey: "audit.read", scope: "ALL" },
-            deps,
-        );
-
-        expect(auditAppendMock.mock.calls.map(([_, command]) => command.action)).toEqual([
-            "TEAM_ROLE_CAPABILITY_GRANT_UPDATE",
-            "TEAM_ROLE_CAPABILITY_GRANT_UPDATE",
-            "USER_CAPABILITY_GRANT_ADD",
-            "USER_CAPABILITY_GRANT_REMOVE",
-        ]);
-        expect(auditAppendMock).toHaveBeenCalledWith(
-            TX,
-            expect.objectContaining({
-                action: "USER_CAPABILITY_GRANT_ADD",
-                entityType: "User",
-                entityId: 7,
-                userId: ADMIN_CONTEXT.principal.userId,
-                userEmail: ADMIN_CONTEXT.userEmail,
-                ipAddress: ADMIN_CONTEXT.ipAddress,
-                userAgent: ADMIN_CONTEXT.userAgent,
-                details: expect.objectContaining({
-                    metadata: expect.objectContaining({
-                        userId: 7,
-                        capabilityKey: "audit.read",
-                        scope: "ALL",
-                    }),
-                }),
-            }),
-        );
-    });
-
-    it("rejects duplicate or missing exact Team grants and direct User TEAM scope", async () => {
-        const duplicateCreate = vi.fn();
-        const duplicateRepo = repository({
-            findTeamById: vi.fn().mockResolvedValue(team()),
-            findTeamGrant: vi.fn().mockResolvedValue(teamGrant()),
-            createTeamGrant: duplicateCreate,
-        });
-        await expect(
-            addAuthorizationAdministrationTeamGrant(
-                ADMIN_CONTEXT,
-                10,
-                { capabilityKey: "audit.read", scope: "ALL" },
-                dependencies(duplicateRepo),
-            ),
-        ).rejects.toMatchObject({ code: "DUPLICATE_GRANT" });
-        expect(duplicateCreate).not.toHaveBeenCalled();
-
-        const missingDelete = vi.fn();
-        const missingRepo = repository({
-            findTeamById: vi.fn().mockResolvedValue(team()),
-            findTeamGrant: vi.fn().mockResolvedValue(null),
-            deleteTeamGrant: missingDelete,
-        });
-        await expect(
-            removeAuthorizationAdministrationTeamGrant(
-                ADMIN_CONTEXT,
-                10,
-                { capabilityKey: "audit.read", scope: "ALL" },
-                dependencies(missingRepo),
-            ),
-        ).rejects.toMatchObject({ code: "NOT_FOUND" });
-        expect(missingDelete).not.toHaveBeenCalled();
-
-        await expect(
-            addAuthorizationAdministrationUserGrant(
-                ADMIN_CONTEXT,
-                7,
-                { capabilityKey: "audit.read", scope: "TEAM" },
-                dependencies(repository()),
-            ),
-        ).rejects.toMatchObject({ code: "UNSUPPORTED_SCOPE" });
-        expect(auditAppendMock).not.toHaveBeenCalled();
-    });
-
-    it("allows ordinary grant removal for a Routine default-policy capability", async () => {
-        const grant = teamGrant({ capabilityKey: "routine.task.read" });
-        const deleteTeamGrant = vi.fn().mockResolvedValue(grant);
-        const repo = repository({
-            findTeamById: vi.fn().mockResolvedValue(team()),
-            findTeamGrant: vi.fn().mockResolvedValue(grant),
-            deleteTeamGrant,
-        });
-
-        await expect(
-            removeAuthorizationAdministrationTeamGrant(
-                ADMIN_CONTEXT,
-                10,
-                { capabilityKey: "routine.task.read", scope: "ALL" },
-                dependencies(repo),
-            ),
-        ).resolves.toEqual(grant);
-        expect(repo.findTeamGrant).toHaveBeenCalled();
-        expect(deleteTeamGrant).toHaveBeenCalledWith(TX, grant);
-    });
 });
 
 describe("Authorization Administration grant batches", () => {
@@ -1684,6 +831,23 @@ describe("Authorization Administration grant batches", () => {
         ]);
     });
 
+    it.each(targets)("adds and removes every registered capability for a $label", async (target) => {
+        const grants = CAPABILITY_REGISTRY.definitions.flatMap(({ key, scopes }) =>
+            scopes.map((scope) => ({ capabilityKey: key, scope })));
+        const repo = batchRepository({
+            [target.list]: vi.fn()
+                .mockResolvedValueOnce([])
+                .mockResolvedValueOnce(grants.map((grant) => ({ ...target.ids, ...grant }))),
+            [target.create]: echo(),
+            [target.remove]: echo(),
+        });
+
+        await expect(target.change({ add: grants, remove: [] }, dependencies(repo)))
+            .resolves.toEqual({ added: grants, removed: [], unchanged: [] });
+        await expect(target.change({ add: [], remove: grants }, dependencies(repo)))
+            .resolves.toEqual({ added: [], removed: grants, unchanged: [] });
+    });
+
     it.each(targets)("reports a repeated $label batch as unchanged without a write or an audit", async (target) => {
         const create = echo();
         const remove = echo();
@@ -1718,6 +882,25 @@ describe("Authorization Administration grant batches", () => {
         for (const method of Object.values(repo)) {
             expect(method).not.toHaveBeenCalled();
         }
+    });
+
+    it("rejects unknown and unsupported grant values without normalizing them", async () => {
+        const runner = vi.fn();
+        const deps = dependencies(batchRepository(), runner);
+
+        await expect(changeAuthorizationAdministrationTeamGrants(
+            ADMIN_CONTEXT,
+            10,
+            { add: [{ capabilityKey: " unknown.capability ", scope: "ALL" }], remove: [] },
+            deps,
+        )).rejects.toMatchObject({ code: "UNKNOWN_CAPABILITY" });
+        await expect(changeAuthorizationAdministrationTeamGrants(
+            ADMIN_CONTEXT,
+            10,
+            { add: [{ capabilityKey: "audit.read", scope: " ALL " }], remove: [] },
+            deps,
+        )).rejects.toMatchObject({ code: "UNSUPPORTED_SCOPE" });
+        expect(runner).not.toHaveBeenCalled();
     });
 
     it("rejects TEAM scope on a User", async () => {

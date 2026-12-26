@@ -197,12 +197,6 @@ export interface AuthorizationAdministrationMutationRepository {
         tx: Prisma.TransactionClient,
         userId: number,
     ): Promise<readonly AuthorizationAdministrationMutationUserGrant[]>;
-    findTeamGrant(
-        tx: Prisma.TransactionClient,
-        teamId: number,
-        capabilityKey: string,
-        scope: string,
-    ): Promise<AuthorizationAdministrationMutationTeamGrant | null>;
     createTeamGrant(
         tx: Prisma.TransactionClient,
         input: AuthorizationAdministrationMutationTeamGrant,
@@ -211,12 +205,6 @@ export interface AuthorizationAdministrationMutationRepository {
         tx: Prisma.TransactionClient,
         input: AuthorizationAdministrationMutationTeamGrant,
     ): Promise<AuthorizationAdministrationMutationTeamGrant>;
-    findTeamRoleGrant(
-        tx: Prisma.TransactionClient,
-        teamRoleId: number,
-        capabilityKey: string,
-        scope: string,
-    ): Promise<AuthorizationAdministrationMutationTeamRoleGrant | null>;
     createTeamRoleGrant(
         tx: Prisma.TransactionClient,
         input: AuthorizationAdministrationMutationTeamRoleGrant,
@@ -225,12 +213,6 @@ export interface AuthorizationAdministrationMutationRepository {
         tx: Prisma.TransactionClient,
         input: AuthorizationAdministrationMutationTeamRoleGrant,
     ): Promise<AuthorizationAdministrationMutationTeamRoleGrant>;
-    findUserGrant(
-        tx: Prisma.TransactionClient,
-        userId: number,
-        capabilityKey: string,
-        scope: string,
-    ): Promise<AuthorizationAdministrationMutationUserGrant | null>;
     createUserGrant(
         tx: Prisma.TransactionClient,
         input: AuthorizationAdministrationMutationUserGrant,
