@@ -28,7 +28,7 @@ production ไม่มี Nginx ใน request path ดังนั้น limit
 | LINE auth | 16 KiB | `LINE_AUTH_MAX_REQUEST_BYTES` (`modules/line/presentation/http.ts`) |
 | Announcement manage / Email request access requirements | 8,192 / 4,096 bytes | ค่าคงที่ภายใน route |
 | Pre-auth credentials: `hybrid-login`, `signup`, `forgot-password`, `reset-password` | 4 KiB | `AUTH_CREDENTIALS_MAX_REQUEST_BYTES` (`lib/ssot/request-limits.ts`) |
-| JSON mutation ขนาดเล็กที่ต้อง login: session revoke, employees POST/PATCH, authorization administration (13 handlers), IT operator PATCH (4 handlers), stock categories POST, stock adjust, email request POST | 16 KiB | `DEFAULT_JSON_MUTATION_MAX_BYTES` (`lib/ssot/request-limits.ts`) |
+| JSON mutation ขนาดเล็กที่ต้อง login: session revoke, employees POST/PATCH, authorization administration (16 handlers), IT operator PATCH (4 handlers), stock categories POST, stock adjust, email request POST | 16 KiB | `DEFAULT_JSON_MUTATION_MAX_BYTES` (`lib/ssot/request-limits.ts`) |
 | Stock items POST / items/[id] PATCH | 256 KiB | `STOCK_ITEM_JSON_MAX_REQUEST_BYTES` (`lib/ssot/request-limits.ts`); payload สูงสุดที่ schema ยอมรับ ≈ 200 KiB |
 | Employee import (JSON ของแถวจาก CSV) | 10,997,760 bytes | `EMPLOYEE_IMPORT_JSON_MAX_REQUEST_BYTES` (`lib/ssot/request-limits.ts`); คำนวณจาก CSV ≤ 5 MiB และ ≤ 1,000 แถว |
 | Leave approvers `PUT /api/leave/approvers` | 256 KiB | `LEAVE_APPROVERS_JSON_MAX_REQUEST_BYTES` (`lib/ssot/request-limits.ts`); schema จำกัด `assignments` ≤ `LEAVE_APPROVER_ASSIGNMENTS_MAX` (5,000; `modules/leave/domain/constants.ts`) × 49 bytes ต่อรายการ |
