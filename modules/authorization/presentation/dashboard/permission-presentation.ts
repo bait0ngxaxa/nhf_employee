@@ -7,7 +7,6 @@ import {
     type AuthorizationScope,
 } from "../../contracts";
 import {
-    CAPABILITY_KEYS,
     isRegisteredCapabilityKey,
     type RegisteredCapabilityKey,
 } from "../../registry";
@@ -42,6 +41,9 @@ export interface CapabilityPresentationMetadata {
     readonly description: string;
     readonly searchTerms: readonly string[];
     readonly scopeDescriptions?: Readonly<Partial<Record<AuthorizationScope, string>>>;
+    /** What granting it adds to the default policy. Required when the capability has grantable scopes. */
+    readonly grantLabel?: string;
+    readonly grantHint?: string;
 }
 
 export const authorizationDomainPresentation: Readonly<
@@ -60,7 +62,7 @@ export const authorizationDomainPresentation: Readonly<
         description: "การสร้างและติดตามงานประจำ",
     },
     stock: {
-        label: "คลัง",
+        label: "คลังวัสดุ",
         description: "สินค้า สต็อก และคำขอเบิก",
     },
     leave: {
@@ -72,7 +74,7 @@ export const authorizationDomainPresentation: Readonly<
         description: "บันทึกการใช้งานระบบ",
     },
     email: {
-        label: "อีเมล",
+        label: "คำร้องพนักงานใหม่",
         description: "คำขอที่เกี่ยวข้องกับอีเมล",
     },
     notification: {
@@ -264,11 +266,11 @@ export const authorizationLimitationPresentation: Readonly<
     },
     "leave.report.relationship": {
         label: "รายงานทีมขึ้นอยู่กับความสัมพันธ์ผู้อนุมัติ",
-        description: "ASSIGNED เห็นคำขอที่ผู้ใช้นี้เป็นผู้อนุมัติตอนยื่น และยอดคงเหลือเฉพาะสมาชิกทีมปัจจุบันที่ยังทำงานอยู่",
+        description: "ผู้อนุมัติเห็นคำขอที่ผู้ใช้นี้เป็นผู้อนุมัติตอนยื่น และยอดคงเหลือเฉพาะสมาชิกทีมปัจจุบันที่ยังทำงานอยู่",
     },
     "leave.report.free_text": {
         label: "รายงานทั้งองค์กรไม่มีข้อความเหตุผล",
-        description: "ALL แสดงเหตุผลการลาเป็นเพียงเครื่องหมายมี/ไม่มี แดชบอร์ดไม่แสดงข้อความเหตุผลในทุกขอบเขต",
+        description: "รายงานทั้งองค์กรแสดงเหตุผลการลาเป็นเพียงเครื่องหมายมี/ไม่มี แดชบอร์ดไม่แสดงข้อความเหตุผลในทุกขอบเขต",
     },
     "leave.recovery.workflow": {
         label: "การกู้คืนยังขึ้นอยู่กับขั้นตอนการลา",
@@ -310,67 +312,93 @@ function capability(
     });
 }
 
+function grantable(
+    grantLabel: string,
+    grantHint: string | undefined,
+    metadata: CapabilityPresentationMetadata,
+): CapabilityPresentationMetadata {
+    return Object.freeze({
+        ...metadata,
+        grantLabel,
+        ...(grantHint === undefined ? {} : { grantHint }),
+    });
+}
+
 /**
  * Operator-facing copy only. This catalog deliberately does not contain
  * grantability, supported scopes, supported channels, or runtime decisions.
+ * The order of the entries inside a domain is the order on screen.
  */
 export const authorizationCapabilityPresentation: Readonly<
     Record<RegisteredCapabilityKey, CapabilityPresentationMetadata>
 > = Object.freeze({
+    "employee.create": grantable("เพิ่มพนักงาน", undefined, capability("เพิ่มพนักงาน", "เพิ่มข้อมูลพนักงานเข้าสู่ระบบ", ["พนักงาน", "บุคลากร", "เพิ่ม", "สร้าง"])),
+    "employee.update": grantable("แก้ไขข้อมูลพนักงาน", undefined, capability("แก้ไขข้อมูลพนักงาน", "แก้ไขข้อมูลพนักงานตามขอบเขตที่ระบบอนุญาต", ["พนักงาน", "บุคลากร", "แก้ไข", "ปรับปรุง"])),
+    "employee.delete": grantable("ลบพนักงาน", undefined, capability("ลบข้อมูลพนักงาน", "ลบข้อมูลพนักงานตามขั้นตอนที่ระบบอนุญาต", ["พนักงาน", "บุคลากร", "ลบ"])),
+    "employee.import": grantable("นำเข้าพนักงานจากไฟล์", undefined, capability("นำเข้าข้อมูลพนักงาน", "นำเข้าข้อมูลพนักงานจากไฟล์หรือข้อมูลที่ระบบรองรับ", ["พนักงาน", "บุคลากร", "นำเข้า", "import"])),
     "employee.read": capability("ดูข้อมูลพนักงาน", "ดูข้อมูลพนักงานตามขอบเขตที่ระบบอนุญาต", ["พนักงาน", "บุคลากร", "ดู", "อ่าน"]),
     "employee.stats.read": capability("ดูสถิติพนักงาน", "ดูสรุปและสถิติของพนักงานตามขอบเขตที่ระบบอนุญาต", ["พนักงาน", "บุคลากร", "สถิติ", "สรุป"]),
-    "employee.create": capability("เพิ่มพนักงาน", "เพิ่มข้อมูลพนักงานเข้าสู่ระบบ", ["พนักงาน", "บุคลากร", "เพิ่ม", "สร้าง"]),
-    "employee.update": capability("แก้ไขข้อมูลพนักงาน", "แก้ไขข้อมูลพนักงานตามขอบเขตที่ระบบอนุญาต", ["พนักงาน", "บุคลากร", "แก้ไข", "ปรับปรุง"]),
-    "employee.delete": capability("ลบข้อมูลพนักงาน", "ลบข้อมูลพนักงานตามขั้นตอนที่ระบบอนุญาต", ["พนักงาน", "บุคลากร", "ลบ"]),
-    "employee.import": capability("นำเข้าข้อมูลพนักงาน", "นำเข้าข้อมูลพนักงานจากไฟล์หรือข้อมูลที่ระบบรองรับ", ["พนักงาน", "บุคลากร", "นำเข้า", "import"]),
     "employee.export": capability("ส่งออกข้อมูลพนักงาน", "ส่งออกข้อมูลพนักงานตามขอบเขตที่ระบบอนุญาต", ["พนักงาน", "บุคลากร", "ส่งออก", "export"]),
 
     "department.read": capability("ดูข้อมูลหน่วยงาน", "ดูข้อมูลอ้างอิงของหน่วยงาน", ["หน่วยงาน", "แผนก", "ดู", "อ่าน"]),
 
-    "routine.task.read": capability("ดูงานประจำ", "ดูงานประจำตามขอบเขตที่ระบบอนุญาต", ["งานประจำ", "งาน", "ดู", "อ่าน"], {
+    "routine.task.read": grantable("ดูงานประจำของทุกคน", "ปกติเห็นงานที่สร้างหรือรับผิดชอบ", capability("ดูงานประจำ", "ดูงานประจำตามขอบเขตที่ระบบอนุญาต", ["งานประจำ", "งาน", "ดู", "อ่าน"], {
         CREATED: "งานประจำที่ผู้ใช้นี้สร้าง",
         ASSIGNED: "งานประจำที่ผู้ใช้นี้ได้รับมอบหมายให้รับผิดชอบ",
         ALL: "งานประจำทั้งหมดที่ความสามารถนี้อนุญาต",
-    }),
-    "routine.task.create": capability("สร้างงานประจำ", "สร้างงานประจำตามขอบเขตที่ระบบอนุญาต", ["งานประจำ", "งาน", "สร้าง", "เพิ่ม"], {
+    })),
+    "routine.task.create": grantable("สร้างงานประจำให้ผู้อื่น", "ปกติสร้างให้ตัวเอง", capability("สร้างงานประจำ", "สร้างงานประจำตามขอบเขตที่ระบบอนุญาต", ["งานประจำ", "งาน", "สร้าง", "เพิ่ม"], {
         OWN: "งานประจำที่ผู้ใช้นี้สร้างและเป็นเจ้าของ",
         ALL: "สร้างงานประจำได้ในขอบเขตที่ระบบอนุญาต",
-    }),
-    "routine.task.update": capability("แก้ไขงานประจำ", "แก้ไขงานประจำตามขอบเขตที่ระบบอนุญาต", ["งานประจำ", "งาน", "แก้ไข"], {
+    })),
+    "routine.task.update": grantable("แก้ไขงานประจำของทุกคน", "ปกติแก้งานที่สร้างหรือรับผิดชอบ", capability("แก้ไขงานประจำ", "แก้ไขงานประจำตามขอบเขตที่ระบบอนุญาต", ["งานประจำ", "งาน", "แก้ไข"], {
         CREATED: "งานประจำที่ผู้ใช้นี้สร้าง",
         ASSIGNED: "งานประจำที่ผู้ใช้นี้รับผิดชอบ",
         ALL: "งานประจำทั้งหมดที่ความสามารถนี้อนุญาต",
-    }),
-    "routine.task.delete": capability("ลบงานประจำ", "ลบงานประจำตามขอบเขตที่ระบบอนุญาต", ["งานประจำ", "งาน", "ลบ"], {
+    })),
+    "routine.task.delete": grantable("ลบงานประจำของทุกคน", "ปกติลบได้เฉพาะงานที่สร้าง", capability("ลบงานประจำ", "ลบงานประจำตามขอบเขตที่ระบบอนุญาต", ["งานประจำ", "งาน", "ลบ"], {
         CREATED: "งานประจำที่ผู้ใช้นี้สร้าง",
         ALL: "งานประจำทั้งหมดที่ความสามารถนี้อนุญาต",
-    }),
-    "routine.occurrence.read": capability("ดูรายการงานที่เกิดขึ้น", "ดูรายการงานประจำที่เกิดขึ้นตามกำหนด", ["งานประจำ", "งาน", "รายการงาน", "ดู"], {
+    })),
+    "routine.occurrence.read": grantable("ดูงานแต่ละรอบของทุกคน", "ปกติเห็นเฉพาะรอบที่รับผิดชอบ", capability("ดูรายการงานที่เกิดขึ้น", "ดูรายการงานประจำที่เกิดขึ้นตามกำหนด", ["งานประจำ", "งาน", "รายการงาน", "ดู"], {
         ASSIGNED: "รายการงานที่ผู้ใช้นี้รับผิดชอบ",
         ALL: "รายการงานทั้งหมดที่ความสามารถนี้อนุญาต",
-    }),
-    "routine.occurrence.override": capability("แก้ไขรายละเอียดงานที่เกิดขึ้น", "แก้ไขรายละเอียดของรายการงานที่เกิดขึ้น", ["งานประจำ", "งาน", "แก้ไข", "รายละเอียด"]),
-    "routine.occurrence.reassign": capability("เปลี่ยนผู้รับผิดชอบงาน", "เปลี่ยนผู้รับผิดชอบของรายการงานที่เกิดขึ้น", ["งานประจำ", "งาน", "มอบหมาย", "ผู้รับผิดชอบ"]),
-    "routine.occurrence.change_due_date": capability("เปลี่ยนกำหนดส่งงาน", "เปลี่ยนวันที่ครบกำหนดของรายการงานที่เกิดขึ้น", ["งานประจำ", "งาน", "กำหนดส่ง", "วันครบกำหนด"]),
-    "routine.task.export": capability("ส่งออกข้อมูลงานประจำ", "ส่งออกข้อมูลงานประจำตามขอบเขตที่ระบบอนุญาต", ["งานประจำ", "งาน", "ส่งออก"]),
-    "routine.summary.read": capability("ดูสรุปงานประจำ", "ดูข้อมูลสรุปของงานประจำตามขอบเขตที่ระบบอนุญาต", ["งานประจำ", "งาน", "สรุป", "ดู"]),
-    "routine.reference.read": capability("ดูข้อมูลอ้างอิงงานประจำ", "ดูข้อมูลอ้างอิงที่ใช้กับงานประจำ", ["งานประจำ", "งาน", "อ้างอิง", "ดู"]),
+    })),
+    "routine.occurrence.override": grantable("แก้รายละเอียดงานแต่ละรอบ", undefined, capability("แก้ไขรายละเอียดงานที่เกิดขึ้น", "แก้ไขรายละเอียดของรายการงานที่เกิดขึ้น", ["งานประจำ", "งาน", "แก้ไข", "รายละเอียด"])),
+    "routine.occurrence.reassign": grantable("เปลี่ยนผู้รับผิดชอบงานแต่ละรอบ", undefined, capability("เปลี่ยนผู้รับผิดชอบงาน", "เปลี่ยนผู้รับผิดชอบของรายการงานที่เกิดขึ้น", ["งานประจำ", "งาน", "มอบหมาย", "ผู้รับผิดชอบ"])),
+    "routine.occurrence.change_due_date": grantable("เปลี่ยนกำหนดส่งงานแต่ละรอบ", undefined, capability("เปลี่ยนกำหนดส่งงาน", "เปลี่ยนวันที่ครบกำหนดของรายการงานที่เกิดขึ้น", ["งานประจำ", "งาน", "กำหนดส่ง", "วันครบกำหนด"])),
+    "routine.summary.read": grantable("ดูสรุปงานของทุกคน", "ปกติเห็นเฉพาะงานที่รับผิดชอบ", capability("ดูสรุปงานประจำ", "ดูข้อมูลสรุปของงานประจำตามขอบเขตที่ระบบอนุญาต", ["งานประจำ", "งาน", "สรุป", "ดู"])),
+    "routine.reference.read": grantable("เลือกพนักงานทุกคนเป็นผู้รับผิดชอบ", "ใช้คู่กับสร้างงานประจำให้ผู้อื่น", capability("ดูข้อมูลอ้างอิงงานประจำ", "ดูข้อมูลอ้างอิงที่ใช้กับงานประจำ", ["งานประจำ", "งาน", "อ้างอิง", "ดู"])),
+    "routine.task.export": grantable("ส่งออกข้อมูลงานประจำ", undefined, capability("ส่งออกข้อมูลงานประจำ", "ส่งออกข้อมูลงานประจำตามขอบเขตที่ระบบอนุญาต", ["งานประจำ", "งาน", "ส่งออก"])),
 
+    "stock.request.read": grantable("ดูคำขอเบิกของทุกคน", "ปกติเห็นเฉพาะของตัวเอง", capability("ดูคำขอเบิก", "ดูคำขอเบิกตามขอบเขตที่ระบบอนุญาต", ["คลัง", "เบิก", "คำขอ", "ดู"], {
+        OWN: "คำขอเบิกของผู้ใช้นี้เอง",
+        ALL: "คำขอเบิกทั้งหมดที่ความสามารถนี้อนุญาต",
+    })),
+    "stock.request.process": grantable("ดำเนินการคำขอเบิก", "จ่ายวัสดุตามคำขอ และได้รับแจ้งเตือนเมื่อมีคำขอใหม่", capability("ดำเนินการคำขอเบิก", "ตรวจสอบและดำเนินการคำขอเบิกตามขั้นตอนของคลัง", ["คลัง", "เบิก", "คำขอ", "ดำเนินการ", "อนุมัติ"])),
+    "stock.request.cancel": grantable("ยกเลิกคำขอเบิกของทุกคน", "ปกติยกเลิกได้เฉพาะของตัวเอง", capability("ยกเลิกคำขอเบิก", "ยกเลิกคำขอเบิกตามขอบเขตที่ระบบอนุญาต", ["คลัง", "เบิก", "คำขอ", "ยกเลิก"], {
+        OWN: "คำขอเบิกของผู้ใช้นี้เอง",
+        ALL: "คำขอเบิกทั้งหมดที่ความสามารถนี้อนุญาต",
+    })),
+    "stock.inventory.manage": grantable("จัดการวัสดุและยอดคงเหลือ", "ได้รับแจ้งเตือนเมื่อวัสดุใกล้หมด", capability("จัดการสต็อก", "จัดการข้อมูลและยอดคงเหลือของสต็อก", ["คลัง", "สต็อก", "สินค้า", "จัดการ"])),
+    "stock.report.read": grantable("ดูภาพรวมสต็อก", undefined, capability("ดูภาพรวมสต็อก", "ดูสถิติการจ่ายวัสดุและสถานะคลังปัจจุบัน", ["คลัง", "สต็อก", "รายงาน"])),
+    "stock.report.export": grantable("ส่งออกรายงานสต็อก", undefined, capability("ส่งออกรายงานสต็อก", "ส่งออกรายงานข้อมูลสต็อกตามขอบเขตที่ระบบอนุญาต", ["คลัง", "สต็อก", "รายงาน", "ส่งออก"])),
     "stock.catalog.read": capability("ดูรายการสินค้า", "ดูรายการสินค้าและข้อมูลสินค้า", ["คลัง", "สินค้า", "ดู", "รายการสินค้า"]),
-    "stock.inventory.manage": capability("จัดการสต็อก", "จัดการข้อมูลและยอดคงเหลือของสต็อก", ["คลัง", "สต็อก", "สินค้า", "จัดการ"]),
-    "stock.request.read": capability("ดูคำขอเบิก", "ดูคำขอเบิกตามขอบเขตที่ระบบอนุญาต", ["คลัง", "เบิก", "คำขอ", "ดู"], {
-        OWN: "คำขอเบิกของผู้ใช้นี้เอง",
-        ALL: "คำขอเบิกทั้งหมดที่ความสามารถนี้อนุญาต",
-    }),
     "stock.request.create": capability("ส่งคำขอเบิก", "สร้างและส่งคำขอเบิกวัสดุ", ["คลัง", "เบิก", "คำขอ", "สร้าง", "ส่ง"]),
-    "stock.request.cancel": capability("ยกเลิกคำขอเบิก", "ยกเลิกคำขอเบิกตามขอบเขตที่ระบบอนุญาต", ["คลัง", "เบิก", "คำขอ", "ยกเลิก"], {
-        OWN: "คำขอเบิกของผู้ใช้นี้เอง",
-        ALL: "คำขอเบิกทั้งหมดที่ความสามารถนี้อนุญาต",
-    }),
-    "stock.request.process": capability("ดำเนินการคำขอเบิก", "ตรวจสอบและดำเนินการคำขอเบิกตามขั้นตอนของคลัง", ["คลัง", "เบิก", "คำขอ", "ดำเนินการ", "อนุมัติ"]),
-    "stock.report.export": capability("ส่งออกรายงานสต็อก", "ส่งออกรายงานข้อมูลสต็อกตามขอบเขตที่ระบบอนุญาต", ["คลัง", "สต็อก", "รายงาน", "ส่งออก"]),
-    "stock.report.read": capability("ดูภาพรวมสต็อก", "ดูสถิติการจ่ายวัสดุและสถานะคลังปัจจุบัน", ["คลัง", "สต็อก", "รายงาน"]),
 
+    "leave.report.read": grantable("ดูรายงานการลาทั้งองค์กร", "ปกติผู้อนุมัติเห็นเฉพาะทีมที่ตนอนุมัติ", capability("ดูรายงานการลา", "ดูภาพรวมและสถิติการลาในแดชบอร์ด ผู้อนุมัติเห็นเฉพาะทีมที่ตนอนุมัติโดยอัตโนมัติ ส่วนทั้งองค์กรต้องได้รับมอบสิทธิ์", ["การลา", "ลา", "รายงาน", "ภาพรวม", "สถิติ"], {
+        ASSIGNED: "ข้อมูลการลาของพนักงานที่ผู้ใช้นี้เป็นผู้อนุมัติ",
+        ALL: "ข้อมูลการลาของพนักงานทั้งองค์กร",
+    })),
+    "leave.report.export": grantable("ส่งออกรายงานการลาทั้งองค์กร", "ปกติผู้อนุมัติส่งออกได้เฉพาะทีมที่ตนอนุมัติ", capability("ส่งออกรายงานการลา", "ส่งออกรายงานการลาเป็นไฟล์ Excel ผู้อนุมัติส่งออกเฉพาะทีมที่ตนอนุมัติโดยอัตโนมัติ ส่วนทั้งองค์กรต้องได้รับมอบสิทธิ์และไม่มีข้อความเหตุผลอิสระ", ["การลา", "ลา", "รายงาน", "ส่งออก", "Excel"], {
+        ASSIGNED: "รายงานการลาของพนักงานที่ผู้ใช้นี้เป็นผู้อนุมัติ รวมข้อความเหตุผล",
+        ALL: "รายงานการลาทั้งองค์กร โดยแสดงเหตุผลเป็นเพียงเครื่องหมายมี/ไม่มี",
+    })),
+    "leave.approver.manage": grantable("กำหนดผู้อนุมัติการลา", undefined, capability("จัดการผู้อนุมัติการลา", "จัดการการกำหนดผู้อนุมัติคำขอลา", ["การลา", "ลา", "ผู้อนุมัติ", "จัดการ"])),
+    "leave.carry_credit.manage": grantable("เพิ่มยอดลาสะสมเดิม", "หลัง HR ตรวจหลักฐานแล้ว", capability("เพิ่มยอดลาสะสมเดิม", "เพิ่มหรือแก้ไขยอดวันลาสะสมก่อนใช้ระบบรายบุคคล หลัง HR ตรวจสอบหลักฐานแล้ว", ["การลา", "ลา", "ยอดลาสะสม", "ยกมา", "จัดการ"])),
+    "leave.recovery.manage": grantable("กู้คืนคำขอลาที่ไม่มีผู้อนุมัติ", undefined, capability("จัดการการกู้คืนคำขอลา", "เข้าสู่กระบวนการกู้คืนคำขอลาที่ผู้อนุมัติใช้งานไม่ได้", ["การลา", "ลา", "กู้คืน", "recovery", "จัดการ"], {
+        ALL: "เข้าสู่ recovery ของคำขอลาที่อยู่ในขอบเขตการดำเนินงาน",
+    })),
     "leave.request.read": capability("ดูคำขอลา", "ดูคำขอลาของผู้ใช้นี้ตามขอบเขตที่ระบบอนุญาต", ["การลา", "ลา", "คำขอลา", "ดู"]),
     "leave.approval.read": capability("ดูงานอนุมัติการลา", "ดูคำขอลาที่อยู่ในงานอนุมัติของผู้ใช้นี้", ["การลา", "ลา", "อนุมัติ", "ดู"]),
     "leave.request.create": capability("ส่งคำขอลา", "สร้างและส่งคำขอลา", ["การลา", "ลา", "ส่ง", "สร้าง"]),
@@ -378,43 +406,30 @@ export const authorizationCapabilityPresentation: Readonly<
     "leave.request.approve": capability("อนุมัติคำขอลา", "อนุมัติคำขอลาตามงานที่ได้รับมอบหมาย", ["การลา", "ลา", "อนุมัติ"]),
     "leave.cancellation.decide": capability("พิจารณาการยกเลิกคำขอลา", "พิจารณาและตัดสินใจต่อคำขอยกเลิกการลา", ["การลา", "ลา", "ยกเลิก", "พิจารณา"]),
     "leave.request.not_taken": capability("บันทึกว่าไม่ได้ใช้วันลา", "บันทึกผลว่าคำขอลาที่อนุมัติแล้วไม่ได้ถูกใช้", ["การลา", "ลา", "ไม่ได้ใช้", "บันทึก"]),
-    "leave.approver.manage": capability("จัดการผู้อนุมัติการลา", "จัดการการกำหนดผู้อนุมัติคำขอลา", ["การลา", "ลา", "ผู้อนุมัติ", "จัดการ"]),
-    "leave.carry_credit.manage": capability("เพิ่มยอดลาสะสมเดิม", "เพิ่มหรือแก้ไขยอดวันลาสะสมก่อนใช้ระบบรายบุคคล หลัง HR ตรวจสอบหลักฐานแล้ว", ["การลา", "ลา", "ยอดลาสะสม", "ยกมา", "จัดการ"]),
-    "leave.report.read": capability("ดูรายงานการลา", "ดูภาพรวมและสถิติการลาในแดชบอร์ด ผู้อนุมัติเห็นเฉพาะทีมที่ตนอนุมัติโดยอัตโนมัติ ส่วนทั้งองค์กรต้องได้รับมอบสิทธิ์", ["การลา", "ลา", "รายงาน", "ภาพรวม", "สถิติ"], {
-        ASSIGNED: "ข้อมูลการลาของพนักงานที่ผู้ใช้นี้เป็นผู้อนุมัติ",
-        ALL: "ข้อมูลการลาของพนักงานทั้งองค์กร",
-    }),
-    "leave.report.export": capability("ส่งออกรายงานการลา", "ส่งออกรายงานการลาเป็นไฟล์ Excel ผู้อนุมัติส่งออกเฉพาะทีมที่ตนอนุมัติโดยอัตโนมัติ ส่วนทั้งองค์กรต้องได้รับมอบสิทธิ์และไม่มีข้อความเหตุผลอิสระ", ["การลา", "ลา", "รายงาน", "ส่งออก", "Excel"], {
-        ASSIGNED: "รายงานการลาของพนักงานที่ผู้ใช้นี้เป็นผู้อนุมัติ รวมข้อความเหตุผล",
-        ALL: "รายงานการลาทั้งองค์กร โดยแสดงเหตุผลเป็นเพียงเครื่องหมายมี/ไม่มี",
-    }),
-    "leave.recovery.manage": capability("จัดการการกู้คืนคำขอลา", "เข้าสู่กระบวนการกู้คืนคำขอลาที่ผู้อนุมัติใช้งานไม่ได้", ["การลา", "ลา", "กู้คืน", "recovery", "จัดการ"], {
-        ALL: "เข้าสู่ recovery ของคำขอลาที่อยู่ในขอบเขตการดำเนินงาน",
-    }),
 
-    "audit.read": capability("ดูบันทึกการใช้งานระบบ", "ดูบันทึกเหตุการณ์และการใช้งานระบบตามขอบเขตที่ระบบอนุญาต", ["การตรวจสอบ", "audit", "บันทึก", "ดู"]),
+    "audit.read": grantable("ดูบันทึกการใช้งานระบบ", undefined, capability("ดูบันทึกการใช้งานระบบ", "ดูบันทึกเหตุการณ์และการใช้งานระบบตามขอบเขตที่ระบบอนุญาต", ["การตรวจสอบ", "audit", "บันทึก", "ดู"])),
 
-    "email.request.read": capability("ดูคำขออีเมล", "ดูคำขอที่เกี่ยวข้องกับอีเมล", ["อีเมล", "email", "คำขอ", "ดู"], {
+    "email.request.read": grantable("ดูคำร้อง", "เลือกของทุกคน จะได้รับแจ้งเตือนเมื่อมีคำร้องใหม่", capability("ดูคำขออีเมล", "ดูคำขอที่เกี่ยวข้องกับอีเมล", ["อีเมล", "email", "คำขอ", "ดู"], {
         OWN: "คำขออีเมลที่ผู้ใช้นี้ส่ง",
         ALL: "คำขออีเมลทั้งหมดที่ความสามารถนี้อนุญาต",
-    }),
-    "email.request.update": capability("แก้ไขสิทธิ์คำร้องพนักงานใหม่", "ระบุหรือแก้ไขสิทธิ์ระบบสารบรรณและ Shared Drive", ["อีเมล", "สิทธิ์", "แก้ไข"]),
-    "email.request.create": capability("สร้างคำขออีเมล", "สร้างคำขอที่เกี่ยวข้องกับอีเมล", ["อีเมล", "email", "คำขอ", "สร้าง"]),
+    })),
+    "email.request.update": grantable("แก้ไขสิทธิ์ในคำร้อง", undefined, capability("แก้ไขสิทธิ์คำร้องพนักงานใหม่", "ระบุหรือแก้ไขสิทธิ์ระบบสารบรรณและ Shared Drive", ["อีเมล", "สิทธิ์", "แก้ไข"])),
+    "email.request.create": grantable("สร้างคำร้อง", undefined, capability("สร้างคำขออีเมล", "สร้างคำขอที่เกี่ยวข้องกับอีเมล", ["อีเมล", "email", "คำขอ", "สร้าง"])),
 
     "notification.inbox.read": capability("ดูการแจ้งเตือน", "ดูการแจ้งเตือนของผู้ใช้นี้", ["การแจ้งเตือน", "แจ้งเตือน", "ดู"]),
     "notification.inbox.update": capability("จัดการการแจ้งเตือน", "จัดการสถานะการแจ้งเตือนของผู้ใช้นี้", ["การแจ้งเตือน", "แจ้งเตือน", "จัดการ", "อ่านแล้ว"]),
 
-    "it.ticket.read": capability("ดู Ticket ไอที", "ดู Ticket ไอทีของตนเองหรือรายการทั้งหมดตามสิทธิ์ที่ได้รับ", ["ไอที", "IT", "Ticket", "งานสนับสนุน", "ดู"], {
+    "it.ticket.read": grantable("ดู Ticket ของทุกคน", "ปกติเห็นเฉพาะของตัวเอง", capability("ดู Ticket ไอที", "ดู Ticket ไอทีของตนเองหรือรายการทั้งหมดตามสิทธิ์ที่ได้รับ", ["ไอที", "IT", "Ticket", "งานสนับสนุน", "ดู"], {
         OWN: "Ticket ไอทีที่ผู้ใช้นี้เป็นผู้แจ้ง",
         ALL: "Ticket ไอทีทั้งหมดที่ความสามารถนี้อนุญาต",
-    }),
+    })),
+    "it.ticket.comment": grantable("ตอบ Ticket ของทุกคน", "ปกติตอบได้เฉพาะของตัวเอง", capability("ตอบกลับ Ticket ไอที", "สื่อสารใน Ticket ไอทีของตนเองหรือรายการที่ได้รับสิทธิ์", ["ไอที", "IT", "Ticket", "ตอบกลับ", "ความคิดเห็น"], {
+        OWN: "Ticket ไอทีที่ผู้ใช้นี้เป็นผู้แจ้ง",
+        ALL: "Ticket ไอทีทั้งหมดที่ความสามารถนี้อนุญาต",
+    })),
+    "it.ticket.manage": grantable("รับงานและจัดการ Ticket", undefined, capability("จัดการ Ticket ไอที", "ดำเนินงานและปรับข้อมูลของ Ticket ไอทีที่ได้รับสิทธิ์", ["ไอที", "IT", "Ticket", "จัดการ", "มอบหมาย", "สถานะ", "หมวดหมู่", "ความสำคัญ"])),
+    "it.analytics.read": grantable("ดูรายงานงานไอที", undefined, capability("ดูรายงานและสถิติ IT", "ดูรายงานและสถิติการดำเนินงานด้านไอที", ["ไอที", "IT", "รายงาน", "สถิติ", "วิเคราะห์", "ดู"])),
     "it.ticket.create": capability("สร้าง Ticket ไอที", "สร้าง Ticket ไอทีโดยใช้ผู้แจ้งจากบัญชีที่เข้าสู่ระบบ", ["ไอที", "IT", "Ticket", "งานสนับสนุน", "สร้าง"]),
-    "it.ticket.comment": capability("ตอบกลับ Ticket ไอที", "สื่อสารใน Ticket ไอทีของตนเองหรือรายการที่ได้รับสิทธิ์", ["ไอที", "IT", "Ticket", "ตอบกลับ", "ความคิดเห็น"], {
-        OWN: "Ticket ไอทีที่ผู้ใช้นี้เป็นผู้แจ้ง",
-        ALL: "Ticket ไอทีทั้งหมดที่ความสามารถนี้อนุญาต",
-    }),
-    "it.ticket.manage": capability("จัดการ Ticket ไอที", "ดำเนินงานและปรับข้อมูลของ Ticket ไอทีที่ได้รับสิทธิ์", ["ไอที", "IT", "Ticket", "จัดการ", "มอบหมาย", "สถานะ", "หมวดหมู่", "ความสำคัญ"]),
-    "it.analytics.read": capability("ดูรายงานและสถิติ IT", "ดูรายงานและสถิติการดำเนินงานด้านไอที", ["ไอที", "IT", "รายงาน", "สถิติ", "วิเคราะห์", "ดู"]),
 });
 
 export function getAuthorizationDomainPresentation(
@@ -434,6 +449,26 @@ export function getCapabilityPresentation(
     return authorizationCapabilityPresentation[capabilityKey];
 }
 
+/** Label of a scope in the grant checklist, where it answers "whose items?". */
+export function getGrantScopeLabel(scope: string): string {
+    switch (scope) {
+        case "ALL":
+            return "ของทุกคน";
+        case "OWN":
+            return "ของตัวเอง";
+        default:
+            return getAuthorizationScopePresentation(scope).label;
+    }
+}
+
+const capabilityDisplayOrder: ReadonlyMap<string, number> = new Map(
+    Object.keys(authorizationCapabilityPresentation).map((key, index) => [key, index]),
+);
+
+export function getCapabilityDisplayOrder(capabilityKey: string): number {
+    return capabilityDisplayOrder.get(capabilityKey) ?? Number.MAX_SAFE_INTEGER;
+}
+
 export function getCapabilitySearchText(
     capabilityKey: string,
     domain: string,
@@ -445,6 +480,8 @@ export function getCapabilitySearchText(
         domainPresentation.description,
         presentation?.actionLabel,
         presentation?.description,
+        presentation?.grantLabel,
+        presentation?.grantHint,
         ...(presentation?.searchTerms ?? []),
     ].join(" ").toLocaleLowerCase();
 }
@@ -534,8 +571,4 @@ function isAuthorizationScope(value: string): value is AuthorizationScope {
 
 function isAuthorizationChannel(value: string): value is AuthorizationChannel {
     return (AUTHORIZATION_CHANNELS as readonly string[]).includes(value);
-}
-
-export function getRegisteredPresentationKeys(): readonly RegisteredCapabilityKey[] {
-    return CAPABILITY_KEYS;
 }

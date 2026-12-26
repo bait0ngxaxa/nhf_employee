@@ -623,7 +623,7 @@ describe("User Access presentation", () => {
         fireEvent.change(screen.getByLabelText("สถานะสิทธิ์"), {
             target: { value: "UNAVAILABLE" },
         });
-        expect(screen.getByRole("heading", { name: "อีเมล" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "คำร้องพนักงานใหม่" })).toBeInTheDocument();
 
         fireEvent.change(screen.getByLabelText("สถานะสิทธิ์"), {
             target: { value: "ALL" },

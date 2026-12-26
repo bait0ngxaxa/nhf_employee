@@ -50,6 +50,19 @@ describe("Authorization Administration presentation vocabulary", () => {
             .toBe("ดูรายงานและสถิติ IT");
     });
 
+    it("names the stock and email domains as the product does", () => {
+        expect(authorizationDomainPresentation.stock.label).toBe("คลังวัสดุ");
+        expect(authorizationDomainPresentation.email.label).toBe("คำร้องพนักงานใหม่");
+    });
+
+    it("keeps scope names out of the limitation copy", () => {
+        for (const { label, description } of Object.values(authorizationLimitationPresentation)) {
+            for (const scope of AUTHORIZATION_SCOPES) {
+                expect(`${label} ${description}`).not.toContain(scope);
+            }
+        }
+    });
+
     it("covers every supported scope with ordinary labels and explanations", () => {
         for (const scope of AUTHORIZATION_SCOPES) {
             expect(authorizationScopePresentation[scope].label).toBeTruthy();
