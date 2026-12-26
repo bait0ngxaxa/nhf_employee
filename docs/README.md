@@ -42,6 +42,7 @@
 - [การเปลี่ยนหน้าในรายการ](./engineering/pagination-scroll.md): อ่านเมื่อเพิ่มรายการที่แบ่งหน้า
 - [ชิปสถานะและการตัดคำไทย](./engineering/status-chip-wrapping.md): อ่านเมื่อแก้ตารางหรือป้ายสถานะ
 - [คิวงาน IT](./engineering/it-queue-redesign.md): อ่านเมื่อแก้หน้าจอคิวหรือรายละเอียด Ticket
+- [หน้าจัดการสิทธิ์](./engineering/permission-administration.md): อ่านเมื่อแก้หน้าจอให้หรือนำสิทธิ์ออก
 - [ปฏิทินเลือกวันลา](./engineering/leave-date-picker-redesign.md): อ่านเมื่อแก้ฟอร์มขอลา
 - [การ์ดเบิกวัสดุ](./engineering/stock-card-redesign.md) และ [ตะกร้าเบิกวัสดุ](./engineering/stock-cart-redesign.md): อ่านเมื่อแก้หน้าจอเบิกวัสดุ
 
