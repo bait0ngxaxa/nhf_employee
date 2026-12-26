@@ -6,6 +6,7 @@ import { ErrorState, LoadingState } from "@/components/ui/state";
 
 import { changeMemberRole } from "../api";
 import { useRefreshingMutation } from "../hooks/useRefreshingMutation";
+import { useReturnFocus } from "../hooks/useReturnFocus";
 import type {
     AuthorizationAdministrationOverviewData,
     AuthorizationAdministrationTeamDetailData,
@@ -47,6 +48,7 @@ export function TeamAdministration({
     const [dialog, setDialog] = useState<TeamDialog | null>(null);
     const [dialogSessionId, setDialogSessionId] = useState(0);
     const mutation = useRefreshingMutation(onRefresh);
+    const rememberFocus = useReturnFocus(dialog !== null);
 
     if (loading && !team) return <LoadingState label="กำลังโหลดรายละเอียดทีม" />;
     if (error && !team) {
@@ -63,6 +65,7 @@ export function TeamAdministration({
     const role = team.roles.find((item) => item.id === roleId) ?? null;
     const busy = mutation.pendingKey !== null;
     const openDialog = (next: TeamDialog): void => {
+        rememberFocus();
         setDialogSessionId((current) => current + 1);
         setDialog(next);
     };

@@ -14,10 +14,7 @@ import type {
     AuthorizationAdministrationGrantChanges,
     AuthorizationAdministrationMutationMembership,
     AuthorizationAdministrationMutationTeam,
-    AuthorizationAdministrationMutationTeamGrant,
     AuthorizationAdministrationMutationTeamRole,
-    AuthorizationAdministrationMutationTeamRoleGrant,
-    AuthorizationAdministrationMutationUserGrant,
 } from "../../application/administration-mutation-types";
 import type {
     AddAuthorizationTeamMemberInput,
@@ -92,15 +89,6 @@ export type AuthorizationAdministrationMutationTeamRoleData = Clientize<
 >;
 export type AuthorizationAdministrationMutationMembershipData = Clientize<
     AuthorizationAdministrationMutationMembership
->;
-export type AuthorizationAdministrationMutationTeamGrantData = Clientize<
-    AuthorizationAdministrationMutationTeamGrant
->;
-export type AuthorizationAdministrationMutationTeamRoleGrantData = Clientize<
-    AuthorizationAdministrationMutationTeamRoleGrant
->;
-export type AuthorizationAdministrationMutationUserGrantData = Clientize<
-    AuthorizationAdministrationMutationUserGrant
 >;
 
 export type {

@@ -102,7 +102,7 @@ export function PermissionChecklist({
                         type="checkbox"
                         checked={onlyHeld}
                         onChange={(event) => setOnlyHeld(event.target.checked)}
-                        className="size-[1.125rem] accent-action-primary-solid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised"
+                        className="size-[1.125rem] accent-action-primary-solid dark:scheme-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised"
                     />
                     เฉพาะที่มีอยู่ ({rows.filter(isHeld).length})
                 </label>

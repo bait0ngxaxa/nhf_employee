@@ -18,6 +18,7 @@ import { UnsavedChangesProvider, useUnsavedChanges } from "./components/UnsavedC
 import { UserAccessPanel } from "./components/UserAccessPanel";
 import { REFRESH_FAILED_AFTER_SAVE } from "./display";
 import { useAuthorizationAdministrationData } from "./hooks/useAuthorizationAdministration";
+import { useReturnFocus } from "./hooks/useReturnFocus";
 import { createAuthorizationTechnicalKey } from "./technical-key";
 import type { AuthorizationAdministrationOverviewData } from "./types";
 
@@ -62,6 +63,8 @@ function WorkspaceContent({ initialOverview }: WorkspaceProps): ReactElement {
     const [createTeamSessionId, setCreateTeamSessionId] = useState(0);
     const [createTeamBusy, setCreateTeamBusy] = useState(false);
 
+    const rememberFocus = useReturnFocus(createTeamOpen);
+
     const data = useAuthorizationAdministrationData({
         initialOverview,
         selectedTeamId: pinnedTeam?.teamId ?? null,
@@ -102,6 +105,7 @@ function WorkspaceContent({ initialOverview }: WorkspaceProps): ReactElement {
         });
     };
     const openCreateTeam = (): void => {
+        rememberFocus();
         setCreateTeamSessionId((current) => current + 1);
         setCreateTeamOpen(true);
     };
@@ -130,7 +134,7 @@ function WorkspaceContent({ initialOverview }: WorkspaceProps): ReactElement {
     return (
         <div className="@container space-y-5">
             <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 border-b border-border-subtle pb-5">
-                <WorkspaceHeading asset="authorization-administration" className="max-w-4xl">
+                <WorkspaceHeading asset="authorization-administration" className="self-center">
                     <h1 data-page-heading tabIndex={-1} className="text-2xl font-semibold tracking-tight text-content-heading sm:text-3xl">
                         การจัดการสิทธิ์
                     </h1>
@@ -188,14 +192,11 @@ function WorkspaceContent({ initialOverview }: WorkspaceProps): ReactElement {
             {overview && view === "USERS" ? (
                 <UserAccessPanel
                     user={data.user}
+                    selectedUserId={selectedUserId}
                     loading={data.userLoading}
                     error={data.userError}
-                    overview={overview}
-                    query={directoryQuery}
-                    directoryUsers={directory.users}
-                    directoryLoading={directory.loading}
-                    directoryError={directory.error}
-                    onQueryChange={setDirectoryQuery}
+                    capabilities={overview.capabilities}
+                    directory={directory}
                     onSelectUser={openUser}
                     onSelectTeam={openTeam}
                     onRefresh={refreshAll}

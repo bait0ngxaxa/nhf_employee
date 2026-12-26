@@ -229,6 +229,7 @@ describe("TeamAdministration lifecycle", () => {
         ));
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
         expect(screen.getByRole("checkbox", { name: "เพิ่มพนักงาน" })).toBeChecked();
+        expect(screen.getByRole("button", { name: "จัดการทีม ปฏิบัติการ" })).toHaveFocus();
     });
 
     it("creates, renames, and disables a role", async () => {

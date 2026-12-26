@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactElement } from "react";
+import { useRef, type ReactElement } from "react";
 import { Ellipsis } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -26,20 +26,34 @@ export function ActionMenu({
     readonly items: readonly ActionMenuItem[];
     readonly disabled: boolean;
 }): ReactElement {
-    // Not modal: the items open dialogs, which manage focus and scrolling themselves.
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const selectedRef = useRef<ActionMenuItem | null>(null);
+
+    // Not modal, and the item runs only after focus is back on the trigger: the
+    // items open dialogs, which lock the page and return focus themselves.
     return (
         <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-                <Button type="button" variant="ghost" size="icon" aria-label={label} disabled={disabled}>
+                <Button ref={triggerRef} type="button" variant="ghost" size="icon" aria-label={label} disabled={disabled}>
                     <Ellipsis aria-hidden="true" />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent
+                align="end"
+                onCloseAutoFocus={(event) => {
+                    const selected = selectedRef.current;
+                    if (!selected) return;
+                    event.preventDefault();
+                    selectedRef.current = null;
+                    triggerRef.current?.focus();
+                    selected.onSelect();
+                }}
+            >
                 {items.map((item) => (
                     <DropdownMenuItem
                         key={item.label}
                         variant={item.destructive ? "destructive" : "default"}
-                        onSelect={item.onSelect}
+                        onSelect={() => { selectedRef.current = item; }}
                     >
                         {item.label}
                     </DropdownMenuItem>

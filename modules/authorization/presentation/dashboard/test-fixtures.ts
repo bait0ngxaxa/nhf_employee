@@ -4,6 +4,7 @@ import type {
     AuthorizationAdministrationGrantProjectionData,
     AuthorizationAdministrationOverviewData,
     AuthorizationAdministrationTeamDetailData,
+    AuthorizationAdministrationUserDetailData,
 } from "./types";
 
 /** Fixtures shared by the presentation tests. */
@@ -126,5 +127,64 @@ export const teamFixture: AuthorizationAdministrationTeamDetailData = {
     memberships: [memberFixture(7, "สมชาย ใจดี", 21), memberFixture(9, "วราภรณ์ แสงทอง", null)],
     teamGrants: [{ ...grantFixture("stock.request.process"), teamId: 11 }],
     teamRoleGrants: [],
+    configurationIssues: [],
+};
+
+const teamReference = { id: 11, key: "operations", name: "ปฏิบัติการ", isActive: true } as const;
+const roleReference = { id: 21, teamId: 11, key: "operator", name: "ผู้ดูแลคลัง", isActive: true } as const;
+
+/** Gets stock.request.process from a Team and has it.ticket.manage as a direct grant. */
+export const userFixture: AuthorizationAdministrationUserDetailData = {
+    user: {
+        id: 7,
+        name: "สมชาย ใจดี",
+        email: "somchai@example.com",
+        role: "USER",
+        isActive: true,
+        deletedAt: null,
+        employee: { id: 7, displayName: "สมชาย ใจดี", status: "ACTIVE", deletedAt: null },
+        teams: [teamReference],
+    },
+    systemRole: "USER",
+    teamMemberships: [{ teamId: 11, userId: 7, teamRoleId: 21, team: teamReference, teamRole: roleReference }],
+    directGrants: [grantFixture("it.ticket.manage")],
+    resolverEffectivePermissionStatus: { status: "RESOLVED" },
+    resolverEffectivePermissions: [{
+        capability: capabilityFixture("stock.request.process"),
+        allowed: true,
+        scopes: ["ALL"],
+        grants: [{
+            capability: "stock.request.process",
+            scope: "ALL",
+            source: { type: "TEAM", teamId: 11 },
+            origin: { type: "TEAM", teamId: 11, team: teamReference },
+        }],
+    }],
+    effectiveAccessStatus: { status: "RESOLVED" },
+    effectiveAccess: [{
+        capability: capabilityFixture("it.ticket.manage"),
+        context: { key: "dashboard", label: "Dashboard", channel: "DASHBOARD" },
+        defaultAuthority: { scopes: [] },
+        additionalAuthority: {
+            scopes: ["ALL"],
+            grants: [{
+                capability: "it.ticket.manage",
+                scope: "ALL",
+                source: { type: "USER", userId: 7 },
+                origin: { type: "USER", userId: 7 },
+            }],
+        },
+        effectiveAuthority: { state: "AVAILABLE", scopes: ["ALL"], redundant: false },
+        limitations: [{ code: "it.ticket.operator", label: "raw limitation label" }],
+    }],
+    effectiveAccessSummary: {
+        inspectedContextCount: 1,
+        availableContextCount: 1,
+        defaultBackedContextCount: 0,
+        additionalAuthorityContextCount: 1,
+        unsupportedContextCount: 0,
+        deferredCapabilityCount: 0,
+        configurationIssueCount: 0,
+    },
     configurationIssues: [],
 };

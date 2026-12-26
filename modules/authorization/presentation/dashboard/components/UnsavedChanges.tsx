@@ -89,7 +89,7 @@ export function UnsavedChangesProvider({
             {children}
             <div
                 ref={setBarSlot}
-                className="sticky bottom-0 z-20 -mx-4 -mb-5 sm:-mx-6 sm:-mb-7 xl:-mx-8"
+                className="sticky bottom-0 z-20 -mx-4 -mb-5 mt-5 sm:-mx-6 sm:-mb-7 sm:mt-7 xl:-mx-8"
             />
             <AlertDialog
                 open={pending !== null}

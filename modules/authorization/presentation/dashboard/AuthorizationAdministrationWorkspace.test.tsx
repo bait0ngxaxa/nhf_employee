@@ -7,11 +7,15 @@ vi.mock("./hooks/useAuthorizationAdministration", () => ({ useAuthorizationAdmin
 vi.mock("./api", async (importOriginal) => ({ ...await importOriginal<object>(), createTeam }));
 
 import { AuthorizationAdministrationWorkspace } from "./AuthorizationAdministrationWorkspace";
-import { overviewFixture, teamFixture } from "./test-fixtures";
+import { overviewFixture, teamFixture, userFixture } from "./test-fixtures";
 import type { AuthorizationAdministrationOverviewData } from "./types";
 
 const inactiveTeam = { ...teamFixture, id: 10, name: "ธุรการเดิม", isActive: false };
 const otherTeam = { ...teamFixture, id: 12, name: "ไอที" };
+const otherUser = {
+    ...userFixture,
+    user: { ...userFixture.user, id: 9, name: "วราภรณ์ แสงทอง", email: "waraporn@example.com" },
+};
 const overview = overviewFixture([inactiveTeam, teamFixture, otherTeam]);
 
 const refresh = {
@@ -22,17 +26,20 @@ const refresh = {
 };
 
 function mockData(data: AuthorizationAdministrationOverviewData = overview): void {
-    useData.mockImplementation(({ selectedTeamId }: { readonly selectedTeamId: number | null }) => ({
+    useData.mockImplementation(({ selectedTeamId, selectedUserId }: {
+        readonly selectedTeamId: number | null;
+        readonly selectedUserId: number | null;
+    }) => ({
         overview: data,
         overviewError: undefined,
         overviewLoading: false,
         team: [inactiveTeam, teamFixture, otherTeam].find((team) => team.id === selectedTeamId),
         teamError: undefined,
         teamLoading: false,
-        user: undefined,
+        user: [userFixture, otherUser].find(({ user }) => user.id === selectedUserId),
         userError: undefined,
         userLoading: false,
-        directoryUsers: [],
+        directoryUsers: [userFixture.user, otherUser.user],
         directoryError: undefined,
         directoryLoading: false,
         ...refresh,
@@ -137,5 +144,36 @@ describe("AuthorizationAdministrationWorkspace", () => {
         expect(createTeam).toHaveBeenCalledWith({ key: expect.stringMatching(/^new-team-/), name: "ไอที", description: null });
         fireEvent.click(within(confirmation).getByRole("button", { name: "ทิ้งและไปต่อ" }));
         await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "ไอที" })).toBeInTheDocument());
+    });
+
+    it("opens a member with their name in the search, and their Team with the role selected", async () => {
+        render(<AuthorizationAdministrationWorkspace initialOverview={overview} />);
+        fireEvent.click(screen.getByRole("button", { name: "สมาชิก 2" }));
+        fireEvent.click(screen.getByRole("button", { name: /^สมชาย ใจดี/ }));
+
+        expect(screen.getByRole("button", { name: "รายบุคคล" })).toHaveAttribute("aria-pressed", "true");
+        expect(screen.getByLabelText("ค้นหาพนักงาน")).toHaveValue("สมชาย ใจดี");
+        expect(screen.getByRole("heading", { level: 2, name: "สมชาย ใจดี" })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "ปฏิบัติการ · ผู้ดูแลคลัง" }));
+        expect(screen.getByRole("heading", { level: 2, name: "ปฏิบัติการ" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "ผู้ดูแลคลัง 1 คน" })).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("asks before another person is opened over a draft, but not while searching", async () => {
+        render(<AuthorizationAdministrationWorkspace initialOverview={overview} />);
+        fireEvent.click(screen.getByRole("button", { name: "รายบุคคล" }));
+        expect(screen.getByText("พิมพ์ชื่อหรืออีเมลเพื่อค้นหา")).toBeInTheDocument();
+        fireEvent.change(screen.getByLabelText("ค้นหาพนักงาน"), { target: { value: "ส" } });
+        fireEvent.click(screen.getByRole("button", { name: /somchai@example.com/ }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "เพิ่มพนักงาน" }));
+
+        fireEvent.change(screen.getByLabelText("ค้นหาพนักงาน"), { target: { value: "วรา" } });
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: /waraporn@example.com/ }));
+        fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "ทิ้งและไปต่อ" }));
+
+        await waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "วราภรณ์ แสงทอง" })).toBeInTheDocument());
+        expect(screen.getByRole("checkbox", { name: "เพิ่มพนักงาน" })).not.toBeChecked();
     });
 });

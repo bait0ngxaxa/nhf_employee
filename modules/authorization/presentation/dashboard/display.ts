@@ -1,42 +1,10 @@
 import { AuthorizationAdministrationApiError } from "./api";
-import type {
-    AuthorizationAdministrationGrantProjectionData,
-    AuthorizationAdministrationOverviewData,
-} from "./types";
-import {
-    getAuthorizationChannelPresentation,
-    getAuthorizationDomainPresentation,
-    getAuthorizationScopePresentation,
-} from "./permission-presentation";
+import { getAuthorizationChannelPresentation } from "./permission-presentation";
 
 export function getAuthorizationChannelLabel(
     channel: "DASHBOARD" | "LIFF_SELF_SERVICE" | "SYSTEM",
 ): string {
     return getAuthorizationChannelPresentation(channel).label;
-}
-
-export function getAuthorizationChannelDescription(
-    channel: "DASHBOARD" | "LIFF_SELF_SERVICE" | "SYSTEM",
-): string {
-    return getAuthorizationChannelPresentation(channel).description;
-}
-
-export function getAuthorizationDomainLabel(domain: string): string {
-    return getAuthorizationDomainPresentation(domain).label;
-}
-
-export function getAuthorizationScopeLabel(
-    scope: string,
-    capabilityKey?: string,
-): string {
-    return getAuthorizationScopePresentation(scope, capabilityKey).label;
-}
-
-export function getAuthorizationScopeDescription(
-    scope: string,
-    capabilityKey?: string,
-): string {
-    return getAuthorizationScopePresentation(scope, capabilityKey).description;
 }
 
 export function getEffectiveAccessStateLabel(
@@ -52,45 +20,6 @@ export function getEffectiveAccessStateLabel(
         case "DEFERRED":
             return "ยังไม่เปิดให้จัดการ";
     }
-}
-
-export const authorizationTabLabels = {
-    teams: "ทีม",
-    users: "ผู้ใช้งาน",
-} as const;
-
-export const teamDetailTabLabels = {
-    details: "รายละเอียด",
-    members: "สมาชิก",
-    roles: "หน้าที่ในทีม",
-    teamGrants: "สิทธิ์ของทีม",
-    roleGrants: "สิทธิ์ของหน้าที่ในทีม",
-} as const;
-
-export function getReadinessLabel(
-    status: AuthorizationAdministrationOverviewData["capabilities"][number]["administrativeStatus"],
-): string {
-    switch (status) {
-        case "GRANTABLE":
-            return "พร้อมเพิ่มให้ผู้ใช้ ทีม หรือหน้าที่ในทีม";
-        case "POLICY_ACTIVATION_REQUIRED":
-            return "ยังไม่พร้อมให้จัดการ";
-        case "DEFERRED":
-            return "ยังไม่เปิดให้จัดการ";
-    }
-}
-
-export function getGrantStatusLabel(
-    grant: AuthorizationAdministrationGrantProjectionData,
-): string {
-    if (grant.validation.status === "VALID") {
-        return grant.capability?.administrativeStatus === "GRANTABLE"
-            ? "ใช้งานได้"
-            : grant.capability?.administrativeStatus === "DEFERRED"
-                ? "ยังไม่เปิดให้จัดการ"
-                : "ต้องตรวจสอบ";
-    }
-    return "ต้องตรวจสอบข้อมูลสิทธิ์";
 }
 
 export const REFRESH_FAILED_AFTER_SAVE =

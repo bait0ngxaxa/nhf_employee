@@ -55,7 +55,7 @@ export function GrantsWithoutEffect({
                         <label className="flex min-h-11 cursor-pointer items-start gap-3 px-4 py-2.5">
                             <input
                                 type="checkbox"
-                                className="mt-px size-5 shrink-0 accent-action-primary-solid focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised"
+                                className="mt-px size-5 shrink-0 accent-action-primary-solid dark:scheme-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-raised"
                                 checked={!staged}
                                 disabled={disabled}
                                 onChange={() => onToggle(grant)}

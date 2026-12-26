@@ -4,55 +4,13 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
     AddMemberDialog,
-    GrantFormDialog,
     TeamFormDialog,
     TeamRoleFormDialog,
 } from "./AuthorizationDialogs";
 import type {
-    AuthorizationAdministrationOverviewData,
     AuthorizationAdministrationTeamDetailData,
     AuthorizationAdministrationUserSummaryData,
 } from "../types";
-
-const capabilities = [
-    {
-        key: "employee.create",
-        registered: true,
-        domain: "employee",
-        description: "สร้างข้อมูลพนักงาน",
-        supportedScopes: ["ALL"],
-        defaultScopes: [],
-        supportedChannels: ["DASHBOARD"],
-        runtimeAuthorizationMode: "CENTRAL_ONLY",
-        administrativeStatus: "GRANTABLE",
-        administrativelyGrantable: true,
-    },
-    {
-        key: "employee.read",
-        registered: true,
-        domain: "employee",
-        description: "อ่านข้อมูลพนักงาน",
-        supportedScopes: ["TEAM", "ALL"],
-        defaultScopes: [],
-        supportedChannels: ["DASHBOARD"],
-        runtimeAuthorizationMode: "CENTRAL_ONLY",
-        administrativeStatus: "GRANTABLE",
-        administrativelyGrantable: true,
-    },
-    {
-        key: "routine.task.read",
-        registered: true,
-        domain: "routine",
-        description: "อ่านงาน Routine",
-        supportedScopes: ["OWN", "ALL"],
-        defaultScopes: ["OWN"],
-        supportedChannels: ["DASHBOARD"],
-        runtimeAuthorizationMode: "CENTRAL_WITH_COMPATIBILITY",
-        administrativeStatus: "POLICY_ACTIVATION_REQUIRED",
-        administrativelyGrantable: false,
-        nonGrantableReason: "ต้องเปิด Policy ก่อน",
-    },
-] satisfies AuthorizationAdministrationOverviewData["capabilities"];
 
 const team = {
     id: 11,
@@ -140,44 +98,6 @@ function AddMemberSessionHarness({
                 busy={false}
                 onQueryChange={updateQuery}
                 onClose={close}
-                onSubmit={onSubmit}
-            />
-        </>
-    );
-}
-
-function GrantSessionHarness({
-    onSubmit,
-}: {
-    readonly onSubmit: (input: { readonly capabilityKey: string; readonly scope: string }) => Promise<void>;
-}): ReactElement {
-    const [open, setOpen] = useState(false);
-    const [sessionId, setSessionId] = useState(0);
-    const [source, setSource] = useState<"TEAM" | "TEAM_ROLE">("TEAM");
-    const [, setParentRender] = useState(0);
-
-    const openSession = (): void => {
-        setSessionId((current) => current + 1);
-        setOpen(true);
-    };
-
-    return (
-        <>
-            <button type="button" onClick={openSession}>เปิด Grant</button>
-            <button type="button" onClick={() => setParentRender((current) => current + 1)}>
-                parent grant rerender
-            </button>
-            <button type="button" onClick={() => setOpen(false)}>ปิด Grant</button>
-            <button type="button" onClick={() => { setSource("TEAM_ROLE"); openSession(); }}>
-                เปลี่ยนเป็น TeamRole session
-            </button>
-            <GrantFormDialog
-                key={`${source}:${sessionId}`}
-                open={open}
-                source={source}
-                capabilities={capabilities}
-                busy={false}
-                onClose={() => setOpen(false)}
                 onSubmit={onSubmit}
             />
         </>
@@ -418,41 +338,6 @@ describe("Authorization Administration dialogs", () => {
         expect(screen.queryByLabelText("รหัสทางเทคนิค")).not.toBeInTheDocument();
     });
 
-    it("groups business abilities, hides non-grantable items, and excludes TEAM scope for direct User grants", async () => {
-        const onSubmit = vi.fn(async () => undefined);
-        render(
-            <GrantFormDialog
-                open
-                source="USER"
-                capabilities={capabilities}
-                busy={false}
-                onClose={vi.fn()}
-                onSubmit={onSubmit}
-            />,
-        );
-
-        expect(screen.getByRole("heading", { name: "บุคลากร" })).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: /ดูข้อมูลพนักงาน/ })).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: /ดูงานประจำ/ })).not.toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: /employee\.read/ })).not.toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole("button", { name: /ดูข้อมูลพนักงาน/ }));
-
-        expect(screen.queryByRole("radio", { name: /ภายในทีมนี้/ })).not.toBeInTheDocument();
-        expect(screen.getByRole("radio", { name: /ทั้งหมด/ })).toBeChecked();
-
-        fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบการเปลี่ยนแปลง" }));
-        expect(screen.getByText("ตรวจสอบสิ่งที่จะเปลี่ยน")).toBeInTheDocument();
-        expect(screen.getByText(/หลังบันทึก ระบบจะคำนวณสิทธิ์ที่ใช้งานได้ใหม่ และโหลดข้อมูลล่าสุดให้อัตโนมัติ/)).toBeInTheDocument();
-        expect(screen.queryByText(/server/i)).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "ยืนยันเพิ่มสิทธิ์" }));
-
-        await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
-            capabilityKey: "employee.read",
-            scope: "ALL",
-        }));
-    });
-
     it("keeps Add Member state in one parent-owned session and clears it for the next session", async () => {
         const queryChanges: string[] = [];
         const onSubmit = vi.fn(async () => undefined);
@@ -489,60 +374,5 @@ describe("Authorization Administration dialogs", () => {
         fireEvent.click(screen.getByRole("button", { name: "เพิ่มสมาชิก" }));
 
         await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({ userId: 7, teamRoleId: 21 }));
-    });
-
-    it("preserves a Grant wizard during rerenders and starts a new source session clean", () => {
-        render(<GrantSessionHarness onSubmit={vi.fn(async () => undefined)} />);
-
-        fireEvent.click(screen.getByText("เปิด Grant"));
-        fireEvent.change(screen.getByLabelText("ค้นหาสิทธิ์"), { target: { value: "พนักงาน" } });
-        const capabilityButton = screen.getByRole("button", { name: /ดูข้อมูลพนักงาน/ });
-        fireEvent.click(capabilityButton);
-        fireEvent.click(screen.getByRole("radio", { name: /ทั้งหมด/ }));
-        fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบการเปลี่ยนแปลง" }));
-        expect(screen.getByText("ตรวจสอบสิ่งที่จะเปลี่ยน")).toBeInTheDocument();
-
-        fireEvent.click(screen.getByText("parent grant rerender"));
-        fireEvent.click(screen.getByRole("button", { name: "ย้อนกลับ" }));
-        expect(screen.getByLabelText("ค้นหาสิทธิ์")).toHaveValue("พนักงาน");
-        expect(screen.getByRole("button", { name: /ดูข้อมูลพนักงาน/ })).toHaveAttribute("aria-pressed", "true");
-        expect(screen.getByRole("radio", { name: /ทั้งหมด/ })).toBeChecked();
-
-        fireEvent.click(screen.getByText("ปิด Grant"));
-        fireEvent.click(screen.getByText("เปิด Grant"));
-        expect(screen.getByLabelText("ค้นหาสิทธิ์")).toHaveValue("");
-        expect(screen.getByRole("button", { name: "ตรวจสอบการเปลี่ยนแปลง" })).toBeInTheDocument();
-        expect(screen.queryByText("ตรวจสอบสิ่งที่จะเปลี่ยน")).not.toBeInTheDocument();
-
-        fireEvent.click(screen.getByText("เปลี่ยนเป็น TeamRole session"));
-        expect(screen.getByLabelText("ค้นหาสิทธิ์")).toHaveValue("");
-        expect(screen.getByText(/หน้าที่นี้จะได้รับสิทธิ์เพิ่มเติม/)).toBeInTheDocument();
-    });
-
-    it("keeps the permission form body scrollable while the action footer stays persistent", () => {
-        render(
-            <GrantFormDialog
-                open
-                source="TEAM"
-                capabilities={capabilities}
-                busy={false}
-                onClose={vi.fn()}
-                onSubmit={vi.fn(async () => undefined)}
-            />,
-        );
-
-        fireEvent.click(screen.getByRole("button", { name: /เพิ่มพนักงาน/ }));
-
-        const dialog = screen.getByRole("dialog");
-        const scrollArea = dialog.querySelector('[data-slot="dialog-scroll-area"]');
-        const footer = dialog.querySelector('[data-slot="dialog-footer"]');
-        const selector = screen.getByTestId("permission-selector");
-        const editor = screen.getByTestId("permission-editor");
-
-        expect(scrollArea).toBeInTheDocument();
-        expect(scrollArea).toHaveClass("overflow-y-auto");
-        expect(footer).toBeInTheDocument();
-        expect(scrollArea?.contains(footer)).toBe(false);
-        expect(selector.parentElement).toBe(editor.parentElement);
     });
 });
