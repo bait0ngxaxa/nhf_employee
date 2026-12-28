@@ -22,6 +22,9 @@ export async function assertDisposableMysql(env = process.env, connect = createC
     const connection = await connect({
         host: url.hostname, port: Number(url.port), user: url.username,
         password: url.password, database: url.pathname.slice(1), connectTimeout: 10_000,
+        // The fresh server has no cached login, so mysql2 must request its RSA key without TLS.
+        // Safe only because the target above is limited to the disposable database on 127.0.0.1.
+        allowPublicKeyRetrieval: true,
     });
     try {
         const [rows] = await connection.query("SELECT DATABASE() AS db, CURRENT_USER() AS account, @@server_uuid AS uuid");

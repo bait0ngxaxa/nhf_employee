@@ -17,8 +17,8 @@ Use normal `npx prisma migrate deploy`, never db push.
 ## Required release sequence
 
 1. Prepare and verify the release artifact, including this CLI, its SQL artifact,
-   Node.js and installed dependencies (`mysql2` is a production dependency, with
-   its existing version retained so `npm ci --omit=dev` includes the driver).
+   Node.js and installed dependencies (`mysql2` is a production dependency,
+   so `npm ci --omit=dev` includes the driver).
 2. Create a production backup and verify it can be restored to an isolated DB.
    Retain its identifier and verification results in the release record.
 3. Enter a controlled maintenance window. Stop all app instances, imports,
@@ -106,7 +106,9 @@ repository. PKCS12 sslidentity/sslpassword are unsupported by this CLI/driver pa
 they and other unsupported parameters, including accept_invalid_certs, fail
 closed instead of silently dropping client identity or disabling TLS. Use a
 compatible, explicitly selected operator URL. Omit TLS options only for an
-intentionally local/protected connection.
+intentionally local/protected connection. A remote or container host name
+without TLS can fail with `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`; use TLS or a
+loopback address (`127.0.0.1`, `::1` or `localhost`).
 
 One mysql2/promise connection sets UTC, installs the known procedure, sets all
 session variables and a server-side 30-minute deadline, invokes CALL once,

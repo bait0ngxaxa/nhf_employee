@@ -51,7 +51,7 @@
     "ical.js": "^2.2.1",
     "jose": "^6.2.1",
     "lucide-react": "^0.543.0",
-    "mysql2": "^3.23.1",
+    "mysql2": "^3.27.0",
     "next": "16.4.5",
     "next-themes": "^0.4.6",
     "nodemailer": "^10.3.1",
@@ -91,7 +91,8 @@
   },
   "overrides": {
     "@prisma/config": {
-      "deepmerge-ts": "^8.0.2"
+      "deepmerge-ts": "^8.0.2",
+      "effect": "^3.22.1"
     }
   },
   "prisma": {
