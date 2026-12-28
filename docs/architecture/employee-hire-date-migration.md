@@ -17,8 +17,8 @@ Use normal `npx prisma migrate deploy`, never db push.
 ## Required release sequence
 
 1. Prepare and verify the release artifact, including this CLI, its SQL artifact,
-   Node.js and installed dependencies (`mysql2` is a production dependency, with
-   its existing version retained so `npm ci --omit=dev` includes the driver).
+   Node.js and installed dependencies (`mysql2` is a production dependency,
+   so `npm ci --omit=dev` includes the driver).
 2. Create a production backup and verify it can be restored to an isolated DB.
    Retain its identifier and verification results in the release record.
 3. Enter a controlled maintenance window. Stop all app instances, imports,
