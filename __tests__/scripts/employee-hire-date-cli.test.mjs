@@ -100,6 +100,16 @@ describe("hire date CLI configuration and SQL artifact", () => {
         expect(cutoverDatabaseConfig({ DATABASE_URL: `${env.DATABASE_URL}?sslaccept=strict` }).connection.ssl).toEqual({ rejectUnauthorized: true, verifyIdentity: true });
         expect(() => cutoverDatabaseConfig({ DATABASE_URL: `${env.DATABASE_URL}?sslidentity=client.p12` })).toThrow();
     });
+    it.each([
+        ["127.0.0.1", "", true],
+        ["[::1]", "", true],
+        ["localhost", "", true],
+        ["localhost", "?sslaccept=strict", false],
+        ["db.example.org", "", false],
+    ])("requests the server key only on loopback without TLS: %s%s", (host, query, expected) => {
+        const { connection } = cutoverDatabaseConfig({ DATABASE_URL: `mysql://user:very-secret@${host}:3306/employee_test${query}` });
+        expect(connection.allowPublicKeyRetrieval).toBe(expected);
+    });
 });
 
 describe("assess", () => {

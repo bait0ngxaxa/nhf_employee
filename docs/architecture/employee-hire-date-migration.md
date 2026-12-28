@@ -106,7 +106,9 @@ repository. PKCS12 sslidentity/sslpassword are unsupported by this CLI/driver pa
 they and other unsupported parameters, including accept_invalid_certs, fail
 closed instead of silently dropping client identity or disabling TLS. Use a
 compatible, explicitly selected operator URL. Omit TLS options only for an
-intentionally local/protected connection.
+intentionally local/protected connection. A remote or container host name
+without TLS can fail with `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`; use TLS or a
+loopback address (`127.0.0.1`, `::1` or `localhost`).
 
 One mysql2/promise connection sets UTC, installs the known procedure, sets all
 session variables and a server-side 30-minute deadline, invokes CALL once,

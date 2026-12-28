@@ -12,6 +12,7 @@ const MIGRATIONS = [
     "20261105090000_employee_hire_date_nullable",
     "20261105100000_employee_hire_date_cutover_receipt",
 ];
+export const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
 const HELP = `Usage: node scripts/employee-hire-date-cli.mjs assess|cutover|verify
 cutover defaults to a read-only dry run. Apply requires ALL of:
   --apply --operator=EMAIL --backup-ref=REFERENCE
@@ -84,13 +85,17 @@ export function cutoverDatabaseConfig(env) {
         }
         const connectTimeout = Number(url.searchParams.get("connect_timeout") || 10) * 1000;
         if (!Number.isFinite(connectTimeout) || connectTimeout < 1000 || connectTimeout > 60_000) throw new Error();
+        const host = url.hostname.replace(/^\[|\]$/g, "");
         return {
             target: `${url.hostname}:${port}/${database}`,
             database,
             connection: {
-                host: url.hostname.replace(/^\[|\]$/g, ""), port, database,
+                host, port, database,
                 user: decodeURIComponent(url.username), password: decodeURIComponent(url.password),
                 ssl, connectTimeout, multipleStatements: false, dateStrings: true, timezone: "Z",
+                // Never for a remote host: without TLS, someone on the network path
+                // could replace the server's RSA key and recover the password.
+                allowPublicKeyRetrieval: !ssl && LOOPBACK_HOSTS.has(host),
             },
         };
     } catch {

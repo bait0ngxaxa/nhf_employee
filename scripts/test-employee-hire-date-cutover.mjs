@@ -5,21 +5,27 @@ import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import mysql from "mysql2/promise";
-import { extractCutoverProcedure } from "./employee-hire-date-cli.mjs";
+import { extractCutoverProcedure, LOOPBACK_HOSTS } from "./employee-hire-date-cli.mjs";
 
 // Deliberately separate from DATABASE_URL and the ordinary integration DB.
 const url = new URL(process.env.TEST_DATABASE_URL || "mysql://invalid/invalid");
 if (url.protocol !== "mysql:" || !url.pathname.endsWith("_hire_date_cutover_test")) {
     throw new Error("Use an empty, isolated TEST_DATABASE_URL ending in _hire_date_cutover_test");
 }
+const host = url.hostname.replace(/^\[|\]$/g, "");
+if (!LOOPBACK_HOSTS.has(host)) {
+    throw new Error("Use a loopback TEST_DATABASE_URL host: 127.0.0.1, ::1 or localhost");
+}
 const connection = await mysql.createConnection({
-    host: url.hostname,
+    host,
     port: Number(url.port || 3306),
     user: decodeURIComponent(url.username),
     password: decodeURIComponent(url.password),
     database: decodeURIComponent(url.pathname.slice(1)),
     multipleStatements: true,
     dateStrings: true,
+    // A fresh server has no cached login. Safe only because the host above is loopback.
+    allowPublicKeyRetrieval: true,
 });
 const sql = await readFile(new URL("employee-hire-date-legacy-remediation.sql", import.meta.url), "utf8");
 const procedure = extractCutoverProcedure(sql);
