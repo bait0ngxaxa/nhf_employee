@@ -13,6 +13,7 @@ import {
     LineIdentityVerificationError,
 } from "@/modules/line";
 import { forbidden, operationFailed, serverError, unauthorized } from "@/lib/ssot/http";
+import { enforcePreAuthIpRateLimit } from "@/lib/security/mutation-rate-limit";
 
 function lineVerificationErrorResponse(
     error: unknown,
@@ -30,6 +31,9 @@ function lineVerificationErrorResponse(
 }
 
 async function handleLiffSession(request: NextRequest): Promise<NextResponse> {
+    const preAuthLimit = enforcePreAuthIpRateLimit(request, "line-liff-session");
+    if (preAuthLimit) return preAuthLimit;
+
     const requestSizeResponse = lineRequestSizeGuard(request);
     if (requestSizeResponse) {
         return requestSizeResponse;

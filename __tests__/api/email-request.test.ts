@@ -21,6 +21,12 @@ import {
     jsonBodyOfExactBytes,
 } from "@/__tests__/helpers/request-body-limit";
 import { trustedNextRequest } from "@/__tests__/helpers/trusted-mutation";
+import {
+    AUTHENTICATED_MUTATION_RATE_LIMIT_POLICIES,
+    enforcePreAuthIpRateLimit,
+    PRE_AUTH_IP_RATE_LIMIT_POLICIES,
+    resetMutationRateLimit,
+} from "@/lib/security/mutation-rate-limit";
 
 const authorizationMocks = vi.hoisted(() => ({
     assertEmailRequestCapability: vi.fn(),
@@ -121,6 +127,7 @@ function authenticated(): void {
 describe("/api/email-request", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        resetMutationRateLimit();
         authenticated();
         authorizationMocks.getEmailRequestPresentationCapabilities.mockResolvedValue({ canReadRequests: true, canCreateRequests: true, canUpdateOwnRequests: true, canUpdateAllRequests: false });
         authorizationMocks.assertEmailRequestCapability.mockImplementation(
@@ -533,5 +540,81 @@ describe("/api/email-request", () => {
 
         expect(response.status).toBe(201);
         expect(emailRequestService.createEmailRequest).toHaveBeenCalledTimes(1);
+    });
+
+    describe("rate limits", () => {
+        const userLimit = AUTHENTICATED_MUTATION_RATE_LIMIT_POLICIES["email-request-create"].maxRequests;
+
+        function createRequest(key: string): ReturnType<typeof trustedNextRequest> {
+            return trustedNextRequest(EMAIL_REQUEST_URL, {
+                method: "POST",
+                body: JSON.stringify(VALID_BODY),
+                headers: { "Idempotency-Key": key, "cf-connecting-ip": "203.0.113.10" },
+            });
+        }
+
+        async function exhaustUserLimit(): Promise<void> {
+            for (let index = 0; index < userLimit; index += 1) {
+                expect((await POST(createRequest(`email-key-${index}`))).status).toBe(201);
+            }
+        }
+
+        beforeEach(() => {
+            vi.mocked(emailRequestService.createEmailRequest).mockResolvedValue({
+                success: true,
+                replayed: false,
+                emailRequest: EXISTING_EMAIL_REQUEST,
+            } as never);
+        });
+
+        it("refuses the eleventh request of one user within a minute without affecting another user", async () => {
+            await exhaustUserLimit();
+            expect(emailRequestService.createEmailRequest).toHaveBeenCalledTimes(10);
+            authorizationMocks.assertEmailRequestCapability.mockClear();
+
+            const limited = await POST(createRequest("email-key-limited"));
+
+            expect(limited.status).toBe(429);
+            expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
+            expect(limited.headers.get("Cache-Control")).toBe("no-store");
+            expect(authorizationMocks.assertEmailRequestCapability).not.toHaveBeenCalled();
+            expect(emailRequestService.createEmailRequest).toHaveBeenCalledTimes(10);
+
+            const otherUser = { ...USER, id: 2 };
+            vi.mocked(requireApiSession).mockResolvedValue({
+                ok: true,
+                user: otherUser,
+                session: { user: { ...otherUser, id: String(otherUser.id) } },
+            });
+            expect((await POST(createRequest("other-user-key"))).status).toBe(201);
+        });
+
+        it("refuses a blocked IP before reading the session", async () => {
+            const ipLimit = PRE_AUTH_IP_RATE_LIMIT_POLICIES["email-request-create"].maxRequests;
+            for (let index = 0; index < ipLimit; index += 1) {
+                enforcePreAuthIpRateLimit(createRequest("unused"), "email-request-create");
+            }
+
+            const response = await POST(createRequest("email-key"));
+
+            expect(response.status).toBe(429);
+            expect(requireApiSession).not.toHaveBeenCalled();
+            expect(emailRequestService.createEmailRequest).not.toHaveBeenCalled();
+        });
+
+        it("keeps GET available after POST is limited", async () => {
+            vi.mocked(emailRequestService.getEmailRequests).mockResolvedValue({
+                emailRequests: [],
+                pagination: { page: 1, limit: 10, total: 0, totalPages: 0 },
+            } as never);
+            await exhaustUserLimit();
+            expect((await POST(createRequest("email-key-limited"))).status).toBe(429);
+
+            const response = await GET(trustedNextRequest(EMAIL_REQUEST_URL, {
+                headers: { "cf-connecting-ip": "203.0.113.10" },
+            }));
+
+            expect(response.status).toBe(200);
+        });
     });
 });

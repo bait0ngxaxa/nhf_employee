@@ -23,14 +23,27 @@ import { COMMON_API_MESSAGES } from "@/lib/ssot/messages";
 import { idempotencyKeySchema } from "@/lib/validations/idempotency";
 import { readRouteJsonBody } from "@/lib/server/route-json-body";
 import { DEFAULT_JSON_MUTATION_MAX_BYTES } from "@/lib/ssot/request-limits";
+import {
+    enforceAuthenticatedMutationRateLimit,
+    enforcePreAuthIpRateLimit,
+} from "@/lib/security/mutation-rate-limit";
 
 export const POST = withTrustedMutation(async (req: NextRequest): Promise<NextResponse> => {
     try {
+        const preAuthLimit = enforcePreAuthIpRateLimit(req, "email-request-create");
+        if (preAuthLimit) return preAuthLimit;
+
         const auth = await requireApiSession({
             unauthorizedResponse: () => unauthorized({ success: false }),
             forbiddenResponse: () => forbidden({ success: false }),
         });
         if (!auth.ok) return auth.response;
+
+        const principalLimit = enforceAuthenticatedMutationRateLimit(
+            "email-request-create",
+            auth.user.id,
+        );
+        if (principalLimit) return principalLimit;
 
         const createAuthorization = await assertEmailRequestCapability(
             buildEmailRequestAuthorizationContext(auth.user),
