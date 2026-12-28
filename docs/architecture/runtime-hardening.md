@@ -42,7 +42,7 @@ There are two limiters, both fixed-window counters in process memory. The limits
 | Limiter | Counts | Used by |
 | --- | --- | --- |
 | `lib/auth/rate-limit.ts` | per email and per IP | sign-in, sign-up, password-reset request |
-| `lib/security/mutation-rate-limit.ts` | per IP before authentication, then per user | selected mutations and session refresh |
+| `lib/security/mutation-rate-limit.ts` | per IP before authentication, then per user | selected mutations, session refresh and LIFF session creation (per IP only) |
 
 Rules:
 
@@ -52,6 +52,7 @@ Rules:
 - The per-user limit uses the user ID from the session, never one sent by the client.
 - The mutation limiter holds a bounded number of entries. When it is full of live entries, new keys are refused. Existing keys keep working.
 - The client IP comes only from a valid `CF-Connecting-IP` header (`lib/network/trusted-client-ip.ts`). There is no fallback to `X-Forwarded-For` or `X-Real-IP`, because a client can set them. Requests without a valid value share one bucket.
+- A client that retries with an idempotency key must not treat `429` as the result of an earlier uncertain attempt. The limiter refused only the retry; the earlier attempt may be saved, so the client keeps its key and payload.
 - Not every mutation has a limit. A policy in the file does not prove that a route uses it.
 
 Rejected for one process: Redis (another service to run and fail) and a database table (a write on every request). Edge limits at Cloudflare cannot replace per-user limits.

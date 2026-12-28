@@ -275,9 +275,12 @@ export function EmailRequestProvider({
                 } else {
                     // 4xx except 409 (including malformed JSON → 400) is rejected before side effects;
                     // 5xx/409 means the outcome is unknown, so retain the attempt for retry.
+                    // 429 is also rejected before side effects, but it says nothing about an earlier
+                    // uncertain attempt: that one stays unresolved and keeps its key.
                     const unresolved = response.status === undefined
                         || response.status >= 500
-                        || response.status === 409;
+                        || response.status === 409
+                        || (response.status === 429 && hasUnresolvedSubmission);
                     setHasUnresolvedSubmission(unresolved);
                     if (!unresolved) pendingAttemptRef.current = null;
                     setFormError(response.error || "เกิดข้อผิดพลาด");

@@ -48,6 +48,11 @@ import {
     LINE_AUTH_MAX_REQUEST_BYTES,
     LineIdentityVerificationError,
 } from "@/modules/line";
+import {
+    enforcePreAuthIpRateLimit,
+    PRE_AUTH_IP_RATE_LIMIT_POLICIES,
+    resetMutationRateLimit,
+} from "@/lib/security/mutation-rate-limit";
 
 const ACTIVE_AUTH = {
     ok: true as const,
@@ -111,6 +116,7 @@ function requestWithRawBody(
 describe("LINE authentication routes", () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        resetMutationRateLimit();
         requireActiveWorkforceSessionMock.mockResolvedValue(ACTIVE_AUTH);
         verifyLineIdTokenMock.mockResolvedValue({ lineUserId: "line-a" });
         linkLineAccountMock.mockResolvedValue({ idempotent: false });
@@ -396,5 +402,34 @@ describe("LINE authentication routes", () => {
         );
 
         expect(response.status).toBe(502);
+    });
+
+    it("limits LIFF session creation per IP before verifying the token or touching the cookie", async () => {
+        const sessionRequest = (ipAddress: string): NextRequest => requestWithBody(
+            "http://localhost/api/line/liff/session",
+            { idToken: "line-id-token" },
+            { "cf-connecting-ip": ipAddress },
+        );
+        const { maxRequests } = PRE_AUTH_IP_RATE_LIMIT_POLICIES["line-liff-session"];
+        for (let index = 0; index < maxRequests; index += 1) {
+            enforcePreAuthIpRateLimit(sessionRequest("203.0.113.10"), "line-liff-session");
+        }
+
+        const limitedRequest = sessionRequest("203.0.113.10");
+        const limited = await liffSessionRoute(limitedRequest);
+
+        expect(limited.status).toBe(429);
+        expect(Number(limited.headers.get("Retry-After"))).toBeGreaterThan(0);
+        expect(limited.headers.get("Set-Cookie")).toBeNull();
+        expect(limitedRequest.bodyUsed).toBe(false);
+        expect(verifyLineIdTokenMock).not.toHaveBeenCalled();
+        // The cookie helpers are mocked, so the missing header alone proves nothing.
+        expect(setLiffSessionCookieMock).not.toHaveBeenCalled();
+        expect(clearLiffSessionCookieMock).not.toHaveBeenCalled();
+
+        const otherIp = await liffSessionRoute(sessionRequest("203.0.113.11"));
+
+        expect(otherIp.status).toBe(200);
+        expect(verifyLineIdTokenMock).toHaveBeenCalledTimes(1);
     });
 });

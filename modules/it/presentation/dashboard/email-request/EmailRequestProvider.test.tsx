@@ -352,6 +352,57 @@ describe("EmailRequestProvider", () => {
         );
     });
 
+    it("keeps an uncertain request locked with its key when the retry is rate limited", async () => {
+        const limitedMessage = "มีคำขอมากเกินไป กรุณาลองใหม่ภายหลัง";
+        vi.mocked(apiPost)
+            .mockResolvedValueOnce(createErrorResponse("Network Error", 503))
+            .mockResolvedValueOnce(createErrorResponse(limitedMessage, 429))
+            .mockResolvedValueOnce(createSuccessResponse({ success: true }));
+        render(<EmailRequestProvider capabilities={fullCapabilities}><TestComponent /></EmailRequestProvider>);
+        fillValidForm();
+        fireEvent.click(screen.getByTestId("submit-btn"));
+        await waitFor(() => expect(screen.getByTestId("unresolved")).toHaveTextContent("true"));
+
+        fireEvent.click(screen.getByTestId("submit-btn"));
+        await waitFor(() => expect(screen.getByTestId("error-state")).toHaveTextContent(limitedMessage));
+        expect(screen.getByTestId("unresolved")).toHaveTextContent("true");
+        fireEvent.change(screen.getByTestId("input-position"), { target: { value: "ผู้จัดการ" } });
+        expect(screen.getByTestId("input-position")).toHaveValue("เจ้าหน้าที่บัญชี");
+
+        fireEvent.click(screen.getByTestId("submit-btn"));
+        await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(3));
+        const calls = vi.mocked(apiPost).mock.calls;
+        const keys = calls.map((call) => new Headers(call[2]?.headers).get("Idempotency-Key"));
+        expect(keys[0]).toBeTruthy();
+        expect(new Set(keys).size).toBe(1);
+        expect(calls[1]?.[1]).toEqual(calls[0]?.[1]);
+        expect(calls[2]?.[1]).toEqual(calls[0]?.[1]);
+        await waitFor(() => expect(screen.getByTestId("unresolved")).toHaveTextContent("false"));
+    });
+
+    it("unlocks the form and uses a new key when the first attempt is rate limited", async () => {
+        const limitedMessage = "มีคำขอมากเกินไป กรุณาลองใหม่ภายหลัง";
+        vi.mocked(apiPost)
+            .mockResolvedValueOnce(createErrorResponse(limitedMessage, 429))
+            .mockResolvedValueOnce(createSuccessResponse({ success: true }));
+        render(<EmailRequestProvider capabilities={fullCapabilities}><TestComponent /></EmailRequestProvider>);
+        fillValidForm();
+        fireEvent.click(screen.getByTestId("submit-btn"));
+        await waitFor(() => expect(screen.getByTestId("error-state")).toHaveTextContent(limitedMessage));
+        expect(screen.getByTestId("unresolved")).toHaveTextContent("false");
+        expect(screen.getByTestId("input-thaiName")).toHaveValue("สมชาย ใจดี");
+        fireEvent.change(screen.getByTestId("input-position"), { target: { value: "ผู้จัดการ" } });
+        expect(screen.getByTestId("input-position")).toHaveValue("ผู้จัดการ");
+
+        fireEvent.click(screen.getByTestId("submit-btn"));
+        await waitFor(() => expect(apiPost).toHaveBeenCalledTimes(2));
+        const keys = vi.mocked(apiPost).mock.calls
+            .map((call) => new Headers(call[2]?.headers).get("Idempotency-Key"));
+        expect(keys[1]).toBeTruthy();
+        expect(keys[1]).not.toBe(keys[0]);
+        await waitFor(() => expect(screen.getByTestId("loading-state")).toHaveTextContent("Idle"));
+    });
+
     it("should display data from SWR", () => {
         mockUseSWR.mockReturnValue({
             data: {

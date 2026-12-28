@@ -31,13 +31,15 @@ export type PreAuthRateLimitScope =
     | "routine-task-delete"
     | "routine-occurrence-admin"
     | "it-ticket-create"
+    | "email-request-create"
     | "email-request-access-update"
     | "it-ticket-comment-attachment"
-    | "stock-image-upload";
+    | "stock-image-upload"
+    | "line-liff-session";
 
 export type AuthenticatedMutationRateLimitScope = Exclude<
     PreAuthRateLimitScope,
-    "auth-login" | "auth-refresh"
+    "auth-login" | "auth-refresh" | "line-liff-session"
 >;
 
 export const PRE_AUTH_IP_RATE_LIMIT_POLICIES = {
@@ -59,9 +61,13 @@ export const PRE_AUTH_IP_RATE_LIMIT_POLICIES = {
     "routine-task-delete": { windowMs: 15 * 60 * 1000, maxRequests: 60 },
     "routine-occurrence-admin": { windowMs: 15 * 60 * 1000, maxRequests: 180 },
     "it-ticket-create": { windowMs: 15 * 60 * 1000, maxRequests: 60 },
+    "email-request-create": { windowMs: 15 * 60 * 1000, maxRequests: 60 },
     "email-request-access-update": { windowMs: 15 * 60 * 1000, maxRequests: 120 },
     "it-ticket-comment-attachment": { windowMs: 15 * 60 * 1000, maxRequests: 60 },
     "stock-image-upload": { windowMs: 15 * 60 * 1000, maxRequests: 120 },
+    // Higher than auth-refresh on purpose: every opening of a LIFF page calls
+    // this once, and everyone on the office network shares one IP.
+    "line-liff-session": { windowMs: 15 * 60 * 1000, maxRequests: 600 },
 } as const satisfies Record<PreAuthRateLimitScope, MutationRateLimitPolicy>;
 
 export const AUTHENTICATED_MUTATION_RATE_LIMIT_POLICIES = {
@@ -81,6 +87,7 @@ export const AUTHENTICATED_MUTATION_RATE_LIMIT_POLICIES = {
     "routine-task-delete": { windowMs: 60 * 1000, maxRequests: 20 },
     "routine-occurrence-admin": { windowMs: 60 * 1000, maxRequests: 60 },
     "it-ticket-create": { windowMs: 60 * 1000, maxRequests: 10 },
+    "email-request-create": { windowMs: 60 * 1000, maxRequests: 10 },
     "email-request-access-update": { windowMs: 60 * 1000, maxRequests: 40 },
     "it-ticket-comment-attachment": { windowMs: 60 * 1000, maxRequests: 10 },
     "stock-image-upload": { windowMs: 60 * 1000, maxRequests: 20 },
