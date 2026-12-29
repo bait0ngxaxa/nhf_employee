@@ -491,6 +491,7 @@ export function LiffLeaveApp(): ReactElement {
             requestId: request.id,
             action,
             title: getLeaveTypeLabel(request.leaveType),
+            leaveType: request.leaveType,
             specialReason: request.specialReason,
             summary: formatLeaveDateRange(request.startDate, request.endDate),
             hasWarnings: Boolean(

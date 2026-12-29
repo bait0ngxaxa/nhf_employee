@@ -14,6 +14,7 @@ import { Card } from "@/components/ui/card";
 import type { PendingLeave } from "../hooks/useLeaveApprovals";
 import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
 import { getEmployeeDisplayName } from "@/modules/employee/client";
+import { VACATION_APPROVAL_NOTICE, needsVacationApprovalNotice } from "../../../domain/vacation-approval-notice";
 import { LEAVE_THEME_BUTTON_CLASS } from "../leaveTheme";
 import { LeaveAttachmentViewerButton } from "./LeaveAttachmentViewerButton";
 
@@ -125,6 +126,13 @@ function PendingApprovalCard({
                         <p className="max-w-[75ch] rounded-lg border border-border-subtle bg-surface-raised px-3 py-2 text-sm/6 text-content-body">
                             <span className="font-medium text-content-heading">เหตุผล: </span>
                             <span className="break-words">{leave.reason}</span>
+                        </p>
+                    ) : null}
+
+                    {needsVacationApprovalNotice(leave.leaveType) ? (
+                        <p className="flex max-w-[75ch] items-start gap-2 rounded-lg border border-status-warning-border bg-status-warning-surface px-3 py-2 text-sm/6 font-medium text-status-warning-strong">
+                            <AlertTriangle className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 break-words">{VACATION_APPROVAL_NOTICE}</span>
                         </p>
                     ) : null}
 

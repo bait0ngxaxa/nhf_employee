@@ -16,6 +16,7 @@ import {
     SheetTitle,
 } from "@/components/ui/sheet";
 import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
+import { VACATION_APPROVAL_NOTICE, needsVacationApprovalNotice } from "../../domain/vacation-approval-notice";
 import type { ApproverLeaveAction, EmployeeLeaveAction, LiffLeaveRequestDetail as LiffLeaveRequestDetailData } from "../types";
 
 import { LeaveStoredDurationExplanation } from "../LeaveStoredDurationExplanation";
@@ -55,6 +56,10 @@ export function LiffLeaveRequestDetail({
         && availableActions.includes("APPROVE"),
     );
 
+    const showVacationNotice = detail?.viewerRole === "APPROVER"
+        && detail.status === "PENDING"
+        && needsVacationApprovalNotice(detail.leaveType);
+
     return (
         <Sheet open={detail !== null} onOpenChange={onOpenChange}>
             <SheetContent
@@ -85,6 +90,12 @@ export function LiffLeaveRequestDetail({
                                 >
                                     <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                                     เปิดจากลิงก์เพื่อพิจารณา กรุณาตรวจรายละเอียดและกดยืนยันด้วยตนเอง
+                                </div>
+                            ) : null}
+                            {showVacationNotice ? (
+                                <div className="flex items-start gap-2 border-y border-status-warning-border bg-status-warning-surface px-3 py-3 text-sm leading-6 text-status-warning-strong">
+                                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                                    {VACATION_APPROVAL_NOTICE}
                                 </div>
                             ) : null}
                             <section className="space-y-0">

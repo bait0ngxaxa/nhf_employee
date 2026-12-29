@@ -17,6 +17,7 @@ import {
     sendLeaveNotTakenConfirmedNotifications,
     sendLeaveResultNotifications,
 } from "./notifications";
+import { VACATION_APPROVAL_NOTICE_SHORT } from "../../domain/vacation-approval-notice";
 import type {
     LeaveActionPayload,
     LeaveCancelledAfterApprovalPayload,
@@ -206,6 +207,42 @@ describe("leave notification delivery", () => {
             }),
             prismaMock,
         );
+    });
+
+    it("reminds the approver in-app to check vacation entitlement next to the over-quota flag", async () => {
+        await sendLeaveActionNotifications({
+            ...buildActionPayload(),
+            leaveType: "VACATION",
+            overQuotaDays: 2,
+        });
+
+        const message = notificationMocks.createForUserOnce.mock.calls[0]?.[0].message;
+        expect(message).toContain("ลาพักร้อน");
+        expect(message).toContain("(เกินโควต้า)");
+        expect(message).toContain(VACATION_APPROVAL_NOTICE_SHORT);
+    });
+
+    it.each(["SICK", "PERSONAL"] as const)("omits the in-app vacation reminder for %s", async (leaveType) => {
+        await sendLeaveActionNotifications({ ...buildActionPayload(), leaveType });
+
+        expect(notificationMocks.createForUserOnce.mock.calls[0]?.[0].message)
+            .not.toContain(VACATION_APPROVAL_NOTICE_SHORT);
+    });
+
+    it("omits the in-app vacation reminder from result, cancellation and not-taken messages", async () => {
+        for (const mock of Object.values(leaveEmailMocks)) mock.mockResolvedValue(true);
+        const vacation = { leaveType: "VACATION" as const };
+        const request = { ...buildActionPayload(), ...vacation, note: "เหตุผล" };
+        await sendLeaveResultNotifications({ ...buildResultPayload(), ...vacation });
+        await sendLeaveCancelledNotifications(request);
+        await sendLeaveCancellationRequestedNotifications(request);
+        await sendLeaveCancelledAfterApprovalNotifications({ ...buildDecisionPayload(), ...vacation });
+        await sendLeaveNotTakenRequestedNotifications(request);
+        await sendLeaveNotTakenConfirmedNotifications({ ...buildNotTakenDecisionPayload(), ...vacation });
+
+        const messages = notificationMocks.createForUserOnce.mock.calls.map(([input]) => input.message);
+        expect(messages.length).toBeGreaterThanOrEqual(6);
+        expect(messages.join("\n")).not.toContain(VACATION_APPROVAL_NOTICE_SHORT);
     });
 
     it("composes result notification-once semantics through Notification", async () => {

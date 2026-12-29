@@ -4,6 +4,7 @@ import type {
     LeaveCancelledAfterApprovalPayload,
     LeaveNotTakenConfirmedPayload,
 } from "../../application/notifications/notification-payloads";
+import { VACATION_APPROVAL_NOTICE } from "../../domain/vacation-approval-notice";
 import {
     sendLeaveActionNotification,
     sendLeaveResultNotification,
@@ -106,6 +107,24 @@ describe("Leave email notifications", () => {
             expect(firstMessageId).toContain("-200@");
         });
 
+        it("reminds the approver to check vacation entitlement in HTML and plain text", async () => {
+            await sendLeaveActionNotification({ ...payload, overQuotaDays: 2 }, "https://example.test");
+
+            const mail = sendMailMock.mock.calls[0][0];
+            expect(mail.html).toContain("ข้อควรตรวจสอบ");
+            expect(mail.html).toContain(VACATION_APPROVAL_NOTICE);
+            expect(mail.html).toContain("เกินโควต้า");
+            expect(mail.text).toContain(`ข้อควรตรวจสอบ: ${VACATION_APPROVAL_NOTICE}`);
+        });
+
+        it.each(["SICK", "PERSONAL"] as const)("omits the vacation reminder for %s", async (leaveType) => {
+            await sendLeaveActionNotification({ ...payload, leaveType }, "https://example.test");
+
+            const mail = sendMailMock.mock.calls[0][0];
+            expect(mail.html).not.toContain("ข้อควรตรวจสอบ");
+            expect(mail.text).not.toContain("ข้อควรตรวจสอบ");
+        });
+
         it("changes Message-ID when the approver changes", async () => {
             await sendLeaveActionNotification(payload, "https://example.test");
             await sendLeaveActionNotification({
@@ -155,6 +174,9 @@ describe("Leave email notifications", () => {
         expect(mail.html).toContain("หากปุ่มเปิดไม่ได้");
         expect(mail.text).not.toMatch(/APPROVED|REJECTED/);
         expect(mail.text).toContain("กรุณาอย่าตอบกลับ");
+        // The payload is vacation leave: only the new request carries the reminder.
+        expect(mail.html.includes(VACATION_APPROVAL_NOTICE)).toBe(event === "action");
+        expect(mail.text.includes(VACATION_APPROVAL_NOTICE)).toBe(event === "action");
     });
 
     describe("leave recovery decision notifications", () => {

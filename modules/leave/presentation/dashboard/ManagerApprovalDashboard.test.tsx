@@ -4,12 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ManagerApprovalDashboard } from "./ManagerApprovalDashboard";
 import { useManagerApprovalModel } from "./hooks/useManagerApprovalModel";
 import type { PendingLeave } from "./hooks/useLeaveApprovals";
+import type * as ManagerApprovalModel from "./hooks/useManagerApprovalModel";
 
-vi.mock("./hooks/useManagerApprovalModel", () => ({
+vi.mock("./hooks/useManagerApprovalModel", async (importOriginal) => ({
+    ...await importOriginal<typeof ManagerApprovalModel>(),
     useManagerApprovalModel: vi.fn(),
-    hasApprovalWarnings: (leave: PendingLeave) => Boolean(
-        leave.emergencyReason || leave.specialReason || leave.overQuotaDays > 0,
-    ),
 }));
 
 vi.mock("./components/PendingApprovalList", () => ({
@@ -183,6 +182,25 @@ describe("ManagerApprovalDashboard history filters", () => {
         );
         rerender(<ManagerApprovalDashboard />);
         expect(screen.getByTestId("manager-reject-dialog")).toHaveTextContent("false");
+    });
+
+    it("approves a plain vacation request with one click and no dialog", () => {
+        const approveLeave = vi.fn(async () => true);
+        const vacation: PendingLeave = {
+            ...pendingLeave,
+            leaveType: "VACATION",
+            specialReason: null,
+            overQuotaDays: 0,
+        };
+        vi.mocked(useManagerApprovalModel).mockReturnValue(
+            createModel({ pending: [vacation], approveLeave }),
+        );
+        render(<ManagerApprovalDashboard />);
+
+        fireEvent.click(screen.getByRole("button", { name: "เปิดยืนยันอนุมัติ" }));
+
+        expect(approveLeave).toHaveBeenCalledExactlyOnceWith(vacation);
+        expect(screen.getByTestId("manager-approval-dialog")).toHaveTextContent("false");
     });
 
     it("destroys the approval warning workflow when approval capability is revoked", () => {

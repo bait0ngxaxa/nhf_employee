@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { cn } from "@/lib/ui/utils";
+import { VACATION_APPROVAL_NOTICE, needsVacationApprovalNotice } from "../../domain/vacation-approval-notice";
 import type { ApproverLeaveAction, LiffLeaveApprovalItem, LiffLeaveApprovalsResponse, LeavePaginationMetadata } from "../types";
 
 import {
@@ -239,6 +240,12 @@ function ApprovalCard({
             <p className="mt-3 line-clamp-3 break-words text-sm leading-6 text-content-body">
                 {item.reason}
             </p>
+            {item.status === "PENDING" && needsVacationApprovalNotice(item.leaveType) ? (
+                <div className="mt-3 flex items-start gap-2 border-y border-status-warning-border bg-status-warning-surface px-3 py-2 text-xs font-medium leading-5 text-status-warning-strong">
+                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    {VACATION_APPROVAL_NOTICE}
+                </div>
+            ) : null}
             {hasWarning ? (
                 <div className="mt-3 flex items-start gap-2 border-y border-status-warning-border bg-status-warning-surface px-3 py-2 text-xs font-medium leading-5 text-status-warning-strong">
                     <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

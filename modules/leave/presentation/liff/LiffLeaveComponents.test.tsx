@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
 
 import { LiffLeaveApprovals } from "./LiffLeaveApprovals";
-import { LiffLeaveDecisionSheet } from "./LiffLeaveDecisionSheet";
+import { LiffLeaveDecisionSheet, type LiffLeaveMutationIntent } from "./LiffLeaveDecisionSheet";
 import { LiffLeaveHistory } from "./LiffLeaveHistory";
 import { LiffLeaveQuotaCards } from "./LiffLeaveQuotaCards";
 import { LiffLeaveRequestDetail } from "./LiffLeaveRequestDetail";
@@ -11,6 +11,7 @@ import { canUseLiffLeaveAction } from "./LiffLeaveApp";
 import type { ReactElement } from "react";
 
 import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
+import { VACATION_APPROVAL_NOTICE } from "../../domain/vacation-approval-notice";
 import type { LeavePresentationCapabilities } from "../../application/types";
 import type { LiffEmployeeLeaveRequest, LiffLeaveApprovalsResponse, LiffLeaveProfileResponse, LiffLeaveQuotaSummary, LiffLeaveRequestDetail as LiffLeaveRequestDetailData } from "../types";
 
@@ -566,6 +567,119 @@ it("explains consistent stored duration in approval cards and direct detail", ()
     detailView.rerender(<LiffLeaveRequestDetail detail={{ ...detail, durationDays: 4 }} actionIntent="approve" onOpenChange={vi.fn()} onAction={onAction} />);
     expect(screen.queryByText(/จำนวนวันตามปฏิทิน/)).not.toBeInTheDocument();
     expect(screen.getByText(/4 วัน/)).toBeInTheDocument();
+});
+
+describe("vacation approval notice", () => {
+    const SPECIAL_REASON_SENTENCE = /คำขอนี้มีเหตุผลฉุกเฉิน เหตุผลพิเศษ หรือวันลาเกินสิทธิ์/;
+    const VACATION_ITEM: LiffLeaveApprovalsResponse["pending"][number] = {
+        ...HISTORY_ITEM,
+        leaveType: "VACATION",
+        employee: { firstName: "พนักงาน", lastName: "ทดสอบ", nickname: null, position: "เจ้าหน้าที่", dept: null },
+        availableActions: ["APPROVE", "REJECT"],
+    };
+    const ONE_ITEM_PAGE = { currentPage: 1, totalPages: 1, totalItems: 1, itemsPerPage: 10 };
+
+    const renderCard = (
+        category: "pending" | "notTakenPending" | "cancellationPending",
+        item: LiffLeaveApprovalsResponse["pending"][number],
+    ) => render(
+        <LiffLeaveApprovals
+            approvals={{
+                ...EMPTY_APPROVALS,
+                [category]: [item],
+                metadata: { ...EMPTY_APPROVALS.metadata, [category]: ONE_ITEM_PAGE },
+                hasActionableWork: true,
+            }}
+            isLoading={false}
+            onOpenDetail={vi.fn()}
+            onAction={vi.fn()}
+            onPageChange={vi.fn()}
+        />,
+    );
+    const renderDetail = (overrides: Partial<LiffLeaveRequestDetailData>) => render(
+        <LiffLeaveRequestDetail
+            detail={{ ...HISTORY_ITEM, ...VACATION_ITEM, viewerRole: "APPROVER", ...overrides }}
+            onOpenChange={vi.fn()}
+            onAction={vi.fn()}
+        />,
+    );
+    const renderDecision = (
+        intent: Pick<LiffLeaveMutationIntent, "action" | "leaveType" | "hasWarnings">,
+    ) => render(
+        <LiffLeaveDecisionSheet
+            intent={{ requestId: "leave_1", title: "คำขอลา", summary: "1 ก.ย. 2569", ...intent }}
+            busy={false}
+            error={null}
+            onOpenChange={vi.fn()}
+            onConfirm={vi.fn()}
+        />,
+    );
+
+    it("shows on a pending vacation card, with the over-quota warning when both apply", () => {
+        const plain = renderCard("pending", VACATION_ITEM);
+        expect(screen.getByText(VACATION_APPROVAL_NOTICE)).toBeInTheDocument();
+        expect(screen.queryByText(/เกินสิทธิ์/)).not.toBeInTheDocument();
+        plain.unmount();
+
+        renderCard("pending", { ...VACATION_ITEM, overQuotaDays: 2 });
+        expect(screen.getByText(VACATION_APPROVAL_NOTICE)).toBeInTheDocument();
+        expect(screen.getByText("มีเงื่อนไขพิเศษและเกินสิทธิ์ 2 วัน")).toBeInTheDocument();
+    });
+
+    it.each([
+        ["notTakenPending", "APPROVED"],
+        ["cancellationPending", "CANCELLATION_REQUESTED"],
+    ] as const)("stays hidden on a vacation card in %s", (category, status) => {
+        renderCard(category, { ...VACATION_ITEM, status });
+        expect(screen.getByRole("heading", { name: "พนักงาน ทดสอบ" })).toBeInTheDocument();
+        expect(screen.queryByText(VACATION_APPROVAL_NOTICE)).not.toBeInTheDocument();
+    });
+
+    it("shows on the approver's pending detail, with the over-quota row when both apply", () => {
+        renderDetail({ overQuotaDays: 2 });
+        expect(screen.getByText(VACATION_APPROVAL_NOTICE)).toBeInTheDocument();
+        expect(screen.getByText("เกินสิทธิ์")).toBeInTheDocument();
+    });
+
+    it.each([
+        ["the requester's own pending request", { viewerRole: "REQUESTER", availableActions: ["CANCEL"] }],
+        ["an already approved request", { status: "APPROVED", availableActions: [] }],
+    ] satisfies [string, Partial<LiffLeaveRequestDetailData>][])("stays hidden on %s", (_label, overrides) => {
+        renderDetail(overrides);
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        expect(screen.queryByText(VACATION_APPROVAL_NOTICE)).not.toBeInTheDocument();
+    });
+
+    it("shows alone when approving plain vacation leave", () => {
+        renderDecision({ action: "APPROVE", leaveType: "VACATION", hasWarnings: false });
+        expect(screen.getByText(VACATION_APPROVAL_NOTICE)).toBeInTheDocument();
+        expect(screen.queryByText(SPECIAL_REASON_SENTENCE)).not.toBeInTheDocument();
+    });
+
+    it("shows with the special-condition warning when approving over-quota vacation leave", () => {
+        renderDecision({ action: "APPROVE", leaveType: "VACATION", hasWarnings: true });
+        expect(screen.getByText(VACATION_APPROVAL_NOTICE)).toBeInTheDocument();
+        expect(screen.getByText(SPECIAL_REASON_SENTENCE)).toBeInTheDocument();
+    });
+
+    it.each(["REJECT", "CONFIRM_NOT_TAKEN", "CONFIRM_CANCELLATION", "CANCEL"] as const)("stays hidden for the %s decision", (action) => {
+        renderDecision({ action, leaveType: "VACATION" });
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        expect(screen.queryByText(VACATION_APPROVAL_NOTICE)).not.toBeInTheDocument();
+    });
+
+    it.each(["SICK", "PERSONAL"] as const)("stays hidden on every surface for %s", (leaveType) => {
+        const card = renderCard("pending", { ...VACATION_ITEM, leaveType });
+        expect(screen.queryByText(VACATION_APPROVAL_NOTICE)).not.toBeInTheDocument();
+        card.unmount();
+
+        const detail = renderDetail({ leaveType });
+        expect(screen.queryByText(VACATION_APPROVAL_NOTICE)).not.toBeInTheDocument();
+        detail.unmount();
+
+        renderDecision({ action: "APPROVE", leaveType });
+        expect(screen.queryByText(VACATION_APPROVAL_NOTICE)).not.toBeInTheDocument();
+    });
 });
 
 describe("LIFF Leave pagination scroll", () => {

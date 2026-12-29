@@ -18,6 +18,7 @@ import type {
     LeaveNotTakenRequestedPayload,
     LeaveResultPayload,
 } from "../../application/notifications/notification-payloads";
+import { VACATION_APPROVAL_NOTICE } from "../../domain/vacation-approval-notice";
 import { NOTIFICATION_STATUS_COLORS } from "@/shared/notifications/presentation";
 import { validateNotificationFlexMessage } from "@/__tests__/lib/notification-flex-contract";
 
@@ -127,6 +128,40 @@ describe("Leave LINE Flex messages", () => {
         expect(getButtonUri(message)).toContain("action=approve");
         expect(JSON.stringify(message)).toContain("สมชาย ใจดี");
         expect(JSON.stringify(message)).toContain("ลาพักร้อน");
+    });
+
+    it("reminds the approver to check vacation entitlement next to the over-quota flag", () => {
+        const message = generateLeaveActionFlexMessage(
+            { ...buildActionPayload(), overQuotaDays: 2 },
+            actionUrls.review,
+        );
+
+        expect(message.contents.body?.contents).toContainEqual(expect.objectContaining({
+            text: VACATION_APPROVAL_NOTICE,
+            color: NOTIFICATION_STATUS_COLORS.warning,
+            wrap: true,
+        }));
+        expect(JSON.stringify(message)).toContain("เกินโควต้า");
+        expect(validateNotificationFlexMessage(message)).toEqual([]);
+    });
+
+    it.each(["SICK", "PERSONAL"] as const)("omits the vacation reminder for %s", (leaveType) => {
+        const message = generateLeaveActionFlexMessage(
+            { ...buildActionPayload(), leaveType },
+            actionUrls.review,
+        );
+        expect(JSON.stringify(message)).not.toContain(VACATION_APPROVAL_NOTICE);
+    });
+
+    it.each([
+        ["result", generateLeaveResultFlexMessage(buildResultPayload(), actionUrls.history)],
+        ["cancelled", generateLeaveCancelledFlexMessage(buildCancelledPayload(), actionUrls.history)],
+        ["cancellation requested", generateLeaveCancellationRequestedFlexMessage(buildCancellationRequestedPayload(), actionUrls.review)],
+        ["cancelled after approval", generateLeaveCancelledAfterApprovalFlexMessage(buildCancelledAfterApprovalPayload(), actionUrls.history)],
+        ["not-taken requested", generateLeaveNotTakenRequestedFlexMessage(buildNotTakenRequestedPayload(), actionUrls.notTaken)],
+        ["not-taken confirmed", generateLeaveNotTakenConfirmedFlexMessage(buildNotTakenConfirmedPayload(), actionUrls.history)],
+    ] as const)("omits the vacation reminder from the %s message", (_label, message) => {
+        expect(JSON.stringify(message)).not.toContain(VACATION_APPROVAL_NOTICE);
     });
 
     it("renders a rejected result for the employee", () => {

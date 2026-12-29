@@ -9,6 +9,7 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import type { PendingLeave } from "../hooks/useLeaveApprovals";
+import { VACATION_APPROVAL_NOTICE, needsVacationApprovalNotice } from "../../../domain/vacation-approval-notice";
 import { LEAVE_THEME_BUTTON_CLASS } from "../leaveTheme";
 
 interface ApprovalConfirmDialogProps {
@@ -38,6 +39,12 @@ export function ApprovalConfirmDialog({
                 </DialogHeader>
                 {leave ? (
                     <div className="space-y-2 rounded-lg border border-status-warning-border bg-status-warning-surface p-3 text-sm leading-6 text-status-warning-heading">
+                        {needsVacationApprovalNotice(leave.leaveType) ? (
+                            <p className="flex items-start gap-2 font-medium">
+                                <AlertTriangle className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
+                                <span className="min-w-0 break-words">{VACATION_APPROVAL_NOTICE}</span>
+                            </p>
+                        ) : null}
                         {leave.emergencyReason ? (
                             <p className="break-words">
                                 <span className="font-semibold">เหตุผลในการลาย้อนหลัง:</span>{" "}

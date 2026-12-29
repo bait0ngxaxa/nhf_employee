@@ -5,6 +5,7 @@ import {
     type NotificationStatus,
 } from "@/shared/notifications/presentation";
 import { LEAVE_NOTIFICATION_TITLES } from "../../domain/notification-content";
+import { VACATION_APPROVAL_NOTICE, needsVacationApprovalNotice } from "../../domain/vacation-approval-notice";
 import type { LineFlexComponent, LineFlexMessage } from "@/types/api";
 
 import {
@@ -37,6 +38,7 @@ type LeaveFlexMessageData = {
     employeeName: string;
     leaveSummary: string;
     details?: string;
+    notice?: string;
     statusLabel?: string;
     actionLabel: string;
     actionUrl: string;
@@ -61,6 +63,10 @@ function buildLeaveFlexMessage(data: LeaveFlexMessageData): LineFlexMessage {
         }));
     }
 
+    if (data.notice) {
+        detailContents.push(notificationFlexStatus(data.notice, "warning"));
+    }
+
     return buildNotificationFlex({
         module: "Leave", categoryLabel: "คำขอลา", title: data.title,
         contents: [notificationFlexText(data.employeeName), notificationFlexText(data.leaveSummary), ...detailContents],
@@ -82,6 +88,9 @@ export function generateLeaveActionFlexMessage(
         employeeName: payload.employee.name,
         leaveSummary: summary,
         details: `รายละเอียดเพิ่มเติม${formatLeaveFlagSummary(payload)}`,
+        notice: needsVacationApprovalNotice(payload.leaveType)
+            ? VACATION_APPROVAL_NOTICE
+            : undefined,
         actionLabel: NOTIFICATION_ACTIONS.review,
         actionUrl,
         status: "warning",
