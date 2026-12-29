@@ -4,7 +4,10 @@ import { prisma } from "@/lib/db/prisma";
 import { getEmployeeDisplayName } from "@/modules/employee";
 import { getCurrentLeaveYear } from "@/modules/leave/domain/quota-year";
 import { daysToHalfDays, halfDaysToDays } from "@/modules/leave/domain/half-days";
-import type { CarryCreditLeaveType } from "@/modules/leave/domain/carry-credit";
+import {
+    isCarryCreditLeaveType,
+    type CarryCreditLeaveType,
+} from "@/modules/leave/domain/carry-credit";
 import { LEAVE_CARRY_EMPLOYEE_SELECT } from "@/modules/leave/domain/carry-start-year";
 import {
     loadEmployeeQuotaProjectionInputs,
@@ -132,7 +135,7 @@ export async function getLeaveCarryCreditOverview(
             ...toLeaveCarryCreditView(credit),
             employeeName: getEmployeeDisplayName(employee),
             createdByName: userNames.get(credit.createdById) ?? null,
-            isEditable: credit.year === year,
+            isEditable: credit.year === year && isCarryCreditLeaveType(credit.leaveType),
             revisions: revisions.map((revision) => ({
                 id: revision.id,
                 days: halfDaysToDays(revision.halfDays),

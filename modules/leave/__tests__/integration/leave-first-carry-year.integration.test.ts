@@ -11,6 +11,7 @@ import { confirmLeaveCancellation } from "../../application/cancellation/cancell
 import { confirmLeaveNotTaken } from "../../application/not-taken";
 import { getEmployeeLeaveQuotaProjection } from "../../application/queries/quota-projection";
 import { createLeaveRequest } from "../../application/requests/create-request";
+import { DEFAULT_LEAVE_QUOTA_HALF_DAYS } from "../../domain/constants";
 import { publishTestCalendar } from "./working-calendar";
 
 const DEPARTMENT_NAME = "Leave First Carry Year Integration";
@@ -87,8 +88,8 @@ async function cleanFixture(): Promise<void> {
     await prisma.department.delete({ where: { id: department.id } });
 }
 
-/** A one-day vacation request; its stored duration does not depend on the calendar year. */
-async function insertVacation(
+/** A one-day request, vacation by default; its stored duration does not depend on the calendar year. */
+async function insertRequest(
     employeeId: number,
     date: string,
     data: Partial<Prisma.LeaveRequestUncheckedCreateInput> = {},
@@ -109,14 +110,22 @@ async function insertVacation(
     return request.id;
 }
 
-const insertQuota = (employeeId: number, year: number, usedHalfDays: number, carryBalanceHalfDays: number) =>
-    prisma.leaveQuota.create({
-        data: { employeeId, year, leaveType: "VACATION", totalHalfDays: 12, usedHalfDays, carryBalanceHalfDays },
-    });
+const insertQuota = (
+    employeeId: number,
+    year: number,
+    usedHalfDays: number,
+    carryBalanceHalfDays: number,
+    leaveType: LeaveType = "VACATION",
+) => prisma.leaveQuota.create({
+    data: {
+        employeeId, year, leaveType, usedHalfDays, carryBalanceHalfDays,
+        totalHalfDays: DEFAULT_LEAVE_QUOTA_HALF_DAYS[leaveType],
+    },
+});
 
-const readQuota = (employeeId: number, year: number) =>
+const readQuota = (employeeId: number, year: number, leaveType: LeaveType = "VACATION") =>
     prisma.leaveQuota.findUniqueOrThrow({
-        where: { employeeId_year_leaveType: { employeeId, year, leaveType: "VACATION" } },
+        where: { employeeId_year_leaveType: { employeeId, year, leaveType } },
         select: { usedHalfDays: true, carryBalanceHalfDays: true },
     });
 
@@ -164,9 +173,9 @@ describe.sequential("first carry-over year with real MySQL", () => {
         await prisma.$disconnect();
     });
 
-    it("carries every unused year once when a create races an approval and no row exists", async () => {
+    it("stores the 14-day maximum when a create races an approval and no row exists", async () => {
         const requester = await createRequester(LONG_SERVING);
-        const leaveId = await insertVacation(requester.employeeId, "2031-05-12");
+        const leaveId = await insertRequest(requester.employeeId, "2031-05-12");
 
         const results = await Promise.allSettled([
             createLeaveRequest({
@@ -190,29 +199,57 @@ describe.sequential("first carry-over year with real MySQL", () => {
         ]);
 
         expect(results.filter(({ status }) => status === "rejected")).toEqual([]);
-        // 2027 to 2030 were unused: four years of 12 half days.
+        // 2027 to 2030 were unused: 24 days, limited to 20 - 6 = 14 days.
         expect(await prisma.leaveQuota.findMany({
             where: { employeeId: requester.employeeId },
             select: { year: true, usedHalfDays: true, carryBalanceHalfDays: true },
-        })).toEqual([{ year: 2031, usedHalfDays: 2, carryBalanceHalfDays: 48 }]);
-        expect(await projectedTotalDays(requester.employeeId, 2031)).toBe(30);
+        })).toEqual([{ year: 2031, usedHalfDays: 2, carryBalanceHalfDays: 28 }]);
+        expect(await projectedTotalDays(requester.employeeId, 2031)).toBe(20);
     });
 
     it("updates an existing 2028 row when leave of 2027 is approved", async () => {
         const requester = await createRequester(LONG_SERVING);
         await insertQuota(requester.employeeId, 2028, 0, 12);
 
-        await approve(await insertVacation(requester.employeeId, "2027-12-20"));
+        await approve(await insertRequest(requester.employeeId, "2027-12-20"));
 
         expect(await readQuota(requester.employeeId, 2027)).toEqual({ usedHalfDays: 2, carryBalanceHalfDays: 0 });
         expect(await readQuota(requester.employeeId, 2028)).toEqual({ usedHalfDays: 0, carryBalanceHalfDays: 10 });
         expect(await projectedTotalDays(requester.employeeId, 2028)).toBe(11);
     });
 
-    it.each(["cancelled", "not taken"] as const)("restores the 2028 carry when approved leave of 2027 is %s", async (outcome) => {
+    it.each(["PERSONAL", "SICK"] as const)("deducts %s overuse approved in 2027 from an existing 2028 row", async (leaveType) => {
         const requester = await createRequester(LONG_SERVING);
-        await insertQuota(requester.employeeId, 2027, 2, 0);
-        await insertQuota(requester.employeeId, 2028, 0, 10);
+        const totalHalfDays = DEFAULT_LEAVE_QUOTA_HALF_DAYS[leaveType];
+        await insertQuota(requester.employeeId, 2027, totalHalfDays, 0, leaveType);
+        await insertQuota(requester.employeeId, 2028, 0, 0, leaveType);
+
+        await approve(await insertRequest(requester.employeeId, "2027-12-20", {
+            leaveType, specialReason: "มีเหตุจำเป็นเป็นกรณีพิเศษ",
+        }));
+
+        expect(await readQuota(requester.employeeId, 2027, leaveType))
+            .toEqual({ usedHalfDays: totalHalfDays + 2, carryBalanceHalfDays: 0 });
+        expect(await readQuota(requester.employeeId, 2028, leaveType))
+            .toEqual({ usedHalfDays: 0, carryBalanceHalfDays: -2 });
+        expect(await projectedTotalDays(requester.employeeId, 2028, leaveType)).toBe(totalHalfDays / 2 - 1);
+    });
+
+    // [leave type, 2027 used before the leave is returned, 2028 carry before, 2028 carry after]
+    const RETURNED_LEAVE = [
+        ["VACATION", 2, 10, 12],
+        ["PERSONAL", 22, -2, 0],
+        ["SICK", 62, -2, 0],
+    ] as const;
+    it.each(RETURNED_LEAVE.flatMap((entry) => [
+        [...entry, "cancelled"] as const,
+        [...entry, "not taken"] as const,
+    ]))("restores the 2028 carry of %s (used %i, carry %i to %i) when approved leave of 2027 is %s", async (
+        leaveType, usedBefore, carryBefore, carryAfter, outcome,
+    ) => {
+        const requester = await createRequester(LONG_SERVING);
+        await insertQuota(requester.employeeId, 2027, usedBefore, 0, leaveType);
+        await insertQuota(requester.employeeId, 2028, 0, carryBefore, leaveType);
         const requestedAt = new Date("2027-11-01T03:00:00.000Z");
         vi.setSystemTime(outcome === "cancelled" ? requestedAt : new Date("2028-01-04T03:00:00.000Z"));
 
@@ -222,8 +259,8 @@ describe.sequential("first carry-over year with real MySQL", () => {
                 employeeId: approver.employeeId,
                 role: "USER",
                 authorization: authorizationOf(approver),
-            }, await insertVacation(requester.employeeId, "2027-12-20", {
-                status: "CANCELLATION_REQUESTED", cancellationRequestedAt: requestedAt,
+            }, await insertRequest(requester.employeeId, "2027-12-20", {
+                leaveType, status: "CANCELLATION_REQUESTED", cancellationRequestedAt: requestedAt,
             }));
         } else {
             await confirmLeaveNotTaken({
@@ -232,21 +269,23 @@ describe.sequential("first carry-over year with real MySQL", () => {
                     employeeId: approver.employeeId,
                     authorization: authorizationOf(approver),
                 },
-                leaveId: await insertVacation(requester.employeeId, "2027-12-20", {
-                    status: "APPROVED", notTakenRequestedAt: new Date("2027-12-21T03:00:00.000Z"),
+                leaveId: await insertRequest(requester.employeeId, "2027-12-20", {
+                    leaveType, status: "APPROVED", notTakenRequestedAt: new Date("2027-12-21T03:00:00.000Z"),
                 }),
                 allowAdminOverride: false,
             });
         }
 
-        expect(await readQuota(requester.employeeId, 2027)).toEqual({ usedHalfDays: 0, carryBalanceHalfDays: 0 });
-        expect(await readQuota(requester.employeeId, 2028)).toEqual({ usedHalfDays: 0, carryBalanceHalfDays: 12 });
+        expect(await readQuota(requester.employeeId, 2027, leaveType))
+            .toEqual({ usedHalfDays: usedBefore - 2, carryBalanceHalfDays: 0 });
+        expect(await readQuota(requester.employeeId, 2028, leaveType))
+            .toEqual({ usedHalfDays: 0, carryBalanceHalfDays: carryAfter });
     });
 
     it("commits an approval and a concurrent hire-date correction, and the screen uses the new date", async () => {
         const requester = await createRequester(WITHOUT_HIRE_DATE);
         expect(await projectedTotalDays(requester.employeeId, 2028)).toBe(6);
-        const leaveId = await insertVacation(requester.employeeId, "2028-05-15");
+        const leaveId = await insertRequest(requester.employeeId, "2028-05-15");
 
         const [approval, correction] = await Promise.allSettled([
             approve(leaveId),

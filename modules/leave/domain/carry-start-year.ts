@@ -1,6 +1,5 @@
-import type { Employee } from "@prisma/client";
+import type { Employee, LeaveType } from "@prisma/client";
 
-import type { CarryCreditLeaveType } from "@/modules/leave/domain/carry-credit";
 import { getLeaveYearFromDateValue } from "@/modules/leave/domain/quota-year";
 
 /** The leave year the system starts with. Nothing from an earlier year carries over (ADR 0006). */
@@ -26,7 +25,7 @@ function getJoinYear({ hireDate, createdAt }: LeaveCarryEmployee): number {
  * An employee's first vacation year does not carry over, in either direction.
  */
 export function getFirstCarryYear(
-    leaveType: CarryCreditLeaveType,
+    leaveType: LeaveType,
     employee: LeaveCarryEmployee,
 ): number {
     const joinYear = getJoinYear(employee);

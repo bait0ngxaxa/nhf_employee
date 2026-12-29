@@ -102,7 +102,7 @@ export function useLeaveCarryCreditFormModel(input: {
     const employeeId = target.mode === "edit" ? target.credit.employeeId : target.employee.id;
     const employeeName = target.mode === "edit" ? target.credit.employeeName : target.employee.name;
 
-    const [leaveType, setLeaveType] = useState<CarryCreditLeaveType | null>(editCredit?.leaveType ?? null);
+    const [leaveType, setLeaveType] = useState<CarryCreditLeaveType | null>(editCredit ? "VACATION" : null);
     const [daysText, setDaysText] = useState(editCredit ? String(editCredit.days) : "");
     const [reason, setReason] = useState(editCredit?.reason ?? "");
     const [correctionReason, setCorrectionReason] = useState("");

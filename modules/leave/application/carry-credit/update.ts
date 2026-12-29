@@ -9,6 +9,7 @@ import {
     defineLeaveAuditDetails,
     type LeaveCarryCreditChangedField,
 } from "@/modules/leave/domain/audit";
+import { isCarryCreditLeaveType } from "@/modules/leave/domain/carry-credit";
 import { daysToHalfDays, halfDaysToDays } from "@/modules/leave/domain/half-days";
 import {
     ensureLeaveQuotaForYear,
@@ -28,7 +29,6 @@ import {
     appendLeaveCarryCreditRevision,
     lockTargetEmployee,
     projectEffectiveEntitlementDaysInTransaction,
-    toCarryCreditLeaveType,
     toEffectiveEntitlementDays,
     toLeaveCarryCreditView,
     type LeaveCarryCreditActor,
@@ -48,7 +48,8 @@ function getChangedFields(
 
 /**
  * Correct a mistaken legacy carry credit of the current leave year. There is
- * no hard delete and past-year records are read-only.
+ * no hard delete. Past-year records and personal credits recorded before
+ * ADR 0006 are read-only.
  *
  * Idempotency: an identical retry (same days and reason) is
  * a no-op without quota writes, revision or audit; any change requires a
@@ -96,11 +97,14 @@ export async function updateLeaveCarryCredit(
         if (!credit || credit.employeeId !== employee.id) {
             throw new LeaveCarryCreditError(LEAVE_CARRY_CREDIT_ERROR_MESSAGES.creditNotFound, 404);
         }
+        const { leaveType } = credit;
+        if (!isCarryCreditLeaveType(leaveType)) {
+            throw new LeaveCarryCreditError(LEAVE_CARRY_CREDIT_ERROR_MESSAGES.vacationOnly, 400);
+        }
         if (credit.year !== year) {
             throw new LeaveCarryCreditError(LEAVE_CARRY_CREDIT_ERROR_MESSAGES.pastYearReadOnly, 400);
         }
 
-        const leaveType = toCarryCreditLeaveType(credit.leaveType);
         const changedFields = getChangedFields(credit, {
             halfDays,
             reason: data.reason,

@@ -173,10 +173,10 @@ describe("GET /api/leave/me", () => {
             expect.objectContaining({
                 leaveType: "PERSONAL",
                 totalDays: 10,
-                carryBalanceDays: 7,
-                effectiveTotalDays: 17,
+                carryBalanceDays: 0,
+                effectiveTotalDays: 10,
                 usedDays: 5,
-                remainingDays: 12,
+                remainingDays: 5,
             }),
             expect.objectContaining({
                 leaveType: "VACATION",

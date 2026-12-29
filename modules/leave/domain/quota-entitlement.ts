@@ -2,14 +2,12 @@ import type { LeaveQuota, LeaveType, Prisma } from "@prisma/client";
 
 import { DEFAULT_LEAVE_QUOTA_HALF_DAYS } from "@/modules/leave/domain/constants";
 import {
+    isCarryCreditLeaveType,
     resolveOpeningCarryBalanceHalfDays,
     type LeaveCarryCreditContribution,
 } from "@/modules/leave/domain/carry-credit";
 import type { LeaveCarryEmployee } from "@/modules/leave/domain/carry-start-year";
-import {
-    calculateEffectiveEntitlementHalfDays,
-    isCarryForwardLeaveType,
-} from "@/modules/leave/domain/quota-accounting";
+import { calculateEffectiveEntitlementHalfDays } from "@/modules/leave/domain/quota-accounting";
 
 type EnsureLeaveQuotaInput = {
     employeeId: number;
@@ -51,18 +49,6 @@ export function calculateEffectiveEntitlementForYearHalfDays(input: {
     );
 }
 
-function getNormalizedQuotaData(
-    leaveType: LeaveType,
-    carryBalanceHalfDays: number,
-): Pick<LeaveQuota, "totalHalfDays" | "carryBalanceHalfDays"> {
-    return {
-        totalHalfDays: DEFAULT_LEAVE_QUOTA_HALF_DAYS[leaveType],
-        carryBalanceHalfDays: isCarryForwardLeaveType(leaveType)
-            ? carryBalanceHalfDays
-            : 0,
-    };
-}
-
 /**
  * Explicit locking read (FOR SHARE). Leave mutations run SERIALIZABLE, where
  * InnoDB already turns plain SELECTs into shared locking reads; the explicit
@@ -74,7 +60,7 @@ export async function loadLeaveCarryCreditsForShare(
     employeeId: number,
     leaveType: LeaveType,
 ): Promise<LeaveCarryCreditContribution[]> {
-    if (!isCarryForwardLeaveType(leaveType)) {
+    if (!isCarryCreditLeaveType(leaveType)) {
         return [];
     }
 
@@ -96,20 +82,14 @@ async function normalizeQuota(
     tx: Prisma.TransactionClient,
     quota: LeaveQuota,
 ): Promise<LeaveQuota> {
-    const normalized = getNormalizedQuotaData(
-        quota.leaveType,
-        quota.carryBalanceHalfDays,
-    );
-    if (
-        quota.totalHalfDays === normalized.totalHalfDays
-        && quota.carryBalanceHalfDays === normalized.carryBalanceHalfDays
-    ) {
+    const totalHalfDays = DEFAULT_LEAVE_QUOTA_HALF_DAYS[quota.leaveType];
+    if (quota.totalHalfDays === totalHalfDays) {
         return quota;
     }
 
     return tx.leaveQuota.update({
         where: { id: quota.id },
-        data: normalized,
+        data: { totalHalfDays },
     });
 }
 
@@ -119,16 +99,14 @@ export async function ensureLeaveQuotaForYear(
 ): Promise<LeaveQuota> {
     const { employeeId, employee, year, leaveType } = input;
     const totalHalfDays = DEFAULT_LEAVE_QUOTA_HALF_DAYS[leaveType];
-    const previousQuota = isCarryForwardLeaveType(leaveType)
-        ? await tx.leaveQuota.findFirst({
-            where: {
-                employeeId,
-                leaveType,
-                year: { lt: year },
-            },
-            orderBy: { year: "desc" },
-        })
-        : null;
+    const previousQuota = await tx.leaveQuota.findFirst({
+        where: {
+            employeeId,
+            leaveType,
+            year: { lt: year },
+        },
+        orderBy: { year: "desc" },
+    });
     const normalizedPreviousQuota = previousQuota
         ? await normalizeQuota(tx, previousQuota)
         : null;
@@ -171,10 +149,6 @@ export async function reconcileLeaveQuotaForward(
     employee: LeaveCarryEmployee,
 ): Promise<void> {
     let previousQuota = await normalizeQuota(tx, changedQuota);
-    if (!isCarryForwardLeaveType(previousQuota.leaveType)) {
-        return;
-    }
-
     const futureQuotas = await tx.leaveQuota.findMany({
         where: {
             employeeId: previousQuota.employeeId,

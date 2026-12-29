@@ -14,7 +14,7 @@ export const LEAVE_CARRY_CREDIT_LIMITS = Object.freeze({
 
 export const LEAVE_CARRY_CREDIT_MESSAGES = Object.freeze({
     employeeRequired: "กรุณาเลือกพนักงาน",
-    leaveType: "ยอดลาสะสมเดิมใช้ได้เฉพาะลากิจและลาพักร้อน",
+    leaveType: "ยอดลาสะสมเดิมใช้ได้เฉพาะลาพักร้อน",
     days: `จำนวนวันต้องมากกว่า 0 ไม่เกิน ${LEAVE_CARRY_CREDIT_LIMITS.maxDays} วัน และเพิ่มทีละครึ่งวัน`,
     reason: `กรุณาระบุเหตุผล ${LEAVE_CARRY_CREDIT_LIMITS.reasonMinLength}–${LEAVE_CARRY_CREDIT_LIMITS.reasonMaxLength} ตัวอักษร`,
     correctionReason: `กรุณาระบุเหตุผลการแก้ไข ${LEAVE_CARRY_CREDIT_LIMITS.correctionReasonMinLength}–${LEAVE_CARRY_CREDIT_LIMITS.correctionReasonMaxLength} ตัวอักษร`,

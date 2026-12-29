@@ -8,6 +8,16 @@ export const DEFAULT_LEAVE_QUOTAS: Record<LeaveType, number> = {
     VACATION: 6,
 } as const;
 
+/**
+ * Maximum total vacation entitlement of one leave year: that year's quota, the
+ * carry and any legacy credit together (ADR 0006).
+ */
+export const MAX_VACATION_ENTITLEMENT_DAYS = 20;
+
+/** The most a vacation carry, and so a single legacy credit, can add to a year. */
+export const MAX_VACATION_CARRY_DAYS =
+    MAX_VACATION_ENTITLEMENT_DAYS - DEFAULT_LEAVE_QUOTAS.VACATION;
+
 /** Default annual leave quotas in persisted half-day units. */
 export const DEFAULT_LEAVE_QUOTA_HALF_DAYS: Record<LeaveType, number> = {
     SICK: daysToHalfDays(DEFAULT_LEAVE_QUOTAS.SICK),

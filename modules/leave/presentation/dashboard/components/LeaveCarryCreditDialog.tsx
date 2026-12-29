@@ -24,7 +24,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/ui/utils";
 
-import { CARRY_CREDIT_LEAVE_TYPES, type CarryCreditLeaveType } from "../../../domain/carry-credit";
+import { CARRY_CREDIT_LEAVE_TYPES, type StoredCarryCreditLeaveType } from "../../../domain/carry-credit";
 import { LEAVE_CARRY_CREDIT_LIMITS } from "../../../schemas/carry-credit";
 import {
     useLeaveCarryCreditFormModel,
@@ -36,7 +36,7 @@ import type { LeaveCarryCreditDialogTarget } from "../hooks/useLeaveCarryCreditM
 import type { LeaveCarryCreditRevisionItem } from "../api";
 import { LEAVE_THEME_BUTTON_CLASS } from "../leaveTheme";
 
-export const CARRY_CREDIT_LEAVE_TYPE_LABELS: Readonly<Record<CarryCreditLeaveType, string>> = {
+export const CARRY_CREDIT_LEAVE_TYPE_LABELS: Readonly<Record<StoredCarryCreditLeaveType, string>> = {
     PERSONAL: "ลากิจ",
     VACATION: "ลาพักร้อน",
 };

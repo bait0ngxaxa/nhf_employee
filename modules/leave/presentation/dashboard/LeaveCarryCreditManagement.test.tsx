@@ -80,7 +80,7 @@ function preview(overrides: Partial<LeaveCarryCreditPreview> = {}): LeaveCarryCr
         year: 2027,
         employeeId: 43,
         employeeName: "สมหญิง รักงาน",
-        leaveType: "PERSONAL",
+        leaveType: "VACATION",
         isSelfGrant: false,
         existingCredit: null,
         effectiveEntitlementBeforeDays: 10,
@@ -163,7 +163,7 @@ describe("LeaveCarryCreditManagement", () => {
         fill(dialog, "จำนวนวัน", "1.3");
         fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่มยอดลาสะสมเดิม" }));
 
-        expect(await within(dialog).findByText("ยอดลาสะสมเดิมใช้ได้เฉพาะลากิจและลาพักร้อน")).toBeInTheDocument();
+        expect(await within(dialog).findByText("ยอดลาสะสมเดิมใช้ได้เฉพาะลาพักร้อน")).toBeInTheDocument();
         expect(within(dialog).getByText(/เพิ่มทีละครึ่งวัน$/)).toBeInTheDocument();
         expect(within(dialog).queryByLabelText(/อ้างอิง/)).not.toBeInTheDocument();
         expect(within(dialog).getByText(/กรุณาระบุเหตุผล/)).toBeInTheDocument();
@@ -177,11 +177,11 @@ describe("LeaveCarryCreditManagement", () => {
         const dialog = await openGrantFor("สมหญิง รักงาน");
 
         expect(within(dialog).getByText("เลือกประเภทการลาและระบุจำนวนวันเพื่อดูผลก่อนบันทึก")).toBeInTheDocument();
-        await chooseLeaveType(dialog, "ลากิจ");
+        await chooseLeaveType(dialog, "ลาพักร้อน");
         fill(dialog, "จำนวนวัน", "2.5");
         expect(await within(dialog).findByText("12.5 วัน")).toBeInTheDocument();
         expect(within(dialog).getByText("10 วัน")).toBeInTheDocument();
-        expect(fetchLeaveCarryCreditPreview).toHaveBeenLastCalledWith({ employeeId: 43, leaveType: "PERSONAL", days: 2.5 });
+        expect(fetchLeaveCarryCreditPreview).toHaveBeenLastCalledWith({ employeeId: 43, leaveType: "VACATION", days: 2.5 });
 
         expect(within(dialog).getByText("อธิบายที่มาของยอด เช่น ตรวจสอบกับ HR แล้ว หรือเลขที่เอกสาร (ถ้ามี)")).toBeInTheDocument();
         fill(dialog, "เหตุผลและหลักฐานที่ตรวจสอบ", "  ตรวจสอบจากสมุดลาเดิมแล้ว ");
@@ -189,7 +189,7 @@ describe("LeaveCarryCreditManagement", () => {
 
         await waitFor(() => expect(grantLeaveCarryCredit).toHaveBeenCalledWith({
             employeeId: 43,
-            leaveType: "PERSONAL",
+            leaveType: "VACATION",
             days: 2.5,
             reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
         }));
@@ -207,12 +207,12 @@ describe("LeaveCarryCreditManagement", () => {
 
     it("blocks a second grant of the same type and points to correction", async () => {
         vi.mocked(fetchLeaveCarryCreditPreview).mockResolvedValue(preview({
-            existingCredit: { ...credit, employeeId: 43, leaveType: "PERSONAL" },
+            existingCredit: { ...credit, employeeId: 43, leaveType: "VACATION" },
         }));
         renderManagement();
         const dialog = await openGrantFor("สมหญิง รักงาน");
 
-        await chooseLeaveType(dialog, "ลากิจ");
+        await chooseLeaveType(dialog, "ลาพักร้อน");
         fill(dialog, "จำนวนวัน", "1");
 
         expect(await within(dialog).findByText(/มียอดลาสะสมเดิมประเภทนี้แล้ว/)).toBeInTheDocument();

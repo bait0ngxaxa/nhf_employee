@@ -231,8 +231,9 @@ async function createFirstTimeRequesters(
 }
 
 // Calls the command directly, because the route has a rate limit.
-function submitPersonalLeave(
+function submitLeave(
     requester: Requester,
+    leaveType: "PERSONAL" | "SICK",
 ): ReturnType<typeof createLeaveRequest> {
     return createLeaveRequest({
         id: randomUUID(),
@@ -241,7 +242,7 @@ function submitPersonalLeave(
         employeeId: requester.employeeId,
         idempotencyKey: randomUUID(),
         payload: {
-            leaveType: "PERSONAL",
+            leaveType,
             startDate: "2031-05-12",
             endDate: "2031-05-12",
             period: "FULL_DAY",
@@ -326,11 +327,11 @@ describe.sequential("leave quota creation concurrency with real MySQL", () => {
         });
         await prisma.leaveQuota.create({ data: {
             employeeId: fixture.employeeId, year: 2029, leaveType: "PERSONAL",
-            totalHalfDays: 20, usedHalfDays: 25, carryBalanceHalfDays: 0,
+            totalHalfDays: 20, usedHalfDays: 45, carryBalanceHalfDays: 0,
         } });
         const before = await prisma.leaveQuota.findMany({ where: { employeeId: fixture.employeeId } });
         const projections = await Promise.all(Array.from({ length: 5 }, () => getEmployeeLeaveQuotaProjection(fixture.employeeId, 2031)));
-        expect(projections[0].find((quota) => quota.leaveType === "PERSONAL")).toMatchObject({ carryBalanceDays: 7.5, remainingDays: 17.5 });
+        expect(projections[0].find((quota) => quota.leaveType === "PERSONAL")).toMatchObject({ carryBalanceDays: -2.5, remainingDays: 7.5 });
         expect(await prisma.leaveQuota.findMany({ where: { employeeId: fixture.employeeId } })).toEqual(before);
     });
 
@@ -514,7 +515,7 @@ describe.sequential("leave quota creation concurrency with real MySQL", () => {
         ).resolves.toBe(2);
     });
 
-    it("accepts every request when ten first-time employees submit at once", async () => {
+    it.each(["PERSONAL", "SICK"] as const)("accepts every %s request when ten first-time employees submit at once", async (leaveType) => {
         const requesters = await createFirstTimeRequesters(fixture, 10);
         const employeeIds = requesters.map(({ employeeId }) => employeeId);
         expect(employeeIds).toEqual(employeeIds.map((_, index) => employeeIds[0] + index));
@@ -522,7 +523,7 @@ describe.sequential("leave quota creation concurrency with real MySQL", () => {
         for (let round = 0; round < 5; round += 1) {
             await cleanLeaveRows(employeeIds);
 
-            const results = await Promise.allSettled(requesters.map(submitPersonalLeave));
+            const results = await Promise.allSettled(requesters.map((requester) => submitLeave(requester, leaveType)));
 
             expect(results.filter(({ status }) => status === "rejected")).toEqual([]);
             const requests = await prisma.leaveRequest.findMany({
@@ -538,18 +539,18 @@ describe.sequential("leave quota creation concurrency with real MySQL", () => {
             });
             expect(quotas).toEqual(employeeIds.map((employeeId) => ({
                 employeeId,
-                leaveType: "PERSONAL",
+                leaveType,
                 year: LEAVE_YEAR,
             })));
         }
     });
 
-    it("accepts one of five simultaneous requests by one employee for the same day", async () => {
+    it.each(["PERSONAL", "SICK"] as const)("accepts one of five simultaneous %s requests by one employee for the same day", async (leaveType) => {
         for (let round = 0; round < 5; round += 1) {
             await cleanLeaveRows([fixture.employeeId]);
 
             const results = await Promise.allSettled(
-                Array.from({ length: 5 }, () => submitPersonalLeave(fixture)),
+                Array.from({ length: 5 }, () => submitLeave(fixture, leaveType)),
             );
 
             expect(results.filter(({ status }) => status === "fulfilled")).toHaveLength(1);

@@ -5,12 +5,16 @@ import type { LeaveAuthorizationContext } from "@/modules/leave/application/auth
 import { projectLeaveQuotas } from "@/modules/leave/application/queries/quota-projection";
 import { signedHalfDaysToDays, halfDaysToDays } from "@/modules/leave/domain/half-days";
 import { calculateEffectiveEntitlementHalfDays } from "@/modules/leave/domain/quota-accounting";
-import type { CarryCreditLeaveType } from "@/modules/leave/domain/carry-credit";
+import type {
+    CarryCreditLeaveType,
+    StoredCarryCreditLeaveType,
+} from "@/modules/leave/domain/carry-credit";
 import {
     LEAVE_CARRY_EMPLOYEE_SELECT,
     type LeaveCarryEmployee,
 } from "@/modules/leave/domain/carry-start-year";
 import { lockEmployeeRows } from "@/modules/leave/infrastructure/persistence/transaction";
+import { LEAVE_CARRY_CREDIT_MESSAGES } from "@/modules/leave/schemas/carry-credit";
 
 export const LEAVE_CARRY_CREDIT_CAPABILITY = "leave.carry_credit.manage";
 
@@ -19,6 +23,7 @@ export const LEAVE_CARRY_CREDIT_ERROR_MESSAGES = Object.freeze({
     employeeInactive: "เพิ่มยอดลาสะสมเดิมได้เฉพาะพนักงานที่ยังปฏิบัติงานอยู่",
     duplicate: "เคยเพิ่มยอดลาสะสมเดิมประเภทนี้ให้พนักงานคนนี้แล้ว",
     creditNotFound: "ไม่พบรายการยอดลาสะสมเดิม",
+    vacationOnly: LEAVE_CARRY_CREDIT_MESSAGES.leaveType,
     pastYearReadOnly: "รายการยอดลาสะสมเดิมของปีที่ผ่านมาแก้ไขไม่ได้",
     forbidden: "คุณไม่มีสิทธิ์จัดการยอดลาสะสมเดิม",
     failed: "บันทึกยอดลาสะสมเดิมไม่สำเร็จ กรุณาลองใหม่",
@@ -44,7 +49,7 @@ export type LeaveCarryCreditActor = {
 export type LeaveCarryCreditView = {
     id: string;
     employeeId: number;
-    leaveType: CarryCreditLeaveType;
+    leaveType: StoredCarryCreditLeaveType;
     year: number;
     days: number;
     reason: string;
@@ -69,18 +74,20 @@ type TargetEmployee = LeaveCarryEmployee & {
     deletedAt: Date | null;
 };
 
-export function toCarryCreditLeaveType(leaveType: LeaveCarryCredit["leaveType"]): CarryCreditLeaveType {
+function toStoredCarryCreditLeaveType(
+    leaveType: LeaveCarryCredit["leaveType"],
+): StoredCarryCreditLeaveType {
     if (leaveType === "PERSONAL" || leaveType === "VACATION") {
         return leaveType;
     }
-    throw new RangeError("ยอดลาสะสมเดิมต้องเป็นลากิจหรือลาพักร้อน");
+    throw new RangeError("ประเภทการลาของรายการยอดลาสะสมเดิมไม่ถูกต้อง");
 }
 
 export function toLeaveCarryCreditView(credit: LeaveCarryCredit): LeaveCarryCreditView {
     return {
         id: credit.id,
         employeeId: credit.employeeId,
-        leaveType: toCarryCreditLeaveType(credit.leaveType),
+        leaveType: toStoredCarryCreditLeaveType(credit.leaveType),
         year: credit.year,
         days: halfDaysToDays(credit.halfDays),
         reason: credit.reason,

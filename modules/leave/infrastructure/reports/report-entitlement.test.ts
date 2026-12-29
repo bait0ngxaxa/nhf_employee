@@ -37,10 +37,10 @@ describe("report entitlement", () => {
         });
     });
 
-    it("derives entitlement across a missing quota year and keeps negative entitlement", () => {
+    it("loses unused personal leave across a missing quota year and keeps negative entitlement", () => {
         expect(toLeaveReportQuotaDays(hired("2015-06-01"), [{
             leaveType: "PERSONAL", year: 2029, totalHalfDays: 20, carryBalanceHalfDays: 0, usedHalfDays: 12,
-        }], 2031, [])).toContainEqual({ leaveType: "PERSONAL", effectiveTotalDays: 24 });
+        }], 2031, [])).toContainEqual({ leaveType: "PERSONAL", effectiveTotalDays: 10 });
         expect(toLeaveReportQuotaDays(hired("2015-06-01"), [{
             leaveType: "PERSONAL", year: 2030, totalHalfDays: 20, carryBalanceHalfDays: 0, usedHalfDays: 44,
         }], 2031, [])).toContainEqual({ leaveType: "PERSONAL", effectiveTotalDays: -2 });

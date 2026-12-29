@@ -227,10 +227,10 @@ describe("grantLeaveCarryCredit", () => {
             .toMatchObject({ metadata: { isSelfGrant: true } });
     });
 
-    it("credits PERSONAL leave", async () => {
-        await grantLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), { ...grantInput, leaveType: "PERSONAL", days: 0.5 }, NOW);
+    it("credits half a day", async () => {
+        await grantLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), { ...grantInput, days: 0.5 }, NOW);
         expect(tx.leaveCarryCredit.create).toHaveBeenCalledWith({
-            data: expect.objectContaining({ leaveType: "PERSONAL", halfDays: 1 }),
+            data: expect.objectContaining({ leaveType: "VACATION", halfDays: 1 }),
         });
     });
 
@@ -259,6 +259,7 @@ describe("grantLeaveCarryCredit", () => {
         ["a non half-day step", { days: 1.25 }],
         ["zero days", { days: 0 }],
         ["sick leave", { leaveType: "SICK" }],
+        ["personal leave", { leaveType: "PERSONAL" }],
         ["a too-short reason", { reason: "ok" }],
     ])("rejects %s with 400 before opening a transaction", async (_label, override) => {
         await expect(grantLeaveCarryCredit(
@@ -417,6 +418,17 @@ describe("updateLeaveCarryCredit", () => {
             message: "รายการยอดลาสะสมเดิมของปีที่ผ่านมาแก้ไขไม่ได้",
         });
         expect(tx.leaveCarryCredit.update).not.toHaveBeenCalled();
+    });
+
+    it("keeps a personal credit from before ADR 0006 read-only with 400", async () => {
+        tx.leaveCarryCredit.findUnique.mockResolvedValue(storedCredit({ leaveType: "PERSONAL" }));
+
+        await expect(updateLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), updateInput, NOW)).rejects.toMatchObject({
+            statusCode: 400,
+            message: "ยอดลาสะสมเดิมใช้ได้เฉพาะลาพักร้อน",
+        });
+        expect(tx.leaveCarryCredit.update).not.toHaveBeenCalled();
+        expect(tx.leaveCarryCreditRevision.create).not.toHaveBeenCalled();
     });
 
     it("requires a correction reason", async () => {

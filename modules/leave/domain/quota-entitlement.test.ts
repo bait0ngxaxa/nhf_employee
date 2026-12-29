@@ -80,8 +80,9 @@ describe("leave quota entitlement service", () => {
         );
     });
 
-    it("always provisions sick leave with zero carry", async () => {
+    it("starts sick leave of the first live quota year with zero carry", async () => {
         const { leaveQuota, tx } = createQuotaClientMock();
+        leaveQuota.findFirst.mockResolvedValue(null);
         leaveQuota.upsert.mockResolvedValue(createQuota({
             id: "sick-2027",
             year: 2027,
@@ -98,7 +99,6 @@ describe("leave quota entitlement service", () => {
             leaveType: "SICK",
         });
 
-        expect(leaveQuota.findFirst).not.toHaveBeenCalled();
         expect(leaveQuota.upsert).toHaveBeenCalledWith(
             expect.objectContaining({
                 update: {
@@ -113,13 +113,13 @@ describe("leave quota entitlement service", () => {
         );
     });
 
-    it("provisions a target year while accounting for a missing intermediate year", async () => {
+    it("provisions a target year with the debt left after a missing intermediate year", async () => {
         const { leaveQuota, tx } = createQuotaClientMock();
-        const quota2027 = createQuota();
+        const quota2027 = createQuota({ usedHalfDays: 44 });
         const quota2029 = createQuota({
             id: "quota-2029",
             year: 2029,
-            carryBalanceHalfDays: 28,
+            carryBalanceHalfDays: -4,
             usedHalfDays: 0,
         });
         leaveQuota.findFirst.mockResolvedValue(quota2027);
@@ -137,11 +137,11 @@ describe("leave quota entitlement service", () => {
             expect.objectContaining({
                 update: {
                     totalHalfDays: 20,
-                    carryBalanceHalfDays: 28,
+                    carryBalanceHalfDays: -4,
                 },
                 create: expect.objectContaining({
                     year: 2029,
-                    carryBalanceHalfDays: 28,
+                    carryBalanceHalfDays: -4,
                 }),
             }),
         );
@@ -149,45 +149,28 @@ describe("leave quota entitlement service", () => {
 
     it("cascades restored historical usage without rewriting future usage", async () => {
         const { leaveQuota, tx } = createQuotaClientMock();
-        const restored2027 = createQuota({ usedHalfDays: 18 });
+        const vacation = { leaveType: "VACATION", totalHalfDays: 12 } as const;
+        const restored2027 = createQuota({ ...vacation, usedHalfDays: 10 });
         const quota2028 = createQuota({
-            id: "quota-2028",
-            year: 2028,
-            carryBalanceHalfDays: -4,
-            usedHalfDays: 10,
+            ...vacation, id: "quota-2028", year: 2028, carryBalanceHalfDays: -4, usedHalfDays: 10,
         });
         const quota2029 = createQuota({
-            id: "quota-2029",
-            year: 2029,
-            carryBalanceHalfDays: 6,
-            usedHalfDays: 4,
+            ...vacation, id: "quota-2029", year: 2029, carryBalanceHalfDays: -2, usedHalfDays: 4,
         });
         leaveQuota.findMany.mockResolvedValue([quota2028, quota2029]);
         leaveQuota.update
-            .mockResolvedValueOnce({
-                ...quota2028,
-                carryBalanceHalfDays: 2,
-            })
-            .mockResolvedValueOnce({
-                ...quota2029,
-                carryBalanceHalfDays: 12,
-            });
+            .mockResolvedValueOnce({ ...quota2028, carryBalanceHalfDays: 2 })
+            .mockResolvedValueOnce({ ...quota2029, carryBalanceHalfDays: 4 });
 
         await reconcileLeaveQuotaForward(tx, restored2027, employee);
 
         expect(leaveQuota.update).toHaveBeenNthCalledWith(1, {
             where: { id: "quota-2028" },
-            data: {
-                totalHalfDays: 20,
-                carryBalanceHalfDays: 2,
-            },
+            data: { totalHalfDays: 12, carryBalanceHalfDays: 2 },
         });
         expect(leaveQuota.update).toHaveBeenNthCalledWith(2, {
             where: { id: "quota-2029" },
-            data: {
-                totalHalfDays: 20,
-                carryBalanceHalfDays: 12,
-            },
+            data: { totalHalfDays: 12, carryBalanceHalfDays: 4 },
         });
         for (const call of leaveQuota.update.mock.calls) {
             expect(call[0].data).not.toHaveProperty("usedHalfDays");
@@ -196,17 +179,27 @@ describe("leave quota entitlement service", () => {
         expect(quota2029.usedHalfDays).toBe(4);
     });
 
-    it("does not propagate sick leave balances into future years", async () => {
+    it("deducts overused sick leave from later rows and restores them", async () => {
         const { leaveQuota, tx } = createQuotaClientMock();
+        const sick = { leaveType: "SICK", totalHalfDays: 60 } as const;
+        const quota2028 = createQuota({
+            ...sick, id: "sick-2028", year: 2028, carryBalanceHalfDays: 0, usedHalfDays: 0,
+        });
+        leaveQuota.findMany.mockResolvedValueOnce([quota2028]);
+        leaveQuota.update.mockResolvedValue(quota2028);
 
-        await reconcileLeaveQuotaForward(tx, createQuota({
-            leaveType: "SICK",
-            totalHalfDays: 60,
-            usedHalfDays: 70,
-        }), employee);
+        await reconcileLeaveQuotaForward(tx, createQuota({ ...sick, usedHalfDays: 70 }), employee);
+        expect(leaveQuota.update).toHaveBeenLastCalledWith({
+            where: { id: "sick-2028" },
+            data: { totalHalfDays: 60, carryBalanceHalfDays: -10 },
+        });
 
-        expect(leaveQuota.findMany).not.toHaveBeenCalled();
-        expect(leaveQuota.update).not.toHaveBeenCalled();
+        leaveQuota.findMany.mockResolvedValueOnce([{ ...quota2028, carryBalanceHalfDays: -10 }]);
+        await reconcileLeaveQuotaForward(tx, createQuota({ ...sick, usedHalfDays: 50 }), employee);
+        expect(leaveQuota.update).toHaveBeenLastCalledWith({
+            where: { id: "sick-2028" },
+            data: { totalHalfDays: 60, carryBalanceHalfDays: 0 },
+        });
     });
 
     it("normalizes base entitlement without changing usage", async () => {
@@ -225,10 +218,7 @@ describe("leave quota entitlement service", () => {
 
         expect(leaveQuota.update).toHaveBeenCalledWith({
             where: { id: changedQuota.id },
-            data: {
-                totalHalfDays: 20,
-                carryBalanceHalfDays: 0,
-            },
+            data: { totalHalfDays: 20 },
         });
         expect(leaveQuota.update.mock.calls[0]?.[0].data).not.toHaveProperty(
             "usedHalfDays",
@@ -251,15 +241,16 @@ describe("leave quota entitlement service", () => {
         }));
     });
 
-    it("never reads credits for sick leave", async () => {
+    it.each([["SICK", 60], ["PERSONAL", 20]] as const)("never reads credits for %s leave", async (leaveType, totalHalfDays) => {
         const { leaveQuota, queryRaw, tx } = createQuotaClientMock([{ year: 2027, halfDays: 10 }]);
-        leaveQuota.upsert.mockResolvedValue(createQuota({ year: 2027, leaveType: "SICK" }));
+        leaveQuota.findFirst.mockResolvedValue(null);
+        leaveQuota.upsert.mockResolvedValue(createQuota({ year: 2027, leaveType }));
 
-        await ensureLeaveQuotaForYear(tx, { employeeId: 10, employee, year: 2027, leaveType: "SICK" });
+        await ensureLeaveQuotaForYear(tx, { employeeId: 10, employee, year: 2027, leaveType });
 
         expect(queryRaw).not.toHaveBeenCalled();
         expect(leaveQuota.upsert).toHaveBeenCalledWith(expect.objectContaining({
-            update: { totalHalfDays: 60, carryBalanceHalfDays: 0 },
+            update: { totalHalfDays, carryBalanceHalfDays: 0 },
         }));
     });
 
