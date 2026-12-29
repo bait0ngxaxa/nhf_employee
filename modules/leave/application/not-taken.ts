@@ -411,7 +411,7 @@ export async function confirmLeaveNotTaken(
         await reconcileLeaveQuotaForward(tx, {
             ...quota,
             usedHalfDays: updatedQuota.usedHalfDays,
-        });
+        }, leaveRequest.employee);
         const updatedRequest = await tx.leaveRequest.findUniqueOrThrow({
             where: { id: leaveRequest.id },
         });

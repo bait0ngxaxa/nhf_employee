@@ -8,6 +8,10 @@ import {
     LEAVE_CARRY_CREDIT_CONTRIBUTION_SELECT,
     type LeaveCarryCreditContribution,
 } from "@/modules/leave/domain/carry-credit";
+import {
+    LEAVE_CARRY_EMPLOYEE_SELECT,
+    type LeaveCarryEmployee,
+} from "@/modules/leave/domain/carry-start-year";
 import type {
     LeaveReportCarryCredit,
     LeaveReportQuota,
@@ -27,6 +31,8 @@ export function createEmployeeReportSelect(year: number) {
         nickname: true,
         position: true,
         dept: { select: { name: true } },
+        // Carry inputs only: never part of a response or an export.
+        ...LEAVE_CARRY_EMPLOYEE_SELECT,
         leaveQuotas: {
             where: { year: { lte: year } },
             select: {
@@ -50,11 +56,12 @@ export type LeaveReportQuotaSnapshot = Pick<
 >;
 
 export function toLeaveReportQuotaDays(
+    employee: LeaveCarryEmployee,
     quotas: readonly LeaveReportQuotaSnapshot[],
     year: number,
     credits: readonly LeaveCarryCreditContribution[],
 ): LeaveReportQuota[] {
-    const halfDays = toLeaveReportQuotaHalfDays(quotas, year, credits);
+    const halfDays = toLeaveReportQuotaHalfDays(employee, quotas, year, credits);
     return ALL_LEAVE_TYPES.map((leaveType) => ({
         leaveType,
         effectiveTotalDays: signedHalfDaysToDays(halfDays[leaveType]),
@@ -63,15 +70,17 @@ export function toLeaveReportQuotaDays(
 
 /** Effective entitlement per leave type in half-days; the single report resolver path. */
 export function toLeaveReportQuotaHalfDays(
+    employee: LeaveCarryEmployee,
     quotas: readonly LeaveReportQuotaSnapshot[],
     year: number,
     credits: readonly LeaveCarryCreditContribution[],
 ): Record<LeaveType, number> {
-    const latestByType = new Map<LeaveType, LeaveReportQuotaSnapshot>();
+    const previousByType = new Map<LeaveType, LeaveReportQuotaSnapshot>();
     for (const quota of quotas) {
-        const currentLatest = latestByType.get(quota.leaveType);
-        if (!currentLatest || quota.year > currentLatest.year) {
-            latestByType.set(quota.leaveType, quota);
+        if (quota.year >= year) continue;
+        const currentPrevious = previousByType.get(quota.leaveType);
+        if (!currentPrevious || quota.year > currentPrevious.year) {
+            previousByType.set(quota.leaveType, quota);
         }
     }
 
@@ -80,7 +89,8 @@ export function toLeaveReportQuotaHalfDays(
         calculateEffectiveEntitlementForYearHalfDays({
             leaveType,
             year,
-            latestQuota: latestByType.get(leaveType),
+            employee,
+            previousQuota: previousByType.get(leaveType),
             credits,
         }),
     ] as const);

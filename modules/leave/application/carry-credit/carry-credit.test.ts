@@ -99,8 +99,14 @@ const grantInput = {
     reason: "ยืนยันจากสมุดลาเดิม",
 };
 
+/** Hired long before the system: every year from 2027 carries over. */
+const employeeDates = {
+    hireDate: new Date("2015-06-01T00:00:00.000Z"),
+    createdAt: new Date("2026-12-01T00:00:00.000Z"),
+};
+
 function activeEmployee(id = TARGET_EMPLOYEE_ID, status = "ACTIVE") {
-    return { id, firstName: "สมชาย", lastName: "ใจดี", nickname: null, status, deletedAt: null } as never;
+    return { id, firstName: "สมชาย", lastName: "ใจดี", nickname: null, status, deletedAt: null, ...employeeDates } as never;
 }
 
 beforeEach(() => {
@@ -142,7 +148,10 @@ describe("grantLeaveCarryCredit", () => {
             },
         });
         expect(ensureLeaveQuotaForYear).toHaveBeenLastCalledWith(tx, {
-            employeeId: TARGET_EMPLOYEE_ID, year: 2027, leaveType: "VACATION",
+            employeeId: TARGET_EMPLOYEE_ID,
+            employee: expect.objectContaining(employeeDates),
+            year: 2027,
+            leaveType: "VACATION",
         });
         expect(tx.leaveCarryCreditRevision.create).toHaveBeenCalledTimes(1);
         expect(tx.leaveCarryCreditRevision.create).toHaveBeenCalledWith({
@@ -154,7 +163,7 @@ describe("grantLeaveCarryCredit", () => {
                 changedById: HR_USER_ID,
             },
         });
-        expect(reconcileLeaveQuotaForward).toHaveBeenCalledWith(tx, quota(10));
+        expect(reconcileLeaveQuotaForward).toHaveBeenCalledWith(tx, quota(10), expect.objectContaining(employeeDates));
         expect(result).toMatchObject({
             changed: true,
             effectiveEntitlementBeforeDays: 6,
@@ -184,9 +193,11 @@ describe("grantLeaveCarryCredit", () => {
     });
 
     it("writes the credit and revision before touching any quota row", async () => {
-        tx.leaveQuota.findMany.mockResolvedValue([{ ...quota(4, 2), year: 2026 }]);
+        tx.leaveQuota.findMany.mockResolvedValue([quota(4, 2)]);
 
-        const result = await grantLeaveCarryCredit(actorFor(HR_EMPLOYEE_ID), grantInput, NOW);
+        const result = await grantLeaveCarryCredit(
+            actorFor(HR_EMPLOYEE_ID), grantInput, new Date("2028-03-01T03:00:00.000Z"),
+        );
 
         const insertedAt = callOrder(tx.leaveCarryCredit.create);
         expect(callOrder(tx.leaveCarryCreditRevision.create)).toBeGreaterThan(insertedAt);
@@ -195,10 +206,10 @@ describe("grantLeaveCarryCredit", () => {
         expect(callOrder(vi.mocked(lockEmployeeRows))).toBeLessThan(insertedAt);
         expect(ensureLeaveQuotaForYear).toHaveBeenCalledTimes(1);
         expect(tx.leaveQuota.findMany).toHaveBeenCalledWith({
-            where: { employeeId: TARGET_EMPLOYEE_ID, leaveType: "VACATION", year: { lte: 2027 } },
+            where: { employeeId: TARGET_EMPLOYEE_ID, leaveType: "VACATION", year: { lte: 2028 } },
         });
-        // "before" is projected read-only without the new credit: 2026 closes at
-        // 12 + 4 - 2 = 14 half days, so 2027 opens at 12 + 14 = 26 half days (13 days).
+        // "before" is projected read-only without the new credit: 2027 closes at
+        // 12 + 4 - 2 = 14 half days, so 2028 opens at 12 + 14 = 26 half days (13 days).
         expect(result.effectiveEntitlementBeforeDays).toBe(13);
         // "after" still comes from the ensured quota row.
         expect(result.effectiveEntitlementAfterDays).toBe(11);
@@ -323,7 +334,7 @@ describe("updateLeaveCarryCredit", () => {
                 updatedById: HR_USER_ID,
             },
         });
-        expect(reconcileLeaveQuotaForward).toHaveBeenCalledWith(tx, quota(9));
+        expect(reconcileLeaveQuotaForward).toHaveBeenCalledWith(tx, quota(9), expect.objectContaining(employeeDates));
         expect(result).toMatchObject({ changed: true, effectiveEntitlementBeforeDays: 11, effectiveEntitlementAfterDays: 10.5 });
         expect(tx.leaveCarryCreditRevision.create).toHaveBeenCalledTimes(1);
         expect(tx.leaveCarryCreditRevision.create).toHaveBeenCalledWith({

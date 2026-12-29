@@ -5,6 +5,7 @@ import { getEmployeeDisplayName } from "@/modules/employee";
 import { getCurrentLeaveYear } from "@/modules/leave/domain/quota-year";
 import { daysToHalfDays, halfDaysToDays } from "@/modules/leave/domain/half-days";
 import type { CarryCreditLeaveType } from "@/modules/leave/domain/carry-credit";
+import { LEAVE_CARRY_EMPLOYEE_SELECT } from "@/modules/leave/domain/carry-start-year";
 import {
     loadEmployeeQuotaProjectionInputs,
     projectLeaveQuotas,
@@ -163,6 +164,7 @@ export async function previewLeaveCarryCredit(
             nickname: true,
             status: true,
             deletedAt: true,
+            ...LEAVE_CARRY_EMPLOYEE_SELECT,
         },
     });
     if (!employee || employee.deletedAt !== null) {
@@ -188,7 +190,7 @@ export async function previewLeaveCarryCredit(
         { leaveType: query.leaveType, year, halfDays: daysToHalfDays(query.days) },
     ];
     const effectiveFor = (input: typeof credits): number => {
-        const quota = projectLeaveQuotas(employee.id, year, records, input)
+        const quota = projectLeaveQuotas(employee.id, employee, year, records, input)
             .find(({ leaveType }) => leaveType === query.leaveType);
         if (!quota) {
             throw new RangeError("ไม่พบประเภทการลาที่ต้องการคำนวณ");

@@ -3,10 +3,13 @@ import { prisma } from "@/lib/db/prisma";
 import { ALL_LEAVE_TYPES, DEFAULT_LEAVE_QUOTA_HALF_DAYS } from "../../domain/constants";
 import {
     LEAVE_CARRY_CREDIT_CONTRIBUTION_SELECT,
-    resolveOpeningCarryBalanceHalfDays,
-    sumCarryCreditHalfDays,
+    resolveOpeningCarry,
     type LeaveCarryCreditContribution,
 } from "../../domain/carry-credit";
+import {
+    LEAVE_CARRY_EMPLOYEE_SELECT,
+    type LeaveCarryEmployee,
+} from "../../domain/carry-start-year";
 import { halfDaysToDays, toLeaveQuotaDays } from "../../domain/half-days";
 
 type ProjectedLeaveQuota = ReturnType<typeof toLeaveQuotaDays<LeaveQuota>> & {
@@ -17,6 +20,7 @@ type ProjectedLeaveQuota = ReturnType<typeof toLeaveQuotaDays<LeaveQuota>> & {
 /** Mirrors ensureLeaveQuotaForYear without persisting initialization or reconciliation. */
 export function projectLeaveQuotas(
     employeeId: number,
+    employee: LeaveCarryEmployee,
     year: number,
     records: readonly LeaveQuota[],
     credits: readonly LeaveCarryCreditContribution[],
@@ -26,11 +30,8 @@ export function projectLeaveQuotas(
         const current = rows.find((row) => row.year === year);
         const previous = rows.filter((row) => row.year < year).sort((a, b) => b.year - a.year)[0];
         const totalHalfDays = DEFAULT_LEAVE_QUOTA_HALF_DAYS[leaveType];
-        const carryCreditHalfDays = sumCarryCreditHalfDays({
-            leaveType,
-            targetYear: year,
-            previousQuotaYear: previous?.year ?? null,
-            credits,
+        const { carryBalanceHalfDays, carryCreditHalfDays } = resolveOpeningCarry({
+            leaveType, totalHalfDays, targetYear: year, employee, previousQuota: previous, credits,
         });
         return {
             ...toLeaveQuotaDays({
@@ -39,9 +40,7 @@ export function projectLeaveQuotas(
                 year,
                 leaveType,
                 totalHalfDays,
-                carryBalanceHalfDays: resolveOpeningCarryBalanceHalfDays({
-                    leaveType, totalHalfDays, targetYear: year, previousQuota: previous, credits,
-                }),
+                carryBalanceHalfDays,
                 usedHalfDays: current?.usedHalfDays ?? 0,
             }),
             carryCreditDays: halfDaysToDays(carryCreditHalfDays),
@@ -69,6 +68,12 @@ export async function getEmployeeLeaveQuotaProjection(
     employeeId: number,
     year: number,
 ): Promise<ReturnType<typeof projectLeaveQuotas>> {
-    const { records, credits } = await loadEmployeeQuotaProjectionInputs(employeeId, year);
-    return projectLeaveQuotas(employeeId, year, records, credits);
+    const [employee, { records, credits }] = await Promise.all([
+        prisma.employee.findUniqueOrThrow({
+            where: { id: employeeId },
+            select: LEAVE_CARRY_EMPLOYEE_SELECT,
+        }),
+        loadEmployeeQuotaProjectionInputs(employeeId, year),
+    ]);
+    return projectLeaveQuotas(employeeId, employee, year, records, credits);
 }

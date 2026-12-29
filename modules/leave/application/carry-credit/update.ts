@@ -109,6 +109,7 @@ export async function updateLeaveCarryCredit(
             // Read-only: an identical retry writes no quota, revision or audit row.
             const effectiveDays = await projectEffectiveEntitlementDaysInTransaction(tx, {
                 employeeId: credit.employeeId,
+                employee,
                 year,
                 leaveType,
                 creditHalfDays: credit.halfDays,
@@ -140,16 +141,18 @@ export async function updateLeaveCarryCredit(
         });
         const effectiveEntitlementBeforeDays = await projectEffectiveEntitlementDaysInTransaction(tx, {
             employeeId: credit.employeeId,
+            employee,
             year,
             leaveType,
             creditHalfDays: credit.halfDays,
         });
         const quotaAfter = await ensureLeaveQuotaForYear(tx, {
             employeeId: credit.employeeId,
+            employee,
             year,
             leaveType,
         });
-        await reconcileLeaveQuotaForward(tx, quotaAfter);
+        await reconcileLeaveQuotaForward(tx, quotaAfter, employee);
 
         const effectiveEntitlementAfterDays = toEffectiveEntitlementDays(quotaAfter);
         await createLeaveCarryCreditAuditInTransaction(

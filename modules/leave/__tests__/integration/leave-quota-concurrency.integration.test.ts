@@ -44,6 +44,8 @@ vi.mock("@/modules/line", async (original) => ({
 const DEPARTMENT_NAME = "Leave Quota Concurrency Integration";
 const DEPARTMENT_CODE = "LEAVE-QUOTA-CONCURRENCY";
 const LEAVE_YEAR = 2031;
+/** Personal leave carries nothing into the year an employee joins. */
+const JOINED_IN_LEAVE_YEAR = new Date(`${LEAVE_YEAR}-01-01T00:00:00.000Z`);
 let holidaySnapshotId: string;
 
 type Requester = {
@@ -164,6 +166,7 @@ async function createFixture(): Promise<Fixture> {
             position: "Employee",
             departmentId: department.id,
             managerId: approver.id,
+            hireDate: JOINED_IN_LEAVE_YEAR,
         },
     });
     await prisma.user.create({
@@ -207,6 +210,7 @@ async function createFirstTimeRequesters(
                 position: "Employee",
                 departmentId: fixture.departmentId,
                 managerId: fixture.approverId,
+                hireDate: JOINED_IN_LEAVE_YEAR,
             },
         });
         const user = await prisma.user.create({
@@ -316,6 +320,10 @@ describe.sequential("leave quota creation concurrency with real MySQL", () => {
     });
 
     it("concurrent quota reads do not initialize rows and retain signed carry", async () => {
+        await prisma.employee.update({
+            where: { id: fixture.employeeId },
+            data: { hireDate: new Date("2015-06-01T00:00:00.000Z") },
+        });
         await prisma.leaveQuota.create({ data: {
             employeeId: fixture.employeeId, year: 2029, leaveType: "PERSONAL",
             totalHalfDays: 20, usedHalfDays: 25, carryBalanceHalfDays: 0,

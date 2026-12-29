@@ -162,6 +162,7 @@ export async function loadLeaveBalancePopulation(
     return employees.map((employee) => {
         const carryCredits = creditsByEmployee.get(employee.id);
         const entitlementHalfDays = toLeaveReportQuotaHalfDays(
+            employee,
             employee.leaveQuotas,
             year,
             carryCredits?.contributions ?? [],

@@ -1,13 +1,11 @@
 import type { LeaveQuota, LeaveType, Prisma } from "@prisma/client";
 
-import {
-    ALL_LEAVE_TYPES,
-    DEFAULT_LEAVE_QUOTA_HALF_DAYS,
-} from "@/modules/leave/domain/constants";
+import { DEFAULT_LEAVE_QUOTA_HALF_DAYS } from "@/modules/leave/domain/constants";
 import {
     resolveOpeningCarryBalanceHalfDays,
     type LeaveCarryCreditContribution,
 } from "@/modules/leave/domain/carry-credit";
+import type { LeaveCarryEmployee } from "@/modules/leave/domain/carry-start-year";
 import {
     calculateEffectiveEntitlementHalfDays,
     isCarryForwardLeaveType,
@@ -15,6 +13,8 @@ import {
 
 type EnsureLeaveQuotaInput = {
     employeeId: number;
+    /** Read through the same transaction, before any quota row is written. */
+    employee: LeaveCarryEmployee;
     year: number;
     leaveType: LeaveType;
 };
@@ -24,35 +24,30 @@ type QuotaBalanceSnapshot = Pick<
     "year" | "carryBalanceHalfDays" | "usedHalfDays"
 >;
 
+/**
+ * `previousQuota` is the latest row before `year`. The stored carry of `year`
+ * itself is never an input: it can predate a correction of the hire date.
+ */
 export function calculateEffectiveEntitlementForYearHalfDays(input: {
     leaveType: LeaveType;
     year: number;
-    latestQuota?: QuotaBalanceSnapshot | null;
+    employee: LeaveCarryEmployee;
+    previousQuota?: QuotaBalanceSnapshot | null;
     credits: readonly LeaveCarryCreditContribution[];
 }): number {
-    const { leaveType, year, latestQuota, credits } = input;
+    const { leaveType, year, employee, previousQuota, credits } = input;
     const totalHalfDays = DEFAULT_LEAVE_QUOTA_HALF_DAYS[leaveType];
-    if (!isCarryForwardLeaveType(leaveType)) {
-        return totalHalfDays;
-    }
-    if (latestQuota && latestQuota.year > year) {
-        throw new RangeError("ปีโควต้าล่าสุดต้องไม่เกินปีเป้าหมาย");
-    }
-
-    // A persisted row of the target year already includes its credits.
-    const carryBalanceHalfDays = latestQuota?.year === year
-        ? latestQuota.carryBalanceHalfDays
-        : resolveOpeningCarryBalanceHalfDays({
-            leaveType,
-            totalHalfDays,
-            targetYear: year,
-            previousQuota: latestQuota,
-            credits,
-        });
 
     return calculateEffectiveEntitlementHalfDays(
         totalHalfDays,
-        carryBalanceHalfDays,
+        resolveOpeningCarryBalanceHalfDays({
+            leaveType,
+            totalHalfDays,
+            targetYear: year,
+            employee,
+            previousQuota,
+            credits,
+        }),
     );
 }
 
@@ -122,7 +117,7 @@ export async function ensureLeaveQuotaForYear(
     tx: Prisma.TransactionClient,
     input: EnsureLeaveQuotaInput,
 ): Promise<LeaveQuota> {
-    const { employeeId, year, leaveType } = input;
+    const { employeeId, employee, year, leaveType } = input;
     const totalHalfDays = DEFAULT_LEAVE_QUOTA_HALF_DAYS[leaveType];
     const previousQuota = isCarryForwardLeaveType(leaveType)
         ? await tx.leaveQuota.findFirst({
@@ -142,6 +137,7 @@ export async function ensureLeaveQuotaForYear(
         leaveType,
         totalHalfDays,
         targetYear: year,
+        employee,
         previousQuota: normalizedPreviousQuota,
         credits,
     });
@@ -172,6 +168,7 @@ export async function ensureLeaveQuotaForYear(
 export async function reconcileLeaveQuotaForward(
     tx: Prisma.TransactionClient,
     changedQuota: LeaveQuota,
+    employee: LeaveCarryEmployee,
 ): Promise<void> {
     let previousQuota = await normalizeQuota(tx, changedQuota);
     if (!isCarryForwardLeaveType(previousQuota.leaveType)) {
@@ -201,6 +198,7 @@ export async function reconcileLeaveQuotaForward(
             leaveType: futureQuota.leaveType,
             totalHalfDays,
             targetYear: futureQuota.year,
+            employee,
             previousQuota,
             credits,
         });
@@ -218,24 +216,4 @@ export async function reconcileLeaveQuotaForward(
                 },
             });
     }
-}
-
-export async function ensureLeaveQuotasForYear(
-    tx: Prisma.TransactionClient,
-    employeeId: number,
-    year: number,
-): Promise<LeaveQuota[]> {
-    const quotas: LeaveQuota[] = [];
-
-    for (const leaveType of ALL_LEAVE_TYPES) {
-        const quota = await ensureLeaveQuotaForYear(tx, {
-            employeeId,
-            year,
-            leaveType,
-        });
-        await reconcileLeaveQuotaForward(tx, quota);
-        quotas.push(quota);
-    }
-
-    return quotas;
 }

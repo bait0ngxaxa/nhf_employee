@@ -8,6 +8,12 @@ import {
 } from "./carry-credit";
 import { DEFAULT_LEAVE_QUOTA_HALF_DAYS } from "./constants";
 
+/** Hired long before the system: every year from 2027 carries over. */
+const employee = {
+    hireDate: new Date("2015-06-01T00:00:00.000Z"),
+    createdAt: new Date("2026-12-01T00:00:00.000Z"),
+};
+
 const vacation = (year: number, halfDays: number): LeaveCarryCreditContribution => ({
     leaveType: "VACATION", year, halfDays,
 });
@@ -16,11 +22,11 @@ describe("legacy carry credit resolver", () => {
     it("gives Mr A 6 + 5 = 11 vacation days while others stay at 6", () => {
         const total = DEFAULT_LEAVE_QUOTA_HALF_DAYS.VACATION;
         const carry = resolveOpeningCarryBalanceHalfDays({
-            leaveType: "VACATION", totalHalfDays: total, targetYear: 2027, previousQuota: null,
+            leaveType: "VACATION", totalHalfDays: total, targetYear: 2027, employee, previousQuota: null,
             credits: [vacation(2027, 10)],
         });
         const others = resolveOpeningCarryBalanceHalfDays({
-            leaveType: "VACATION", totalHalfDays: total, targetYear: 2027, previousQuota: null, credits: [],
+            leaveType: "VACATION", totalHalfDays: total, targetYear: 2027, employee, previousQuota: null, credits: [],
         });
         expect((total + carry) / 2).toBe(11);
         expect((total + others) / 2).toBe(6);
@@ -35,7 +41,7 @@ describe("legacy carry credit resolver", () => {
 
     it("adds the credit on top of the existing derived carry, which may be negative", () => {
         expect(resolveOpeningCarryBalanceHalfDays({
-            leaveType: "VACATION", totalHalfDays: 12, targetYear: 2028,
+            leaveType: "VACATION", totalHalfDays: 12, targetYear: 2028, employee,
             previousQuota: { year: 2027, carryBalanceHalfDays: 0, usedHalfDays: 16 },
             credits: [vacation(2028, 3)],
         })).toBe(-4 + 3);

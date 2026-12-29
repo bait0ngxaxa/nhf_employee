@@ -130,6 +130,7 @@ export async function decideLeaveRequest(
         if (input.action === "APPROVE") {
             const quota = await ensureLeaveQuotaForYear(tx, {
                 employeeId: leaveRequest.employeeId,
+                employee: leaveRequest.employee,
                 leaveType: leaveRequest.leaveType,
                 year: getLeaveYearFromDateValue(leaveRequest.startDate),
             });
@@ -156,7 +157,7 @@ export async function decideLeaveRequest(
             await reconcileLeaveQuotaForward(tx, {
                 ...quota,
                 usedHalfDays: quota.usedHalfDays + leaveRequest.durationHalfDays,
-            });
+            }, leaveRequest.employee);
             if (overQuotaHalfDays !== leaveRequest.overQuotaHalfDays) {
                 await tx.leaveRequest.updateMany({
                     where: { id: input.leaveId, status: "APPROVED" },

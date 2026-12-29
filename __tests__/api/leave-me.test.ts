@@ -29,6 +29,7 @@ vi.mock("@/lib/db/prisma", () => ({
     prisma: {
         $transaction: vi.fn(),
         user: { findUnique: vi.fn() },
+        employee: { findUniqueOrThrow: vi.fn() },
         leaveQuota: {
             findFirst: vi.fn(),
             findMany: vi.fn(),
@@ -80,6 +81,10 @@ describe("GET /api/leave/me", () => {
             }
             return callback;
         });
+        vi.mocked(prisma.employee.findUniqueOrThrow).mockResolvedValue({
+            hireDate: new Date("2015-06-01T00:00:00.000Z"),
+            createdAt: new Date("2026-12-01T00:00:00.000Z"),
+        } as never);
         vi.mocked(prisma.leaveQuota.findFirst).mockResolvedValue(null);
         vi.mocked(prisma.leaveQuota.findMany).mockResolvedValue([]);
         vi.mocked(prisma.leaveCarryCredit.findMany).mockResolvedValue([]);
@@ -143,11 +148,12 @@ describe("GET /api/leave/me", () => {
     });
 
     it("returns signed carry, effective entitlement, and remaining balance", async () => {
+        vi.setSystemTime(new Date("2027-12-31T17:30:00.000Z"));
         vi.mocked(prisma.leaveQuota.findMany).mockResolvedValue([
-            { id: "p26", employeeId: 100, year: 2026, leaveType: "PERSONAL", totalHalfDays: 20, carryBalanceHalfDays: 0, usedHalfDays: 6 },
-            { id: "v26", employeeId: 100, year: 2026, leaveType: "VACATION", totalHalfDays: 12, carryBalanceHalfDays: 0, usedHalfDays: 16 },
-            { id: "p27", employeeId: 100, year: 2027, leaveType: "PERSONAL", totalHalfDays: 20, carryBalanceHalfDays: 14, usedHalfDays: 10 },
-            { id: "v27", employeeId: 100, year: 2027, leaveType: "VACATION", totalHalfDays: 12, carryBalanceHalfDays: -4, usedHalfDays: 2 },
+            { id: "p27", employeeId: 100, year: 2027, leaveType: "PERSONAL", totalHalfDays: 20, carryBalanceHalfDays: 0, usedHalfDays: 6 },
+            { id: "v27", employeeId: 100, year: 2027, leaveType: "VACATION", totalHalfDays: 12, carryBalanceHalfDays: 0, usedHalfDays: 16 },
+            { id: "p28", employeeId: 100, year: 2028, leaveType: "PERSONAL", totalHalfDays: 20, carryBalanceHalfDays: 14, usedHalfDays: 10 },
+            { id: "v28", employeeId: 100, year: 2028, leaveType: "VACATION", totalHalfDays: 12, carryBalanceHalfDays: -4, usedHalfDays: 2 },
         ]);
 
         const response = await getLeaveProfile(

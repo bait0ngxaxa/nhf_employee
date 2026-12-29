@@ -10,6 +10,9 @@ vi.mock("@/lib/db/prisma", () => ({
     },
 }));
 
+const createdAt = new Date("2026-12-01T00:00:00.000Z");
+const hired = (date: string) => ({ hireDate: new Date(`${date}T00:00:00.000Z`), createdAt });
+
 describe("report entitlement", () => {
     beforeEach(() => vi.clearAllMocks());
 
@@ -28,18 +31,18 @@ describe("report entitlement", () => {
         });
         expect(credits.get(301)?.reportCredits[0]).toMatchObject({ days: 5, createdByName: "HR" });
         expect(credits.has(302)).toBe(false);
-        expect(toLeaveReportQuotaDays([], 2031, credits.get(301)?.contributions ?? [])).toContainEqual({
+        expect(toLeaveReportQuotaDays(hired("2031-01-06"), [], 2031, credits.get(301)?.contributions ?? [])).toContainEqual({
             leaveType: "VACATION",
             effectiveTotalDays: 11,
         });
     });
 
     it("derives entitlement across a missing quota year and keeps negative entitlement", () => {
-        expect(toLeaveReportQuotaDays([{
+        expect(toLeaveReportQuotaDays(hired("2015-06-01"), [{
             leaveType: "PERSONAL", year: 2029, totalHalfDays: 20, carryBalanceHalfDays: 0, usedHalfDays: 12,
         }], 2031, [])).toContainEqual({ leaveType: "PERSONAL", effectiveTotalDays: 24 });
-        expect(toLeaveReportQuotaDays([{
-            leaveType: "PERSONAL", year: 2031, totalHalfDays: 20, carryBalanceHalfDays: -24, usedHalfDays: 0,
+        expect(toLeaveReportQuotaDays(hired("2015-06-01"), [{
+            leaveType: "PERSONAL", year: 2030, totalHalfDays: 20, carryBalanceHalfDays: 0, usedHalfDays: 44,
         }], 2031, [])).toContainEqual({ leaveType: "PERSONAL", effectiveTotalDays: -2 });
     });
 });

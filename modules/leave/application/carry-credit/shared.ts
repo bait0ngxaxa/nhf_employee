@@ -6,6 +6,10 @@ import { projectLeaveQuotas } from "@/modules/leave/application/queries/quota-pr
 import { signedHalfDaysToDays, halfDaysToDays } from "@/modules/leave/domain/half-days";
 import { calculateEffectiveEntitlementHalfDays } from "@/modules/leave/domain/quota-accounting";
 import type { CarryCreditLeaveType } from "@/modules/leave/domain/carry-credit";
+import {
+    LEAVE_CARRY_EMPLOYEE_SELECT,
+    type LeaveCarryEmployee,
+} from "@/modules/leave/domain/carry-start-year";
 import { lockEmployeeRows } from "@/modules/leave/infrastructure/persistence/transaction";
 
 export const LEAVE_CARRY_CREDIT_CAPABILITY = "leave.carry_credit.manage";
@@ -56,7 +60,7 @@ export type LeaveCarryCreditMutationResult = {
     effectiveEntitlementAfterDays: number;
 };
 
-type TargetEmployee = {
+type TargetEmployee = LeaveCarryEmployee & {
     id: number;
     firstName: string;
     lastName: string;
@@ -100,19 +104,20 @@ export async function projectEffectiveEntitlementDaysInTransaction(
     tx: Prisma.TransactionClient,
     input: {
         employeeId: number;
+        employee: LeaveCarryEmployee;
         year: number;
         leaveType: CarryCreditLeaveType;
         creditHalfDays: number | null;
     },
 ): Promise<number> {
-    const { employeeId, year, leaveType, creditHalfDays } = input;
+    const { employeeId, employee, year, leaveType, creditHalfDays } = input;
     const records = await tx.leaveQuota.findMany({
         where: { employeeId, leaveType, year: { lte: year } },
     });
     const credits = creditHalfDays === null
         ? []
         : [{ leaveType, year, halfDays: creditHalfDays }];
-    const quota = projectLeaveQuotas(employeeId, year, records, credits)
+    const quota = projectLeaveQuotas(employeeId, employee, year, records, credits)
         .find((projected) => projected.leaveType === leaveType);
     if (!quota) {
         throw new RangeError("ไม่พบประเภทการลาที่ต้องการคำนวณ");
@@ -163,6 +168,7 @@ export async function lockTargetEmployee(
             nickname: true,
             status: true,
             deletedAt: true,
+            ...LEAVE_CARRY_EMPLOYEE_SELECT,
         },
     });
     if (!employee || employee.deletedAt !== null) {
