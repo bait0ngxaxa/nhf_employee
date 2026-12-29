@@ -585,6 +585,24 @@ Release นี้เพิ่มตาราง `leave_carry_credits` และ 
 
 Rollback: ตารางและ enum values เป็นการเพิ่มเท่านั้น application รุ่นก่อนไม่อ่านตารางนี้ จึง rollback application ได้โดยไม่ย้อน schema (forward-only ตามหัวข้อนี้) ยอดยกมาที่ถูกบันทึกลง `leave_quotas` แล้วจะคงอยู่จนมีการคำนวณโควต้าครั้งถัดไปด้วยรุ่นก่อน ซึ่งจะคำนวณโดยไม่รวมยอดลาสะสมเดิม ถ้าต้องหยุดใช้ฟีเจอร์โดยไม่ rollback application ให้ถอนสิทธิ์ `leave.carry_credit.manage`; ห้ามลบแถวใน `leave_carry_credits` หรือ `leave_carry_credit_revisions` โดยตรง (FK ของ revision เป็น `RESTRICT`)
 
+### Leave first carry-over year — ตรวจก่อนเปิดใช้โมดูล Leave
+
+ระบบเริ่มที่ปีการลา 2027 และไม่ใช้แถวโควต้าของปีก่อนหน้า ([ADR 0006](../adr/0006-leave-first-carry-year.md)) ก่อนตั้ง `NEXT_PUBLIC_FEATURE_LEAVE=true` ให้รันคำสั่งอ่านอย่างเดียวนี้ และแจ้งผลให้เจ้าของระบบทราบ:
+
+```sql
+SELECT 'leave_quotas' AS source, year, leaveType, COUNT(*) AS rowCount
+FROM leave_quotas
+WHERE year < 2027
+GROUP BY year, leaveType
+UNION ALL
+SELECT 'leave_carry_credits', year, leaveType, COUNT(*)
+FROM leave_carry_credits
+WHERE year < 2027
+GROUP BY year, leaveType;
+```
+
+แถวที่พบไม่ต้องแก้หรือลบ: แถวใน `leave_quotas` ไม่มีผลต่อปี 2027 เป็นต้นไป รายการลาพักร้อนใน `leave_carry_credits` ถูกนับหนึ่งครั้งในยอดยกมาภายในสิทธิรวมสูงสุด 20 วัน และรายการลากิจไม่ถูกนับ การตรวจนี้มีไว้ให้ทราบว่ามีข้อมูลใดอยู่เท่านั้น
+
 ### Leave reports — ทำใน release ที่เปลี่ยนรายงานการลาเป็นแดชบอร์ดและ Excel ตามขอบเขตสิทธิ์
 
 Release นี้เพิ่มความสามารถ `leave.report.read` และ `leave.report.export` (ADR 0005) ไม่มี migration, backfill หรือการเปลี่ยน grant อัตโนมัติ route เดิม `GET /api/leave/export` ถูกลบ รายละเอียดอยู่ใน [สเปกรายงานการลา](../features/leave-reports.md)

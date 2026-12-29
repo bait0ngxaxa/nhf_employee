@@ -1,10 +1,11 @@
 import { z } from "zod";
 
 import { CARRY_CREDIT_LEAVE_TYPES } from "@/modules/leave/domain/carry-credit";
+import { MAX_VACATION_CARRY_DAYS } from "@/modules/leave/domain/constants";
 
 /** Single source of truth for legacy carry credit input bounds (ADR 0004). */
 export const LEAVE_CARRY_CREDIT_LIMITS = Object.freeze({
-    maxDays: 365,
+    maxDays: MAX_VACATION_CARRY_DAYS,
     reasonMinLength: 5,
     reasonMaxLength: 1000,
     correctionReasonMinLength: 5,
@@ -14,7 +15,7 @@ export const LEAVE_CARRY_CREDIT_LIMITS = Object.freeze({
 
 export const LEAVE_CARRY_CREDIT_MESSAGES = Object.freeze({
     employeeRequired: "กรุณาเลือกพนักงาน",
-    leaveType: "ยอดลาสะสมเดิมใช้ได้เฉพาะลากิจและลาพักร้อน",
+    leaveType: "ยอดลาสะสมเดิมใช้ได้เฉพาะลาพักร้อน",
     days: `จำนวนวันต้องมากกว่า 0 ไม่เกิน ${LEAVE_CARRY_CREDIT_LIMITS.maxDays} วัน และเพิ่มทีละครึ่งวัน`,
     reason: `กรุณาระบุเหตุผล ${LEAVE_CARRY_CREDIT_LIMITS.reasonMinLength}–${LEAVE_CARRY_CREDIT_LIMITS.reasonMaxLength} ตัวอักษร`,
     correctionReason: `กรุณาระบุเหตุผลการแก้ไข ${LEAVE_CARRY_CREDIT_LIMITS.correctionReasonMinLength}–${LEAVE_CARRY_CREDIT_LIMITS.correctionReasonMaxLength} ตัวอักษร`,

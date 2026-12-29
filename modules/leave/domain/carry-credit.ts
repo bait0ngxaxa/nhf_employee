@@ -1,9 +1,12 @@
 import type { LeaveType } from "@prisma/client";
 
+import { MAX_VACATION_ENTITLEMENT_DAYS } from "@/modules/leave/domain/constants";
+import { daysToHalfDays } from "@/modules/leave/domain/half-days";
+import { calculateOpeningCarryBalanceHalfDays } from "@/modules/leave/domain/quota-accounting";
 import {
-    calculateOpeningCarryBalanceHalfDays,
-    isCarryForwardLeaveType,
-} from "@/modules/leave/domain/quota-accounting";
+    getFirstCarryYear,
+    type LeaveCarryEmployee,
+} from "@/modules/leave/domain/carry-start-year";
 
 /**
  * Per-employee legacy carry credit (ADR 0004). A credit is added into the
@@ -22,9 +25,13 @@ type PreviousQuotaBalance = {
     usedHalfDays: number;
 };
 
-export const CARRY_CREDIT_LEAVE_TYPES = ["PERSONAL", "VACATION"] as const;
+/** Unused personal leave is lost, so only vacation can receive a credit (ADR 0006). */
+export const CARRY_CREDIT_LEAVE_TYPES = ["VACATION"] as const;
 
 export type CarryCreditLeaveType = (typeof CARRY_CREDIT_LEAVE_TYPES)[number];
+
+/** Personal credits recorded before ADR 0006 stay readable, but never count. */
+export type StoredCarryCreditLeaveType = CarryCreditLeaveType | "PERSONAL";
 
 /** The single column shape every computation path loads credits with. */
 export const LEAVE_CARRY_CREDIT_CONTRIBUTION_SELECT = {
@@ -36,7 +43,7 @@ export const LEAVE_CARRY_CREDIT_CONTRIBUTION_SELECT = {
 export function isCarryCreditLeaveType(
     leaveType: LeaveType,
 ): leaveType is CarryCreditLeaveType {
-    return isCarryForwardLeaveType(leaveType);
+    return (CARRY_CREDIT_LEAVE_TYPES as readonly LeaveType[]).includes(leaveType);
 }
 
 function assertValidCredit(credit: LeaveCarryCreditContribution): void {
@@ -60,7 +67,7 @@ export function sumCarryCreditHalfDays(input: {
     credits: readonly LeaveCarryCreditContribution[];
 }): number {
     const { leaveType, targetYear, previousQuotaYear, credits } = input;
-    if (!isCarryForwardLeaveType(leaveType)) {
+    if (!isCarryCreditLeaveType(leaveType)) {
         return 0;
     }
 
@@ -81,30 +88,73 @@ export function sumCarryCreditHalfDays(input: {
     return total;
 }
 
-/** Opening carry of `targetYear`: derived previous-year carry plus legacy credits. */
-export function resolveOpeningCarryBalanceHalfDays(input: {
+/**
+ * Vacation carries unused days up to the yearly maximum. Sick and personal
+ * leave lose unused days. The debt of every leave type carries over.
+ */
+function limitCarryHalfDays(
+    leaveType: LeaveType,
+    totalHalfDays: number,
+    carryHalfDays: number,
+): number {
+    const maxCarryHalfDays = leaveType === "VACATION"
+        ? daysToHalfDays(MAX_VACATION_ENTITLEMENT_DAYS) - totalHalfDays
+        : 0;
+    return Math.min(maxCarryHalfDays, carryHalfDays);
+}
+
+/**
+ * Opening carry of `targetYear`: the carry derived from earlier leave years
+ * plus legacy credits.
+ *
+ * A row before the employee's first carry year is ignored. Without a row, every
+ * year since then was unused. One limit at the end is enough, also across years
+ * without a row (ADR 0006).
+ */
+export function resolveOpeningCarry(input: {
     leaveType: LeaveType;
     totalHalfDays: number;
     targetYear: number;
+    employee: LeaveCarryEmployee;
     previousQuota?: PreviousQuotaBalance | null;
     credits: readonly LeaveCarryCreditContribution[];
-}): number {
-    const { leaveType, totalHalfDays, targetYear, previousQuota, credits } = input;
-    const derivedCarryHalfDays = calculateOpeningCarryBalanceHalfDays({
-        leaveType,
-        totalHalfDays,
-        targetYear,
-        previousQuota,
-    });
+}): { carryBalanceHalfDays: number; carryCreditHalfDays: number } {
+    const { leaveType, totalHalfDays, targetYear, employee, previousQuota, credits } = input;
+    const firstCarryYear = getFirstCarryYear(leaveType, employee);
+    const carryingQuota = previousQuota && previousQuota.year >= firstCarryYear
+        ? previousQuota
+        : null;
+    const derivedCarryHalfDays = carryingQuota
+        ? calculateOpeningCarryBalanceHalfDays({
+            totalHalfDays,
+            targetYear,
+            previousQuota: carryingQuota,
+        })
+        : Math.max(0, targetYear - firstCarryYear) * totalHalfDays;
     const creditHalfDays = sumCarryCreditHalfDays({
         leaveType,
         targetYear,
-        previousQuotaYear: previousQuota?.year ?? null,
+        previousQuotaYear: carryingQuota?.year ?? null,
         credits,
     });
-    const carryHalfDays = derivedCarryHalfDays + creditHalfDays;
-    if (!Number.isSafeInteger(carryHalfDays)) {
+    const unlimitedCarryHalfDays = derivedCarryHalfDays + creditHalfDays;
+    if (!Number.isSafeInteger(unlimitedCarryHalfDays)) {
         throw new RangeError("ผลคำนวณโควต้าวันลาเกินช่วงจำนวนเต็มที่ปลอดภัย");
     }
-    return carryHalfDays;
+    const carryBalanceHalfDays = limitCarryHalfDays(
+        leaveType,
+        totalHalfDays,
+        unlimitedCarryHalfDays,
+    );
+    return {
+        carryBalanceHalfDays,
+        // The credit is part of the carry, so it never exceeds it.
+        carryCreditHalfDays: Math.max(0, Math.min(creditHalfDays, carryBalanceHalfDays)),
+    };
+}
+
+export function resolveOpeningCarryBalanceHalfDays(
+    input: Parameters<typeof resolveOpeningCarry>[0],
+): number {
+    return resolveOpeningCarry(input).carryBalanceHalfDays;
 }

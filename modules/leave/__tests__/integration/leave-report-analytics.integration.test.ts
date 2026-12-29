@@ -81,6 +81,8 @@ async function createEmployee(
             departmentId,
             managerId: options.managerId,
             status: options.status ?? "ACTIVE",
+            // Joined in the reported year, so only a legacy credit adds to the base entitlement.
+            hireDate: new Date(`${YEAR}-01-01T00:00:00.000Z`),
         },
     });
     return employee.id;
@@ -303,7 +305,8 @@ describe.sequential("Leave report analytics with real MySQL", () => {
             where: { employeeId: fixture.member1, year: { lte: YEAR } },
             select: LEAVE_CARRY_CREDIT_CONTRIBUTION_SELECT,
         });
-        const resolver = toLeaveReportQuotaDays(quotas, YEAR, credits)
+        const employee = await prisma.employee.findUniqueOrThrow({ where: { id: fixture.member1 } });
+        const resolver = toLeaveReportQuotaDays(employee, quotas, YEAR, credits)
             .find(({ leaveType }) => leaveType === "VACATION");
 
         expect(vacation).toEqual({ entitlementDays: 9, usedDays: 5, remainingDays: 4 });

@@ -2,7 +2,6 @@ import { useState } from "react";
 import useSWR from "swr";
 import { toast } from "sonner";
 
-import type { CarryCreditLeaveType } from "../../../domain/carry-credit";
 import {
     leaveCarryCreditDaysSchema,
     leaveCarryCreditGrantSchema,
@@ -16,8 +15,10 @@ import {
 } from "../api";
 import type { LeaveCarryCreditDialogTarget } from "./useLeaveCarryCreditModel";
 
+/** Only vacation can receive a credit (ADR 0006), so the form has no type choice. */
+const CREDIT_LEAVE_TYPE = "VACATION";
+
 export type LeaveCarryCreditFormField =
-    | "leaveType"
     | "days"
     | "reason"
     | "correctionReason";
@@ -34,8 +35,6 @@ export interface LeaveCarryCreditFormModel {
     mode: "grant" | "edit";
     employeeId: number;
     employeeName: string;
-    leaveType: CarryCreditLeaveType | null;
-    setLeaveType: (value: CarryCreditLeaveType) => void;
     daysText: string;
     setDaysText: (value: string) => void;
     reason: string;
@@ -47,14 +46,15 @@ export interface LeaveCarryCreditFormModel {
     isSubmitting: boolean;
     preview: LeaveCarryCreditPreviewState;
     isSelfGrant: boolean;
-    /** Grant mode only: a credit of this type already exists and must be corrected instead. */
+    /** Grant mode only: a credit already exists and must be corrected instead. */
     hasExistingCredit: boolean;
+    /** Days the yearly maximum lets this credit add; null when nothing is cut. */
+    limitedToDays: number | null;
     canSubmit: boolean;
     submit: () => Promise<void>;
 }
 
 const FORM_FIELDS: readonly LeaveCarryCreditFormField[] = [
-    "leaveType",
     "days",
     "reason",
     "correctionReason",
@@ -102,7 +102,6 @@ export function useLeaveCarryCreditFormModel(input: {
     const employeeId = target.mode === "edit" ? target.credit.employeeId : target.employee.id;
     const employeeName = target.mode === "edit" ? target.credit.employeeName : target.employee.name;
 
-    const [leaveType, setLeaveType] = useState<CarryCreditLeaveType | null>(editCredit?.leaveType ?? null);
     const [daysText, setDaysText] = useState(editCredit ? String(editCredit.days) : "");
     const [reason, setReason] = useState(editCredit?.reason ?? "");
     const [correctionReason, setCorrectionReason] = useState("");
@@ -111,15 +110,15 @@ export function useLeaveCarryCreditFormModel(input: {
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const days = parseDays(daysText);
-    const canPreview = leaveType !== null && leaveCarryCreditDaysSchema.safeParse(days).success;
+    const canPreview = leaveCarryCreditDaysSchema.safeParse(days).success;
     const previewKey = canPreview
-        ? ["leave-carry-credit-preview", employeeId, leaveType, days] as const
+        ? ["leave-carry-credit-preview", employeeId, days] as const
         : null;
     const previewQuery = useSWR(
         previewKey,
-        ([, keyEmployeeId, keyLeaveType, keyDays]) => fetchLeaveCarryCreditPreview({
+        ([, keyEmployeeId, keyDays]) => fetchLeaveCarryCreditPreview({
             employeeId: keyEmployeeId,
-            leaveType: keyLeaveType,
+            leaveType: CREDIT_LEAVE_TYPE,
             days: keyDays,
         }),
         { revalidateOnFocus: false, shouldRetryOnError: false, keepPreviousData: true },
@@ -134,6 +133,9 @@ export function useLeaveCarryCreditFormModel(input: {
                 : { status: "loading" };
     const readyPreview = preview.status === "ready" ? preview.preview : null;
     const hasExistingCredit = target.mode === "grant" && readyPreview !== null && readyPreview.existingCredit !== null;
+    const limitedToDays = readyPreview !== null && !hasExistingCredit && readyPreview.addedDays < days
+        ? readyPreview.addedDays
+        : null;
     const isSelfGrant = currentEmployeeId === employeeId || readyPreview?.isSelfGrant === true;
 
     const clearFieldError = (field: LeaveCarryCreditFormField): void => {
@@ -157,7 +159,7 @@ export function useLeaveCarryCreditFormModel(input: {
             })
             : leaveCarryCreditGrantSchema.safeParse({
                 employeeId,
-                leaveType: leaveType ?? undefined,
+                leaveType: CREDIT_LEAVE_TYPE,
                 days,
                 reason,
             });
@@ -188,11 +190,6 @@ export function useLeaveCarryCreditFormModel(input: {
         mode: target.mode,
         employeeId,
         employeeName,
-        leaveType,
-        setLeaveType: (value) => {
-            setLeaveType(value);
-            clearFieldError("leaveType");
-        },
         daysText,
         setDaysText: (value) => {
             setDaysText(value);
@@ -214,6 +211,7 @@ export function useLeaveCarryCreditFormModel(input: {
         preview,
         isSelfGrant,
         hasExistingCredit,
+        limitedToDays,
         canSubmit: !isSubmitting && !hasExistingCredit,
         submit,
     };

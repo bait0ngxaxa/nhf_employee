@@ -151,6 +151,8 @@ async function createEmployeeWithUser(
             position: role,
             departmentId,
             managerId,
+            // Joined the year before, so vacation carries over from LEAVE_YEAR.
+            hireDate: new Date(`${LEAVE_YEAR - 1}-01-01T00:00:00.000Z`),
         },
     });
     const user = await prisma.user.create({

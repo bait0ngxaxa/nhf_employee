@@ -387,7 +387,7 @@ export async function confirmLeaveCancellation(
         await reconcileLeaveQuotaForward(tx, {
             ...quota,
             usedHalfDays: updatedQuota.usedHalfDays,
-        });
+        }, leaveRequest.employee);
 
         const exceptionApproverUserId = getExceptionApproverUserId(leaveRequest);
         if (exceptionApproverUserId) {

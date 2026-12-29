@@ -13,20 +13,38 @@ const SICK_QUOTA: LeaveQuotaBalance = {
     remainingDays: 10,
 };
 
+const PERSONAL_QUOTA: LeaveQuotaBalance = {
+    totalDays: 10,
+    carryBalanceDays: 0,
+    carryCreditDays: 0,
+    effectiveTotalDays: 10,
+    usedDays: 0,
+    remainingDays: 10,
+};
+
+const VACATION_QUOTA: LeaveQuotaBalance = {
+    totalDays: 6,
+    carryBalanceDays: 0,
+    carryCreditDays: 0,
+    effectiveTotalDays: 6,
+    usedDays: 0,
+    remainingDays: 6,
+};
+
+function getCard(title: string): HTMLElement {
+    const card = screen.getByText(title).closest("[data-slot='card']");
+    if (!(card instanceof HTMLElement)) throw new Error(`ไม่พบการ์ดโควต้า ${title}`);
+    return card;
+}
+
 function renderCards(
     personalQuota: LeaveQuotaBalance,
-    vacationQuota: LeaveQuotaBalance = {
-        totalDays: 6,
-        carryBalanceDays: 0,
-        carryCreditDays: 0,
-        effectiveTotalDays: 6,
-        usedDays: 0,
-        remainingDays: 6,
-    },
+    vacationQuota: LeaveQuotaBalance = VACATION_QUOTA,
+    sickQuota: LeaveQuotaBalance = SICK_QUOTA,
 ): void {
     render(
         <LeaveQuotaCards
-            sickQuota={SICK_QUOTA}
+            sickQuota={sickQuota}
             personalQuota={personalQuota}
             vacationQuota={vacationQuota}
         />,
@@ -65,23 +83,24 @@ describe("LeaveQuotaCards", () => {
         expect(within(personalCard).queryByText(/ยอดลาสะสมเดิม/)).not.toBeInTheDocument();
     });
 
-    it("shows positive carry and the authoritative remaining balance", () => {
-        renderCards({
-            totalDays: 10,
-            carryBalanceDays: 7,
-            carryCreditDays: 0,
-            effectiveTotalDays: 17,
-            usedDays: 5,
-            remainingDays: 12,
+    it("states the yearly rule of each type and shows no carry for sick and personal without debt", () => {
+        renderCards(PERSONAL_QUOTA);
+
+        expect(within(getCard("ลาพักร้อน")).getByText("สิทธิรวมหลังยอดยกมา สูงสุด 20 วัน")).toBeInTheDocument();
+        expect(within(getCard("ลาพักร้อน")).getByText("ยอดยกมา 0 วัน")).toBeInTheDocument();
+        for (const title of ["ลาป่วย", "ลากิจ"]) {
+            expect(within(getCard(title)).getByText("สิทธิประจำปี", { selector: "p.font-medium" })).toBeInTheDocument();
+            expect(within(getCard(title)).queryByText(/ยกมา/)).not.toBeInTheDocument();
+        }
+    });
+
+    it("shows the debt carried into sick leave", () => {
+        renderCards(PERSONAL_QUOTA, VACATION_QUOTA, {
+            totalDays: 30, carryBalanceDays: -5, carryCreditDays: 0, effectiveTotalDays: 25, usedDays: 0, remainingDays: 25,
         });
 
-        const personalCard = screen.getByText("ลากิจ").closest("[data-slot='card']");
-        if (!(personalCard instanceof HTMLElement)) {
-            throw new Error("ไม่พบการ์ดโควต้าลากิจ");
-        }
-        expect(within(personalCard).getByText("ยอดยกมา +7 วัน")).toBeInTheDocument();
-        expect(within(personalCard).getByText("12")).toBeInTheDocument();
-        expect(within(personalCard).getByText("วันคงเหลือ")).toBeInTheDocument();
+        expect(within(getCard("ลาป่วย")).getByText("ยอดเกินสิทธิ์ยกมา -5 วัน")).toBeInTheDocument();
+        expect(within(getCard("ลากิจ")).queryByText(/ยกมา/)).not.toBeInTheDocument();
     });
 
     it("explains negative carry as prior over-quota usage", () => {

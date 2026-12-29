@@ -143,6 +143,8 @@ describe("POST /api/leave/request", () => {
         lastName: "B",
         email: "employee@example.com",
         managerId: mockManager.id,
+        hireDate: new Date("2015-06-01T00:00:00.000Z"),
+        createdAt: new Date("2026-12-01T00:00:00.000Z"),
         user: { id: 1 },
         manager: mockManager,
     });
@@ -826,7 +828,11 @@ describe("POST /api/leave/request", () => {
         });
 
         it("should complete successfully, creating default quota if none exists", async () => {
-            (prisma.employee.findUnique as unknown as { mockResolvedValue: (v: ReturnType<typeof buildEmployeeWithManager>) => void }).mockResolvedValue(buildEmployeeWithManager());
+            // Joined in the leave year, so nothing carries into it.
+            (prisma.employee.findUnique as unknown as { mockResolvedValue: (v: ReturnType<typeof buildEmployeeWithManager>) => void }).mockResolvedValue({
+                ...buildEmployeeWithManager(),
+                hireDate: new Date("2030-01-01T00:00:00.000Z"),
+            });
             vi.mocked(prisma.leaveRequest.findMany).mockResolvedValue([]);
             (prisma.leaveQuota.upsert as unknown as { mockResolvedValue: (v: { id: number; totalHalfDays: number; carryBalanceHalfDays: number; usedHalfDays: number }) => void }).mockResolvedValue({
                 id: 1,

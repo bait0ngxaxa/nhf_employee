@@ -319,6 +319,7 @@ async function createInTransaction(
     );
     const quota = await ensureLeaveQuotaForYear(tx, {
         employeeId: input.employeeId,
+        employee,
         year: prepared.currentYear,
         leaveType: prepared.payload.leaveType,
     });
@@ -327,7 +328,7 @@ async function createInTransaction(
         employeeId: input.employeeId,
         year: prepared.currentYear,
         leaveType: prepared.payload.leaveType,
-    });
+    }, employee);
     const overQuotaHalfDays = getOverQuotaHalfDays(quota, prepared);
     const attachmentData = input.attachments.map((attachment) => ({
         storageKey: attachment.storageKey,

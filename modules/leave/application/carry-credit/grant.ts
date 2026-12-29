@@ -118,16 +118,18 @@ export async function grantLeaveCarryCredit(
         // the new credit gives the entitlement before this grant.
         const effectiveEntitlementBeforeDays = await projectEffectiveEntitlementDaysInTransaction(tx, {
             employeeId: data.employeeId,
+            employee,
             year,
             leaveType: data.leaveType,
             creditHalfDays: null,
         });
         const quotaAfter = await ensureLeaveQuotaForYear(tx, {
             employeeId: data.employeeId,
+            employee,
             year,
             leaveType: data.leaveType,
         });
-        await reconcileLeaveQuotaForward(tx, quotaAfter);
+        await reconcileLeaveQuotaForward(tx, quotaAfter, employee);
 
         const effectiveEntitlementAfterDays = toEffectiveEntitlementDays(quotaAfter);
         await createLeaveCarryCreditAuditInTransaction(

@@ -14,17 +14,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/ui/utils";
 
-import { CARRY_CREDIT_LEAVE_TYPES, type CarryCreditLeaveType } from "../../../domain/carry-credit";
+import type { StoredCarryCreditLeaveType } from "../../../domain/carry-credit";
+import { MAX_VACATION_ENTITLEMENT_DAYS } from "../../../domain/constants";
 import { LEAVE_CARRY_CREDIT_LIMITS } from "../../../schemas/carry-credit";
 import {
     useLeaveCarryCreditFormModel,
@@ -36,13 +30,12 @@ import type { LeaveCarryCreditDialogTarget } from "../hooks/useLeaveCarryCreditM
 import type { LeaveCarryCreditRevisionItem } from "../api";
 import { LEAVE_THEME_BUTTON_CLASS } from "../leaveTheme";
 
-export const CARRY_CREDIT_LEAVE_TYPE_LABELS: Readonly<Record<CarryCreditLeaveType, string>> = {
+export const CARRY_CREDIT_LEAVE_TYPE_LABELS: Readonly<Record<StoredCarryCreditLeaveType, string>> = {
     PERSONAL: "ลากิจ",
     VACATION: "ลาพักร้อน",
 };
 
 const FIELD_IDS: Readonly<Record<LeaveCarryCreditFormField, string>> = {
-    leaveType: "carry-credit-leave-type",
     days: "carry-credit-days",
     reason: "carry-credit-reason",
     correctionReason: "carry-credit-correction-reason",
@@ -108,9 +101,12 @@ export function LeaveCarryCreditDialog({
                         </Notice>
                     ) : null}
 
-                    <LeaveTypeField form={form} disabled={isEdit || form.isSubmitting} />
+                    <div className="space-y-1">
+                        <p className="text-sm font-medium text-content-heading">ประเภทการลา</p>
+                        <p className="text-sm/6 text-content-secondary">{CARRY_CREDIT_LEAVE_TYPE_LABELS.VACATION}</p>
+                    </div>
 
-                    <Field form={form} field="days" label="จำนวนวัน" hint="เพิ่มทีละครึ่งวัน เช่น 0.5, 1, 5">
+                    <Field form={form} field="days" label="จำนวนวัน" hint={`เพิ่มทีละครึ่งวัน เช่น 0.5, 1, 5 สูงสุด ${LEAVE_CARRY_CREDIT_LIMITS.maxDays} วัน`}>
                         <Input
                             id={FIELD_IDS.days}
                             type="number"
@@ -158,13 +154,13 @@ export function LeaveCarryCreditDialog({
                         </Field>
                     ) : null}
 
-                    <PreviewPanel preview={form.preview} />
+                    <PreviewPanel preview={form.preview} limitedToDays={form.limitedToDays} />
 
                     {target.mode === "edit" ? <RevisionHistory revisions={target.credit.revisions} /> : null}
 
                     {form.hasExistingCredit ? (
                         <Notice tone="info" icon={<Info className="h-4 w-4" aria-hidden="true" />}>
-                            พนักงานคนนี้มียอดลาสะสมเดิมประเภทนี้แล้ว เพิ่มได้หนึ่งรายการต่อประเภทการลา
+                            พนักงานคนนี้มียอดลาสะสมเดิมแล้ว เพิ่มได้หนึ่งรายการต่อพนักงาน
                             หากต้องการเปลี่ยนจำนวนวัน ให้กด “แก้ไข” ในรายการที่บันทึกแล้ว
                         </Notice>
                     ) : null}
@@ -228,46 +224,22 @@ function Field({
     );
 }
 
-function LeaveTypeField({
-    form,
-    disabled,
+function PreviewPanel({
+    preview,
+    limitedToDays,
 }: {
-    form: LeaveCarryCreditFormModel;
-    disabled: boolean;
+    preview: LeaveCarryCreditPreviewState;
+    limitedToDays: number | null;
 }): ReactElement {
-    return (
-        <Field form={form} field="leaveType" label="ประเภทการลา" hint="ลาป่วยไม่ยกยอดจึงเพิ่มยอดสะสมไม่ได้">
-            <Select
-                value={form.leaveType ?? undefined}
-                onValueChange={(value) => {
-                    const leaveType = CARRY_CREDIT_LEAVE_TYPES.find((type) => type === value);
-                    if (leaveType) form.setLeaveType(leaveType);
-                }}
-                disabled={disabled}
-            >
-                <SelectTrigger id={FIELD_IDS.leaveType} className="w-full" {...fieldA11y("leaveType", form)}>
-                    <SelectValue placeholder="เลือกประเภทการลา" />
-                </SelectTrigger>
-                <SelectContent>
-                    {CARRY_CREDIT_LEAVE_TYPES.map((type) => (
-                        <SelectItem key={type} value={type}>{CARRY_CREDIT_LEAVE_TYPE_LABELS[type]}</SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-        </Field>
-    );
-}
-
-function PreviewPanel({ preview }: { preview: LeaveCarryCreditPreviewState }): ReactElement {
     return (
         <section
             aria-live="polite"
             aria-label="ตัวอย่างสิทธิรวมปีนี้"
             className="rounded-lg border border-border-subtle bg-surface-subtle px-4 py-3"
         >
-            <p className="text-xs/5 font-semibold text-content-secondary">สิทธิรวมปีนี้ของประเภทที่เลือก</p>
+            <p className="text-xs/5 font-semibold text-content-secondary">สิทธิรวมลาพักร้อนปีนี้</p>
             {preview.status === "idle" ? (
-                <p className="mt-1 text-sm text-content-muted">เลือกประเภทการลาและระบุจำนวนวันเพื่อดูผลก่อนบันทึก</p>
+                <p className="mt-1 text-sm text-content-muted">ระบุจำนวนวันเพื่อดูผลก่อนบันทึก</p>
             ) : null}
             {preview.status === "loading" ? (
                 <p className="mt-1 flex items-center gap-2 text-sm text-content-muted">
@@ -291,6 +263,14 @@ function PreviewPanel({ preview }: { preview: LeaveCarryCreditPreviewState }): R
                         สิทธิประจำปีรวมยอดยกมา ยอดที่ใช้แล้วไม่เปลี่ยน
                         {preview.isRefreshing ? " · กำลังคำนวณใหม่" : null}
                     </p>
+                    {limitedToDays !== null ? (
+                        <p className="mt-2 flex gap-2 text-sm/6 font-medium text-status-warning-strong">
+                            <Info className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span className="tabular-nums">
+                                สิทธิรวมสูงสุด {MAX_VACATION_ENTITLEMENT_DAYS} วัน ระบบเพิ่มให้ได้ {formatCarryCreditDays(limitedToDays)} วัน
+                            </span>
+                        </p>
+                    ) : null}
                 </div>
             ) : null}
         </section>

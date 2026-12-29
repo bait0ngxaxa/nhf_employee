@@ -255,6 +255,8 @@ describe("POST /api/leave/decision", () => {
                 firstName: "Employee",
                 lastName: "User",
                 email: "employee@example.com",
+                hireDate: new Date("2015-06-01T00:00:00.000Z"),
+                createdAt: new Date("2026-12-01T00:00:00.000Z"),
                 user: { id: 10 },
             },
             approver: {
@@ -341,6 +343,8 @@ describe("POST /api/leave/decision", () => {
                 firstName: "Employee",
                 lastName: "User",
                 email: "employee@example.com",
+                hireDate: new Date("2015-06-01T00:00:00.000Z"),
+                createdAt: new Date("2026-12-01T00:00:00.000Z"),
                 user: { id: 10 },
             },
             approver: {
@@ -456,6 +460,8 @@ describe("POST /api/leave/decision", () => {
                 firstName: "Employee",
                 lastName: "User",
                 email: "employee@example.com",
+                hireDate: new Date("2015-06-01T00:00:00.000Z"),
+                createdAt: new Date("2026-12-01T00:00:00.000Z"),
                 user: { id: 10 },
             },
             approver: {
@@ -632,6 +638,8 @@ describe("POST /api/leave/decision", () => {
                 firstName: "Employee",
                 lastName: "User",
                 email: "employee@example.com",
+                hireDate: new Date("2015-06-01T00:00:00.000Z"),
+                createdAt: new Date("2026-12-01T00:00:00.000Z"),
                 user: { id: 10 },
             },
             approver: {
@@ -717,6 +725,8 @@ describe("POST /api/leave/decision", () => {
                 firstName: "Employee",
                 lastName: "User",
                 email: "employee@example.com",
+                hireDate: new Date("2015-06-01T00:00:00.000Z"),
+                createdAt: new Date("2026-12-01T00:00:00.000Z"),
                 user: { id: 10 },
             },
             approver: {

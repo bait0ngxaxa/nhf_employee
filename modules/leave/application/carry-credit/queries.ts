@@ -4,7 +4,11 @@ import { prisma } from "@/lib/db/prisma";
 import { getEmployeeDisplayName } from "@/modules/employee";
 import { getCurrentLeaveYear } from "@/modules/leave/domain/quota-year";
 import { daysToHalfDays, halfDaysToDays } from "@/modules/leave/domain/half-days";
-import type { CarryCreditLeaveType } from "@/modules/leave/domain/carry-credit";
+import {
+    isCarryCreditLeaveType,
+    type CarryCreditLeaveType,
+} from "@/modules/leave/domain/carry-credit";
+import { LEAVE_CARRY_EMPLOYEE_SELECT } from "@/modules/leave/domain/carry-start-year";
 import {
     loadEmployeeQuotaProjectionInputs,
     projectLeaveQuotas,
@@ -65,6 +69,8 @@ export type LeaveCarryCreditPreview = {
     effectiveEntitlementBeforeDays: number;
     /** Effective entitlement if this credit (new or corrected) is saved. */
     effectiveEntitlementAfterDays: number;
+    /** Days this credit adds after the yearly maximum; less than requested when it is cut. */
+    addedDays: number;
 };
 
 /**
@@ -131,7 +137,7 @@ export async function getLeaveCarryCreditOverview(
             ...toLeaveCarryCreditView(credit),
             employeeName: getEmployeeDisplayName(employee),
             createdByName: userNames.get(credit.createdById) ?? null,
-            isEditable: credit.year === year,
+            isEditable: credit.year === year && isCarryCreditLeaveType(credit.leaveType),
             revisions: revisions.map((revision) => ({
                 id: revision.id,
                 days: halfDaysToDays(revision.halfDays),
@@ -163,6 +169,7 @@ export async function previewLeaveCarryCredit(
             nickname: true,
             status: true,
             deletedAt: true,
+            ...LEAVE_CARRY_EMPLOYEE_SELECT,
         },
     });
     if (!employee || employee.deletedAt !== null) {
@@ -183,18 +190,20 @@ export async function previewLeaveCarryCredit(
             },
         }),
     ]);
+    const otherCredits = credits.filter((credit) => credit.leaveType !== query.leaveType);
     const proposedCredits = [
-        ...credits.filter((credit) => credit.leaveType !== query.leaveType),
+        ...otherCredits,
         { leaveType: query.leaveType, year, halfDays: daysToHalfDays(query.days) },
     ];
     const effectiveFor = (input: typeof credits): number => {
-        const quota = projectLeaveQuotas(employee.id, year, records, input)
+        const quota = projectLeaveQuotas(employee.id, employee, year, records, input)
             .find(({ leaveType }) => leaveType === query.leaveType);
         if (!quota) {
             throw new RangeError("ไม่พบประเภทการลาที่ต้องการคำนวณ");
         }
         return quota.effectiveTotalDays;
     };
+    const proposedEntitlementDays = effectiveFor(proposedCredits);
     // A past-year credit cannot be corrected, so it stays in the proposal unchanged.
     const isPastYearCredit = existing !== null && existing.year !== year;
 
@@ -208,6 +217,7 @@ export async function previewLeaveCarryCredit(
         effectiveEntitlementBeforeDays: effectiveFor(credits),
         effectiveEntitlementAfterDays: isPastYearCredit
             ? effectiveFor(credits)
-            : effectiveFor(proposedCredits),
+            : proposedEntitlementDays,
+        addedDays: proposedEntitlementDays - effectiveFor(otherCredits),
     };
 }

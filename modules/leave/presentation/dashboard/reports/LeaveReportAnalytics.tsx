@@ -9,6 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import type { LeaveAnalyticsResponse, LeaveReportView } from "../../../domain/analytics-response";
 import { getLeaveTypeLabel } from "../../../application/notifications/notification-format";
 import type { LeaveReportScopeAvailability } from "../../../application/types";
+import { MAX_VACATION_ENTITLEMENT_DAYS } from "../../../domain/constants";
 import { LEAVE_THEME_BUTTON_CLASS } from "../leaveTheme";
 import { useLeaveReportAnalytics } from "./useLeaveReportAnalytics";
 import {
@@ -52,7 +53,7 @@ function KpiGrid({ data }: { data: LeaveAnalyticsResponse }): ReactElement {
         { label: "ไม่อนุมัติ / ยกเลิก", value: `${kpis.inactiveCount.toLocaleString("th-TH")} คำขอ`, note: "ไม่อนุมัติ ยกเลิก และยกเลิกหลังอนุมัติ" },
         { label: "ไม่ได้ใช้วันลา", value: `${kpis.notTakenCount.toLocaleString("th-TH")} คำขอ`, note: "ผู้อนุมัติยืนยันแล้วว่าไม่ได้ลาจริง" },
         { label: "วันเกินสิทธิ์", value: `${formatReportDays(kpis.overQuotaDays)} วัน`, note: "จากคำขอที่อนุมัติแล้วในช่วงที่เลือก" },
-        { label: "พักร้อนคงเหลือรวม", value: `${formatReportDays(kpis.vacationRemainingDays)} วัน`, note: "ทั้งปีการลา ยกยอดได้ไม่มีเพดาน จึงใช้ดูภาระวันลาสะสม" },
+        { label: "พักร้อนคงเหลือรวม", value: `${formatReportDays(kpis.vacationRemainingDays)} วัน`, note: `ทั้งปีการลา สิทธิรวมสูงสุดคนละ ${MAX_VACATION_ENTITLEMENT_DAYS} วัน ใช้ดูภาระวันลาสะสม` },
     ];
     return (
         <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">

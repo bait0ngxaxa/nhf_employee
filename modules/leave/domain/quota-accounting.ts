@@ -1,5 +1,3 @@
-import type { LeaveType } from "@prisma/client";
-
 type PreviousQuotaBalance = {
     year: number;
     carryBalanceHalfDays: number;
@@ -24,10 +22,6 @@ function assertSafeResult(value: number): number {
         throw new RangeError("ผลคำนวณโควต้าวันลาเกินช่วงจำนวนเต็มที่ปลอดภัย");
     }
     return value;
-}
-
-export function isCarryForwardLeaveType(leaveType: LeaveType): boolean {
-    return leaveType === "PERSONAL" || leaveType === "VACATION";
 }
 
 export function calculateEffectiveEntitlementHalfDays(
@@ -65,43 +59,19 @@ export function calculateClosingBalanceHalfDays(
     );
 }
 
-export function calculateCarryBalanceForNextYear(
-    leaveType: LeaveType,
-    totalHalfDays: number,
-    carryBalanceHalfDays: number,
-    usedHalfDays: number,
-): number {
-    const closingBalanceHalfDays = calculateClosingBalanceHalfDays(
-        totalHalfDays,
-        carryBalanceHalfDays,
-        usedHalfDays,
-    );
-    if (!isCarryForwardLeaveType(leaveType)) {
-        return 0;
-    }
-
-    return closingBalanceHalfDays;
-}
-
+/** Signed balance brought into `targetYear`, before the carry limits of the leave type. */
 export function calculateOpeningCarryBalanceHalfDays(input: {
-    leaveType: LeaveType;
     totalHalfDays: number;
     targetYear: number;
-    previousQuota?: PreviousQuotaBalance | null;
+    previousQuota: PreviousQuotaBalance;
 }): number {
     const {
-        leaveType,
         totalHalfDays,
         targetYear,
         previousQuota,
     } = input;
     assertUnsignedHalfDays(totalHalfDays, "สิทธิประจำปี");
     assertSafeInteger(targetYear, "ปีโควต้า");
-
-    if (!isCarryForwardLeaveType(leaveType) || !previousQuota) {
-        return 0;
-    }
-
     assertSafeInteger(previousQuota.year, "ปีโควต้าก่อนหน้า");
     const missingYearCount = targetYear - previousQuota.year - 1;
     if (missingYearCount < 0) {

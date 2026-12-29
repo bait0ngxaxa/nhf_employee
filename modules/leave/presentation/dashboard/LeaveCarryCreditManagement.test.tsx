@@ -68,10 +68,11 @@ const overview: LeaveCarryCreditOverview = {
         { id: CURRENT_EMPLOYEE_ID, name: "ผู้ดูแล ระบบ", departmentName: "งานบุคคล", position: "HR" },
         { id: 42, name: "สมชาย ใจดี", departmentName: "งานกลาง", position: "เจ้าหน้าที่" },
         { id: 43, name: "สมหญิง รักงาน", departmentName: "การเงิน", position: "นักบัญชี" },
+        { id: 44, name: "สมศักดิ์ เก่งงาน", departmentName: "งานกลาง", position: "เจ้าหน้าที่" },
     ],
     credits: [
         credit,
-        { ...credit, id: "credit-old", employeeId: 43, employeeName: "สมหญิง รักงาน", year: 2026, isEditable: false, isSelfGrant: true },
+        { ...credit, id: "credit-old", employeeId: 44, employeeName: "สมศักดิ์ เก่งงาน", year: 2026, isEditable: false, isSelfGrant: true },
     ],
 };
 
@@ -80,11 +81,12 @@ function preview(overrides: Partial<LeaveCarryCreditPreview> = {}): LeaveCarryCr
         year: 2027,
         employeeId: 43,
         employeeName: "สมหญิง รักงาน",
-        leaveType: "PERSONAL",
+        leaveType: "VACATION",
         isSelfGrant: false,
         existingCredit: null,
-        effectiveEntitlementBeforeDays: 10,
-        effectiveEntitlementAfterDays: 12.5,
+        effectiveEntitlementBeforeDays: 6,
+        effectiveEntitlementAfterDays: 8.5,
+        addedDays: 2.5,
         ...overrides,
     };
 }
@@ -102,22 +104,11 @@ async function openGrantFor(name: string): Promise<HTMLElement> {
     return screen.findByRole("dialog");
 }
 
-async function chooseLeaveType(dialog: HTMLElement, label: string): Promise<void> {
-    fireEvent.keyDown(within(dialog).getByRole("combobox", { name: "ประเภทการลา" }), { key: "ArrowDown" });
-    fireEvent.click(await screen.findByRole("option", { name: label }));
-}
-
 function fill(dialog: HTMLElement, label: string, value: string): void {
     fireEvent.change(within(dialog).getByLabelText(label), { target: { value } });
 }
 
-afterEach(() => {
-    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
-});
-
 beforeEach(() => {
-    // Radix Select scrolls the active option into view; jsdom has no layout.
-    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { value: vi.fn(), configurable: true });
     vi.clearAllMocks();
     vi.mocked(useDashboardDataContext).mockReturnValue({
         user: { employeeId: CURRENT_EMPLOYEE_ID },
@@ -163,8 +154,7 @@ describe("LeaveCarryCreditManagement", () => {
         fill(dialog, "จำนวนวัน", "1.3");
         fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่มยอดลาสะสมเดิม" }));
 
-        expect(await within(dialog).findByText("ยอดลาสะสมเดิมใช้ได้เฉพาะลากิจและลาพักร้อน")).toBeInTheDocument();
-        expect(within(dialog).getByText(/เพิ่มทีละครึ่งวัน$/)).toBeInTheDocument();
+        expect(await within(dialog).findByText("จำนวนวันต้องมากกว่า 0 ไม่เกิน 14 วัน และเพิ่มทีละครึ่งวัน")).toBeInTheDocument();
         expect(within(dialog).queryByLabelText(/อ้างอิง/)).not.toBeInTheDocument();
         expect(within(dialog).getByText(/กรุณาระบุเหตุผล/)).toBeInTheDocument();
         expect(within(dialog).getByLabelText("จำนวนวัน")).toHaveAttribute("aria-invalid", "true");
@@ -176,12 +166,14 @@ describe("LeaveCarryCreditManagement", () => {
         renderManagement();
         const dialog = await openGrantFor("สมหญิง รักงาน");
 
-        expect(within(dialog).getByText("เลือกประเภทการลาและระบุจำนวนวันเพื่อดูผลก่อนบันทึก")).toBeInTheDocument();
-        await chooseLeaveType(dialog, "ลากิจ");
+        expect(within(dialog).getByText("ลาพักร้อน")).toBeInTheDocument();
+        expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
+        expect(within(dialog).getByText("ระบุจำนวนวันเพื่อดูผลก่อนบันทึก")).toBeInTheDocument();
         fill(dialog, "จำนวนวัน", "2.5");
-        expect(await within(dialog).findByText("12.5 วัน")).toBeInTheDocument();
-        expect(within(dialog).getByText("10 วัน")).toBeInTheDocument();
-        expect(fetchLeaveCarryCreditPreview).toHaveBeenLastCalledWith({ employeeId: 43, leaveType: "PERSONAL", days: 2.5 });
+        expect(await within(dialog).findByText("8.5 วัน")).toBeInTheDocument();
+        expect(within(dialog).getByText("6 วัน")).toBeInTheDocument();
+        expect(within(dialog).queryByText(/สิทธิรวมสูงสุด/)).not.toBeInTheDocument();
+        expect(fetchLeaveCarryCreditPreview).toHaveBeenLastCalledWith({ employeeId: 43, leaveType: "VACATION", days: 2.5 });
 
         expect(within(dialog).getByText("อธิบายที่มาของยอด เช่น ตรวจสอบกับ HR แล้ว หรือเลขที่เอกสาร (ถ้ามี)")).toBeInTheDocument();
         fill(dialog, "เหตุผลและหลักฐานที่ตรวจสอบ", "  ตรวจสอบจากสมุดลาเดิมแล้ว ");
@@ -189,12 +181,45 @@ describe("LeaveCarryCreditManagement", () => {
 
         await waitFor(() => expect(grantLeaveCarryCredit).toHaveBeenCalledWith({
             employeeId: 43,
-            leaveType: "PERSONAL",
+            leaveType: "VACATION",
             days: 2.5,
             reason: "ตรวจสอบจากสมุดลาเดิมแล้ว",
         }));
         await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
         expect(fetchLeaveCarryCreditOverview).toHaveBeenCalledTimes(2);
+    });
+
+    it("says when the 20-day maximum cuts the credit and still saves", async () => {
+        vi.mocked(fetchLeaveCarryCreditPreview).mockResolvedValue(preview({
+            effectiveEntitlementBeforeDays: 12, effectiveEntitlementAfterDays: 20, addedDays: 8,
+        }));
+        renderManagement();
+        const dialog = await openGrantFor("สมหญิง รักงาน");
+        fill(dialog, "จำนวนวัน", "10");
+        fill(dialog, "เหตุผลและหลักฐานที่ตรวจสอบ", "ตรวจสอบจากสมุดลาเดิมแล้ว");
+
+        expect(await within(dialog).findByText("สิทธิรวมสูงสุด 20 วัน ระบบเพิ่มให้ได้ 8 วัน")).toBeInTheDocument();
+        fireEvent.click(within(dialog).getByRole("button", { name: "เพิ่มยอดลาสะสมเดิม" }));
+
+        await waitFor(() => expect(grantLeaveCarryCredit).toHaveBeenCalledWith(expect.objectContaining({ days: 10 })));
+    });
+
+    it("keeps an old personal credit visible, read-only and out of the completeness check", async () => {
+        vi.mocked(fetchLeaveCarryCreditOverview).mockResolvedValue({
+            ...overview,
+            credits: [{ ...credit, leaveType: "PERSONAL", isEditable: false }],
+        });
+        renderManagement();
+
+        expect(await screen.findByText("ลากิจ +5 วัน")).toBeInTheDocument();
+        expect(within(screen.getByRole("table")).getByText("อ่านอย่างเดียว")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: /แก้ไขยอดลาสะสมเดิม/ })).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "เพิ่มยอดลาสะสมเดิมให้ สมชาย ใจดี" })).toBeEnabled();
+    });
+
+    it("marks an employee with a vacation credit as complete", async () => {
+        renderManagement();
+        expect(await screen.findByRole("button", { name: "สมชาย ใจดี มียอดลาสะสมเดิมแล้ว" })).toBeDisabled();
     });
 
     it("warns without blocking when the target is the current user", async () => {
@@ -205,17 +230,16 @@ describe("LeaveCarryCreditManagement", () => {
         expect(within(dialog).getByRole("button", { name: "เพิ่มยอดลาสะสมเดิม" })).toBeEnabled();
     });
 
-    it("blocks a second grant of the same type and points to correction", async () => {
+    it("blocks a second grant and points to correction", async () => {
         vi.mocked(fetchLeaveCarryCreditPreview).mockResolvedValue(preview({
-            existingCredit: { ...credit, employeeId: 43, leaveType: "PERSONAL" },
+            existingCredit: { ...credit, employeeId: 43, leaveType: "VACATION" },
         }));
         renderManagement();
         const dialog = await openGrantFor("สมหญิง รักงาน");
 
-        await chooseLeaveType(dialog, "ลากิจ");
         fill(dialog, "จำนวนวัน", "1");
 
-        expect(await within(dialog).findByText(/มียอดลาสะสมเดิมประเภทนี้แล้ว/)).toBeInTheDocument();
+        expect(await within(dialog).findByText(/มียอดลาสะสมเดิมแล้ว/)).toBeInTheDocument();
         expect(within(dialog).getByRole("button", { name: "เพิ่มยอดลาสะสมเดิม" })).toBeDisabled();
     });
 
@@ -225,7 +249,6 @@ describe("LeaveCarryCreditManagement", () => {
         renderManagement();
         const dialog = await openGrantFor("สมหญิง รักงาน");
 
-        await chooseLeaveType(dialog, "ลาพักร้อน");
         fill(dialog, "จำนวนวัน", "1");
         expect(await within(dialog).findByText("เพิ่มยอดลาสะสมเดิมได้เฉพาะพนักงานที่ยังปฏิบัติงานอยู่")).toBeInTheDocument();
 
@@ -263,12 +286,13 @@ describe("LeaveCarryCreditManagement", () => {
             existingCredit: credit,
             effectiveEntitlementBeforeDays: 11,
             effectiveEntitlementAfterDays: 10,
+            addedDays: 4,
         }));
         renderManagement();
         fireEvent.click(await screen.findByRole("button", { name: "แก้ไขยอดลาสะสมเดิมของ สมชาย ใจดี" }));
         const dialog = await screen.findByRole("dialog");
 
-        expect(within(dialog).getByRole("combobox", { name: "ประเภทการลา" })).toBeDisabled();
+        expect(within(dialog).queryByRole("combobox")).not.toBeInTheDocument();
         fill(dialog, "จำนวนวัน", "4");
         fireEvent.click(within(dialog).getByRole("button", { name: "บันทึกการแก้ไข" }));
         expect(await within(dialog).findByText(/กรุณาระบุเหตุผลการแก้ไข/)).toBeInTheDocument();
