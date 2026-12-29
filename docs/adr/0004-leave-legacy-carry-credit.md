@@ -6,18 +6,20 @@
 
 ## ทำไมก่อนหน้านี้ใส่ยอดยกมาไม่ได้
 
-- `calculateOpeningCarryBalanceHalfDays` คำนวณยอดยกมาจากแถว `LeaveQuota` ของปีก่อนเท่านั้น ปีแรกที่ใช้ระบบไม่มีแถวก่อนหน้า ยอดยกมาจึงเป็นศูนย์เสมอ
+- `calculateOpeningCarryBalanceHalfDays` คำนวณยอดยกมาจากแถว `LeaveQuota` ของปีก่อนเท่านั้น ปีแรกที่ใช้ระบบไม่มีแถวก่อนหน้า ยอดยกมาจึงเป็นศูนย์เสมอ (ปัจจุบันการไม่มีแถวไม่ได้แปลว่าศูนย์แล้ว ปีที่ไม่มีแถวถือว่าไม่ได้ใช้วันลา ดู [ADR 0006](0006-leave-first-carry-year.md))
 - `ensureLeaveQuotaForYear` upsert และเขียนทับ `carryBalanceHalfDays` ทุกครั้งที่ยื่นคำขอหรืออนุมัติ การแก้ค่าในฐานข้อมูลด้วยมือจึงหายไปเอง
 - ยอดยกมาถูกคำนวณสามที่ (persist ใน `ensureLeaveQuotaForYear`, projection แบบอ่านอย่างเดียว และรายงาน) ซึ่งต้องตรงกันเสมอ
 
 ## สูตร
 
 ```text
-carry(N) = ยอดยกมาที่คำนวณจากปีก่อน(previousQuota, N)
+carry(N) = ยอดยกมาที่คำนวณจากปีก่อน(previousQuota, N) ตามกฎปีแรกที่ยกยอด (ADR 0006)
          + ผลรวม credit.halfDays ของพนักงานและประเภทการลานั้น ที่
              มี previousQuota  → previousQuota.year < credit.year <= N
              ไม่มี previousQuota → credit.year <= N
 ```
+
+`previousQuota` หมายถึงแถวก่อนหน้าที่ไม่เก่ากว่าปีแรกที่ยกยอดของพนักงานตาม [ADR 0006](0006-leave-first-carry-year.md)
 
 ยอดลาสะสมเดิมของปี N เป็นส่วนหนึ่งของยอดยกมาปี N จึงอยู่ในยอดปิดปี N และไหลไปปี N+1 ผ่าน `reconcileLeaveQuotaForward` ตามเดิม ช่วง `(previousQuota.year, N]` ป้องกันทั้งการหายของยอดเมื่อพนักงานไม่มีแถวโควต้าบางปี และการนับซ้ำ ทุกเส้นทางคำนวณ (ensure, reconcile, projection, รายงาน) เรียก resolver เดียวกัน `resolveOpeningCarryBalanceHalfDays` และรายงานโหลด credit ของพนักงานทั้งหมดในคำค้นเดียว
 
