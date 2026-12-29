@@ -1,5 +1,6 @@
 import { NOTIFICATION_ACTIONS, NOTIFICATION_FOOTER, NOTIFICATION_MODULES, notificationSubject } from "@/shared/notifications/presentation";
 import { LEAVE_NOTIFICATION_TITLES } from "../../domain/notification-content";
+import { VACATION_APPROVAL_NOTICE, needsVacationApprovalNotice } from "../../domain/vacation-approval-notice";
 import type { EmailData } from "@/lib/email/types";
 import { sendEmail } from "@/lib/email/transport";
 import { getPublicOrigin } from "@/lib/network/public-url";
@@ -54,11 +55,14 @@ export async function sendLeaveActionNotification(
     data: LeaveActionPayload,
     dashboardLink: string,
 ): Promise<boolean> {
+    const vacationNotice = needsVacationApprovalNotice(data.leaveType)
+        ? `\nข้อควรตรวจสอบ: ${VACATION_APPROVAL_NOTICE}`
+        : "";
     const emailData: EmailData = {
         to: data.approver.email,
         subject: notificationSubject("Leave", LEAVE_NOTIFICATION_TITLES.action),
         html: generateLeaveActionEmailHTML(data, dashboardLink),
-        text: `${LEAVE_NOTIFICATION_TITLES.action}\nพนักงาน ${data.employee.name} ขอลา ${data.durationDays} วัน\nตรวจสอบคำขอ: ${dashboardLink}`,
+        text: `${LEAVE_NOTIFICATION_TITLES.action}\nพนักงาน ${data.employee.name} ขอลา ${data.durationDays} วัน${vacationNotice}\nตรวจสอบคำขอ: ${dashboardLink}`,
         messageId: buildLeaveMessageId(
             "action",
             data.leaveId,

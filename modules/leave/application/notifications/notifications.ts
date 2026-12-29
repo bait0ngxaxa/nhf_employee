@@ -1,4 +1,5 @@
 import { LEAVE_NOTIFICATION_TITLES } from "../../domain/notification-content";
+import { VACATION_APPROVAL_NOTICE_SHORT, needsVacationApprovalNotice } from "../../domain/vacation-approval-notice";
 import type { NotificationType, Prisma } from "@prisma/client";
 
 import {
@@ -90,7 +91,10 @@ function buildLeaveMessage(data: LeaveNotificationPayload): string {
 }
 
 function buildLeaveActionMessage(data: LeaveActionPayload): string {
-    return `${data.employee.name} · ${buildLeaveMessage(data)}${formatLeaveFlagSummary(data)}`;
+    const vacationNotice = needsVacationApprovalNotice(data.leaveType)
+        ? ` · ${VACATION_APPROVAL_NOTICE_SHORT}`
+        : "";
+    return `${data.employee.name} · ${buildLeaveMessage(data)}${formatLeaveFlagSummary(data)}${vacationNotice}`;
 }
 
 export async function createLeaveActionInAppNotification(

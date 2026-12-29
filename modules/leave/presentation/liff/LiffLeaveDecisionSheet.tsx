@@ -13,6 +13,8 @@ import {
     SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { VACATION_APPROVAL_NOTICE, needsVacationApprovalNotice } from "../../domain/vacation-approval-notice";
+import type { LiffLeaveApprovalItem } from "../types";
 import type { LiffLeaveAvailableAction } from "./LiffLeaveRequestDetail";
 
 export interface LiffLeaveMutationIntent {
@@ -20,6 +22,7 @@ export interface LiffLeaveMutationIntent {
     action: LiffLeaveAvailableAction;
     title: string;
     summary: string;
+    leaveType?: LiffLeaveApprovalItem["leaveType"];
     hasWarnings?: boolean;
     specialReason?: string | null;
 }
@@ -176,6 +179,12 @@ function LiffLeaveDecisionSession({
                             <div className="border-y border-border-subtle py-3 text-sm leading-6 text-content-body">
                                 {content.consequence}
                             </div>
+                            {intent.action === "APPROVE" && intent.leaveType && needsVacationApprovalNotice(intent.leaveType) ? (
+                                <div className="flex items-start gap-2 border-y border-status-warning-border bg-status-warning-surface px-3 py-3 text-sm leading-6 text-status-warning-strong">
+                                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                                    {VACATION_APPROVAL_NOTICE}
+                                </div>
+                            ) : null}
                             {intent.specialReason && intent.action === "APPROVE" ? <p className="break-words border-y border-status-warning-border bg-status-warning-surface px-3 py-3 text-sm leading-6 text-status-warning-strong">
                                 <span className="font-semibold">เหตุผลพิเศษจากผู้ยื่นคำขอ: </span>{intent.specialReason}
                             </p> : null}

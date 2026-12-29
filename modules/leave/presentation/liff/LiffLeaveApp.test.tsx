@@ -203,7 +203,7 @@ vi.mock("./LiffLeaveDecisionSheet", () => ({
         onOpenChange,
         error,
     }: {
-        intent: { action: string } | null;
+        intent: { action: string; leaveType?: string; hasWarnings?: boolean } | null;
         onConfirm: (reason: string | undefined) => void | Promise<void>;
         onOpenChange: (open: boolean) => void;
         error: string | null;
@@ -211,6 +211,9 @@ vi.mock("./LiffLeaveDecisionSheet", () => ({
         ? (
             <div>
                 {error ? <div role="alert">{error}</div> : null}
+                <output data-testid="decision-intent">
+                    {`${intent.action} ${intent.leaveType} ${intent.hasWarnings}`}
+                </output>
                 <button type="button" onClick={() => void onConfirm(undefined)}>
                     ยืนยันการทดสอบ
                 </button>
@@ -646,6 +649,21 @@ describe("LIFF Leave app orchestration", () => {
             "เชื่อมต่อกับ LINE ใหม่เรียบร้อยแล้ว กรุณาตรวจสอบสถานะล่าสุดก่อนลองดำเนินการอีกครั้ง",
         )).toBeInTheDocument();
         expect(screen.queryByTestId("detail-approve")).not.toBeInTheDocument();
+    });
+
+    it("passes the leave type to the decision without flagging plain vacation as special", async () => {
+        mocks.search = "requestId=leave-1&action=approve";
+        mocks.fetchHome.mockResolvedValueOnce(leaveHome("หัวหน้า ทดสอบ", LEAVE_CAPABILITIES, true));
+        mocks.fetchRequest.mockResolvedValueOnce({
+            id: "leave-1", viewerRole: "APPROVER", availableActions: ["APPROVE"],
+            leaveType: "VACATION", startDate: "2031-01-01", endDate: "2031-01-01",
+            overQuotaDays: 0, emergencyReason: null, specialReason: null,
+        });
+
+        render(<LiffLeaveApp />);
+        fireEvent.click(await screen.findByTestId("detail-approve"));
+
+        expect(screen.getByTestId("decision-intent")).toHaveTextContent("APPROVE VACATION false");
     });
 
     it("shows the approval denial inside the pending action", async () => {
