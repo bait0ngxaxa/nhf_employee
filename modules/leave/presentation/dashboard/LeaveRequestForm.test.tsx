@@ -86,7 +86,7 @@ describe("LeaveRequestForm", () => {
         expect(screen.getByRole("dialog", { name: "ยื่นคำขอลา" })).toBeInTheDocument();
         expect(
             screen.getByText(
-                "กรอกช่วงวันที่และเหตุผลให้ครบถ้วน ระบบจะตรวจเงื่อนไขลาย้อนหลังและการลาเกินสิทธิ์ให้ก่อนส่งคำขอ",
+                "เลือกวันลาและระบุเหตุผล ระบบจะตรวจเงื่อนไขก่อนส่งคำขอ",
             ),
         ).toBeInTheDocument();
         expect(

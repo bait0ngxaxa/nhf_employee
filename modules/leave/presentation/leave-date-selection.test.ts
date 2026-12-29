@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { applyLeaveDate, rejectLeaveDate } from "./leave-date-selection";
+import { applyLeaveDate, getRequestableMonths, isTooOldLeaveDate, rejectLeaveDate } from "./leave-date-selection";
+
+// Before every date below that is not about the backdate window.
+const TODAY = "2026-01-01";
 
 const multi = (activeSlot: "start" | "end", start = "", end = "") => ({ isMultiDay: true, activeSlot, dates: { start, end } });
 const single = { isMultiDay: false, activeSlot: "start", dates: { start: "2026-12-01", end: "2026-12-01" } } as const;
@@ -25,7 +28,7 @@ describe("applyLeaveDate", () => {
 
 describe("rejectLeaveDate", () => {
     it("accepts working days", () => {
-        expect(rejectLeaveDate(single, "2026-12-08", holidays)).toBeNull();
+        expect(rejectLeaveDate(single, "2026-12-08", holidays, TODAY)).toBeNull();
     });
 
     it.each([
@@ -40,21 +43,60 @@ describe("rejectLeaveDate", () => {
         ["before the start without an earlier working day in the year", multi("end", "2026-01-05"), "2026-01-03", "start", "weekend", ["2026-01-02"]],
         ["last day of the year", multi("end", "2026-12-28"), "2026-12-31", "end", "public-holiday", ["2026-12-30"]],
     ] as const)("%s", (_label, state, date, slot, kind, suggestions) => {
-        expect(rejectLeaveDate(state, date, holidays)).toEqual({ date, slot, kind, suggestions });
+        expect(rejectLeaveDate(state, date, holidays, TODAY)).toEqual({ date, slot, kind, suggestions });
     });
 
     it("restarts the range when a suggestion before the start is picked", () => {
         const state = multi("end", "2026-12-08", "2026-12-11");
-        const [suggestion] = rejectLeaveDate(state, "2026-12-05", holidays)?.suggestions ?? [];
+        const [suggestion] = rejectLeaveDate(state, "2026-12-05", holidays, TODAY)?.suggestions ?? [];
         expect(suggestion).toBe("2026-12-04");
         expect(applyLeaveDate(state, suggestion)).toEqual({ dates: { start: "2026-12-04", end: "" }, activeSlot: "end" });
     });
 
     it("never suggests a day outside the year or beyond the search window", () => {
-        expect(rejectLeaveDate(single, "2026-12-31", holidays)?.suggestions).toEqual([]);
-        expect(rejectLeaveDate(multi("end", "2028-01-03"), "2028-01-02", new Set())?.suggestions).toEqual([]);
-        expect(rejectLeaveDate(multi("end", "2027-01-01"), "2027-01-02", new Set())?.suggestions).toEqual(["2027-01-01", "2027-01-04"]);
+        expect(rejectLeaveDate(single, "2026-12-31", holidays, TODAY)?.suggestions).toEqual([]);
+        expect(rejectLeaveDate(multi("end", "2028-01-03"), "2028-01-02", new Set(), TODAY)?.suggestions).toEqual([]);
+        expect(rejectLeaveDate(multi("end", "2027-01-01"), "2027-01-02", new Set(), TODAY)?.suggestions).toEqual(["2027-01-01", "2027-01-04"]);
         const june = new Set(Array.from({ length: 61 }, (_, index) => new Date(Date.UTC(2026, 5, 1 + index)).toISOString().slice(0, 10)));
-        expect(rejectLeaveDate(single, "2026-06-01", june)?.suggestions).toEqual([]);
+        expect(rejectLeaveDate(single, "2026-06-01", june, TODAY)?.suggestions).toEqual([]);
+    });
+});
+
+describe("the emergency backdate window", () => {
+    it.each([
+        ["across a month", "2026-12-04", "2026-11-27", "2026-11-26"],
+        ["across a year", "2027-01-05", "2026-12-29", "2026-12-28"],
+    ])("accepts day 7 and refuses day 8 %s, in every slot", (_label, today, seventh, eighth) => {
+        for (const state of [single, multi("start"), multi("end"), multi("end", today)]) {
+            expect(rejectLeaveDate(state, seventh, new Set(), today)).toBeNull();
+            expect(rejectLeaveDate(state, eighth, new Set(), today)).toEqual({
+                date: eighth, slot: state.isMultiDay ? "start" : "single", kind: "too-old", suggestions: [seventh],
+            });
+        }
+        expect(isTooOldLeaveDate(today, today)).toBe(false);
+        expect(isTooOldLeaveDate("2028-01-03", today)).toBe(false);
+    });
+
+    it("explains a weekend or holiday that is too old by its age and suggests the first working day of the window", () => {
+        // The window opens on Saturday 5 December; the 7th is a holiday.
+        expect(rejectLeaveDate(single, "2026-11-29", holidays, "2026-12-12")).toMatchObject({ kind: "too-old", suggestions: ["2026-12-08"] });
+        expect(rejectLeaveDate(single, "2026-12-05", holidays, "2026-12-12")).toMatchObject({ kind: "weekend", suggestions: ["2026-12-08"] });
+    });
+
+    it("never suggests a day that is too old for another reason, or one that would only change the end", () => {
+        // Friday 4 December is too old on the 12th, so the weekend before the start has no replacement.
+        expect(rejectLeaveDate(multi("end", "2026-12-08"), "2026-12-06", holidays, "2026-12-12")).toMatchObject({ kind: "weekend", suggestions: [] });
+        expect(rejectLeaveDate(multi("end", "2026-12-08"), "2026-12-02", holidays, "2026-12-12")).toMatchObject({ kind: "too-old", suggestions: [] });
+        expect(rejectLeaveDate(multi("end", "2026-12-11"), "2026-12-02", holidays, "2026-12-12")).toMatchObject({ kind: "too-old", suggestions: ["2026-12-08"] });
+    });
+
+    it.each([
+        ["2026-12-29", "2026-12", "2028-12"],
+        ["2027-01-03", "2026-12", "2029-12"],
+        ["2027-01-07", "2026-12", "2029-12"],
+        ["2027-01-08", "2027-01", "2029-12"],
+        ["2026-12-31T17:30:00Z", "2026-12", "2029-12"],
+    ])("offers the months around %s from %s to %s", (today, first, last) => {
+        expect(getRequestableMonths(new Date(today))).toEqual({ first, last });
     });
 });

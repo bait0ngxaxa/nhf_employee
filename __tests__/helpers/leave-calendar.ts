@@ -1,4 +1,11 @@
-import { fireEvent } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
+
+/** The status line with the dates in the request; its label is only for screen readers. */
+export function requestedLeaveDates(): HTMLElement {
+    const line = screen.getByText("วันที่ในคำขอ:").parentElement;
+    if (!line) throw new Error("Status line missing");
+    return line;
+}
 
 export function chooseLeaveDate(date: string): void {
     const section = document.querySelector('[aria-label="เลือกวันที่ลา"]');

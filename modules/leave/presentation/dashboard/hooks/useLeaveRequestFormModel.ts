@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useForm, useWatch, type FieldErrors, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { leaveRequestSchema, type LeaveRequestValues } from "../../../schemas/leave";
@@ -60,6 +60,8 @@ interface UseLeaveRequestFormModelResult {
     draftDates: LeaveDateDraft;
     hasPendingDates: boolean;
     draftDateWarning: string | null;
+    /** Why the dates in the request fail validation, for example after midnight made them too old. */
+    requestDateError: string | null;
     visibleCalendar: HolidayReferenceState;
     /** The calendar changed or could not be confirmed, so the reviewed calculation no longer stands. */
     reviewInvalidated: boolean;
@@ -76,6 +78,8 @@ interface UseLeaveRequestFormModelResult {
     restoreCommittedDates: () => void;
     /** Incremented whenever review is blocked by dates that are not in the request yet. */
     datesAttention: number;
+    /** True once per increment, also for a calendar that was mounted by the same change. */
+    takeDatesAttention: () => boolean;
     /** Events inside the committed range, for display only. */
     rangeHolidayEvents: readonly HolidayReferenceEvent[];
     needsEmergencyReason: boolean;
@@ -93,6 +97,8 @@ interface UseLeaveRequestFormModelResult {
     breakdown: LeaveDurationBreakdown | null;
     step: LeaveRequestStep;
     goToReview: (data: LeaveRequestValues) => void;
+    /** For a form that fails validation: leaves the review and points at the dates if they are the reason. */
+    handleInvalid: (errors: FieldErrors<LeaveRequestValues>) => void;
     backToEdit: () => void;
     submit: (data: LeaveRequestValues) => Promise<void>;
     addAttachments: (files: readonly File[]) => void;
@@ -193,6 +199,12 @@ export function useLeaveRequestFormModel({
     const [rejection, setRejection] = useState<LeaveDateRejection | null>(null);
     const [hoveredDate, setHoveredDate] = useState<string | null>(null);
     const [datesAttention, setDatesAttention] = useState(0);
+    const attendedRef = useRef(0);
+    const takeDatesAttention = useCallback((): boolean => {
+        if (attendedRef.current === datesAttention) return false;
+        attendedRef.current = datesAttention;
+        return true;
+    }, [datesAttention]);
     const [step, setStep] = useState<LeaveRequestStep>("edit");
     const submittingRef = useRef(false);
     const idempotencyRef = useRef<{ payloadSignature: string; key: string } | null>(null);
@@ -202,6 +214,8 @@ export function useLeaveRequestFormModel({
         defaultValues: createDefaultLeaveRequestValues(),
     });
     const isFormDirty = form.formState.isDirty;
+    const { startDate: startDateError, endDate: endDateError } = form.formState.errors;
+    const requestDateError = startDateError?.message ?? endDateError?.message ?? null;
 
     const leaveType = useWatch({
         control: form.control,
@@ -253,8 +267,8 @@ export function useLeaveRequestFormModel({
         ? evaluateLeaveSelection(draftDates.start, hoveredDate, "FULL_DAY", visible.publicDates)
         : null;
     const previewBreakdown = hoverSelection?.valid ? hoverSelection.breakdown : null;
-    // A refreshed calendar can make the rejected day available again.
-    const dateRejection = rejection && visible.publicDates && !isWorkingDay(rejection.date, visible.publicDates) ? rejection : null;
+    // A refreshed calendar can make the rejected day available again, unless it is too old.
+    const dateRejection = rejection && visible.publicDates && (rejection.kind === "too-old" || !isWorkingDay(rejection.date, visible.publicDates)) ? rejection : null;
     const clearDateFeedback = (): void => {
         setRejection(null);
         setHoveredDate(null);
@@ -459,6 +473,7 @@ export function useLeaveRequestFormModel({
         const result = evaluateLeaveSelection(data.startDate, data.endDate, data.period, calendar.publicDates);
         if (!result.valid || data.startDate !== startDateValue || data.endDate !== endDateValue || data.period !== periodValue) {
             setStep("edit");
+            setDatesAttention((count) => count + 1);
             return false;
         }
         return true;
@@ -484,6 +499,17 @@ export function useLeaveRequestFormModel({
         }
         setStep("edit");
         setTimeout(() => form.setFocus("reason"), 0);
+    };
+
+    const handleInvalid = (errors: FieldErrors<LeaveRequestValues>): void => {
+        if (!errors.startDate && !errors.endDate) {
+            if (step === "review") backToEdit();
+            return;
+        }
+        // These dates need no reason until they are corrected, and its field would take the focus.
+        form.clearErrors("emergencyReason");
+        setStep("edit");
+        setDatesAttention((count) => count + 1);
     };
 
     const submit = async (data: LeaveRequestValues): Promise<void> => {
@@ -586,6 +612,7 @@ export function useLeaveRequestFormModel({
         draftDates,
         hasPendingDates,
         draftDateWarning,
+        requestDateError,
         visibleCalendar: visible,
         reviewInvalidated,
         setCalendarYear,
@@ -598,6 +625,7 @@ export function useLeaveRequestFormModel({
         previewBreakdown,
         restoreCommittedDates,
         datesAttention,
+        takeDatesAttention,
         rangeHolidayEvents,
         needsEmergencyReason,
         needsSpecialReason,
@@ -614,6 +642,7 @@ export function useLeaveRequestFormModel({
         breakdown,
         step,
         goToReview,
+        handleInvalid,
         backToEdit,
         submit,
         addAttachments,
