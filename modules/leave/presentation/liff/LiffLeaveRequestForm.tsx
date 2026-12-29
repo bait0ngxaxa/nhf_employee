@@ -86,14 +86,14 @@ export function LiffLeaveRequestForm({
                 closeButtonLabel="ปิดแบบฟอร์มยื่นคำขอลา"
                 className="h-screen max-h-screen supports-[height:100dvh]:h-[100dvh] supports-[height:100dvh]:max-h-[100dvh] gap-0 rounded-none border-0 p-0 sm:left-1/2 sm:max-w-lg sm:-translate-x-1/2"
             >
-                <SheetHeader className="shrink-0 border-b border-border-subtle bg-surface px-5 pb-4 pt-[calc(1rem+env(safe-area-inset-top))] pr-16 text-left">
+                <SheetHeader className="shrink-0 gap-1 border-b border-border-subtle bg-surface pb-2 pl-4 pr-16 pt-[calc(0.5rem+env(safe-area-inset-top))] text-left">
                     <p className="text-xs font-medium text-content-secondary" aria-live="polite">
                         {isReview ? "ขั้นตอน 2 จาก 2 · ตรวจสอบก่อนส่ง" : "ขั้นตอน 1 จาก 2 · กรอกข้อมูล"}
                     </p>
-                    <SheetTitle className="text-xl font-bold tracking-tight text-content-heading">
+                    <SheetTitle className="text-lg font-bold leading-6 text-content-heading">
                         ยื่นคำขอลา
                     </SheetTitle>
-                    <SheetDescription className="leading-6 text-content-secondary">
+                    <SheetDescription className="sr-only">
                         {isReview
                             ? "ตรวจสอบรายละเอียดให้ถูกต้องก่อนยืนยันส่งคำขอ"
                             : "เลือกวันลาและระบุเหตุผล ระบบจะตรวจเงื่อนไขก่อนส่งคำขอ"}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactElement, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type ReactElement, type Ref, type RefObject } from "react";
 import { Check, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FormField, FormItem, FormMessage } from "@/components/ui/form";
@@ -15,6 +15,7 @@ import { formatLeaveDays } from "./liff/leave-format";
 type Model = ReturnType<typeof useLeaveRequestFormModel>;
 
 interface LeaveDateTrayProps {
+    trayRef: RefObject<HTMLDivElement | null>;
     model: Model;
     /** Events of the year on screen. */
     events: readonly HolidayReferenceEvent[];
@@ -32,12 +33,12 @@ const PERIODS = [
 ] as const;
 
 /**
- * Stays at the bottom of the dialog's scroll area while the grid scrolls, so every pick is answered
- * in view. No ancestor up to that scroll area may clip overflow, or the sticky position is lost.
+ * Holds only what answers a tap: the status and, for a range, the slots that decide the next tap.
+ * Below the grid it stays at the bottom of the dialog's scroll area, so every pick is answered in
+ * view; beside the grid (@xl, the card's own width) it does not need to. No ancestor up to that scroll area may clip overflow, or the sticky position is lost.
  * The negative offset cancels the scroll area's bottom padding (py-5), which sticky boxes respect.
  */
-export function LeaveDateTray({ model, events, lastPicked, onPick, onRestore }: LeaveDateTrayProps): ReactElement {
-    const trayRef = useRef<HTMLDivElement>(null);
+export function LeaveDateTray({ trayRef, model, events, lastPicked, onPick, onRestore }: LeaveDateTrayProps): ReactElement {
     const activeSlotRef = useRef<HTMLElement>(null);
     const [focusRequest, setFocusRequest] = useState(0);
     const handled = useRef({ attention: model.datesAttention, focusRequest });
@@ -48,7 +49,7 @@ export function LeaveDateTray({ model, events, lastPicked, onPick, onRestore }: 
         handled.current = { attention: model.datesAttention, focusRequest };
         if (previous.attention !== model.datesAttention) trayRef.current?.scrollIntoView({ block: "end" });
         activeSlotRef.current?.focus({ preventScroll: true });
-    }, [model.datesAttention, focusRequest]);
+    }, [trayRef, model.datesAttention, focusRequest]);
 
     // For controls that disappear once used. Focus leaves the grid first: where a tap does not move
     // it, DayPicker would otherwise take it back to a day when the month changes.
@@ -62,7 +63,7 @@ export function LeaveDateTray({ model, events, lastPicked, onPick, onRestore }: 
         <div
             ref={trayRef}
             data-testid="leave-date-tray"
-            className="sticky -bottom-5 z-10 flex flex-col gap-2.5 rounded-b-xl border-t border-border-subtle bg-surface-raised px-4 pb-3.5 pt-3"
+            className="sticky -bottom-5 z-10 flex flex-col gap-2 border-y border-border-subtle bg-surface-raised px-4 py-2.5 @xl:static @xl:col-start-2 @xl:border-y-0"
         >
             {model.hasPendingDates ? (
                 <Button
@@ -86,19 +87,13 @@ export function LeaveDateTray({ model, events, lastPicked, onPick, onRestore }: 
                         />
                     ))}
                 </div>
-            ) : (
-                <div className="flex flex-wrap gap-2">
-                    <div
-                        ref={(node) => { activeSlotRef.current = node; }}
-                        tabIndex={-1}
-                        className="flex min-h-14 flex-[1_1_10rem] flex-col justify-center rounded-lg border border-input bg-background px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                        <SlotText label={SLOT_LABELS.single} date={model.draftDates.start} placeholder="แตะวันในปฏิทิน" />
-                    </div>
-                    <LeavePeriodField model={model} />
-                </div>
-            )}
-            <div className="flex min-h-12 flex-col justify-center">
+            ) : null}
+            {/* A single day has no slot to tap, so its status is what focus returns to. */}
+            <div
+                ref={model.isMultiDay ? undefined : (node) => { activeSlotRef.current = node; }}
+                tabIndex={model.isMultiDay ? undefined : -1}
+                className={cn("flex flex-col justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", model.isMultiDay ? "min-h-12" : "min-h-10")}
+            >
                 {model.dateRejection ? (
                     <RejectionNotice
                         rejection={model.dateRejection}
@@ -125,7 +120,7 @@ function SlotText({ label, date, placeholder }: { label: string; date: string; p
         <>
             <span className="text-xs font-semibold text-content-muted">{label}</span>
             <span className={cn("text-[15px] leading-6", date ? "font-bold text-content-heading" : "font-medium text-content-muted")}>
-                {date ? formatShortThaiDate(date, true) : placeholder}
+                {date ? formatShortThaiDate(date) : placeholder}
             </span>
         </>
     );
@@ -158,14 +153,14 @@ function DateSlotButton({ slot, model, buttonRef }: {
     );
 }
 
-function LeavePeriodField({ model }: { model: Model }): ReactElement {
+export function LeavePeriodField({ model }: { model: Model }): ReactElement {
     const name = useId();
     return (
         <FormField
             control={model.form.control}
             name="period"
             render={({ field }) => (
-                <FormItem className="flex-[1_1_16rem]">
+                <FormItem>
                     <div role="radiogroup" aria-label="ช่วงเวลา" className="grid min-h-14 grid-cols-3 gap-1 rounded-lg bg-muted p-1">
                         {PERIODS.map(({ value, label }) => (
                             <label key={value} className="relative flex min-h-11 cursor-pointer items-center justify-center rounded-md px-2 text-sm font-medium text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground has-[:checked]:bg-background has-[:checked]:text-primary has-[:checked]:shadow-xs has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:pointer-events-none has-[:disabled]:opacity-50">
@@ -249,7 +244,8 @@ function SelectionStatus({ model, events, lastPicked }: {
             </p>
         );
     }
-    const committed = `วันที่ในคำขอ: ${formatShortThaiRange(model.startDateValue, model.endDateValue)}`;
+    // The label would wrap the line on a phone; the check mark and the grid already say it visually.
+    const committed = <><span className="sr-only">วันที่ในคำขอ: </span>{formatShortThaiRange(model.startDateValue, model.endDateValue)}</>;
     if (model.hasPendingDates || !model.breakdown) {
         return (
             <div className="text-sm leading-6">
@@ -266,7 +262,7 @@ function SelectionStatus({ model, events, lastPicked }: {
         <div className="flex items-start gap-2.5">
             <Check className="mt-0.5 size-5 shrink-0 text-status-success-icon" aria-hidden="true" />
             <div className="min-w-0 text-sm leading-6">
-                <p className="font-bold text-content-heading">{committed} · ลา {formatLeaveDays(model.breakdown.requestedDays)} วัน</p>
+                <p className="font-bold text-content-heading">{committed} · {`ลา\u00a0${formatLeaveDays(model.breakdown.requestedDays)}\u00a0วัน`}</p>
                 {detail ? <p className="break-words text-content-muted">{detail}</p> : null}
             </div>
         </div>

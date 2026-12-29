@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { StrictMode, type ReactElement } from "react";
 import { SWRConfig, type Cache } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { chooseLeaveDate } from "@/__tests__/helpers/leave-calendar";
+import { chooseLeaveDate, requestedLeaveDates } from "@/__tests__/helpers/leave-calendar";
 import { apiGet } from "@/lib/client/api-client";
 import { swrConfig } from "@/lib/client/swr";
 import { API_ROUTES } from "@/lib/ssot/routes";
@@ -157,7 +157,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         await ready();
         await waitFor(() => expect(blocked(HOLIDAY)).toBe(false));
         chooseLeaveDate(HOLIDAY);
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("· ลา 1 วัน");
+        expect(requestedLeaveDates()).toHaveTextContent("· ลา 1 วัน");
     });
 
     it("makes an added holiday unavailable after reopening", async () => {
@@ -246,7 +246,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         await act(async () => slow.resolve(calendar("N1", [], 2027)));
         expect(blocked("2028-01-04")).toBe(true);
         chooseLeaveDate("2028-01-05");
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("พ. 5 ม.ค. 2571");
+        expect(requestedLeaveDates()).toHaveTextContent("พ. 5 ม.ค. 2571");
         expect(requests()).toEqual([2026, 2027, 2028]);
     });
 
@@ -289,7 +289,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         await waitFor(() => expect(requests()).toEqual([2026, 2027, 2026]));
         fireEvent.click(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" }));
         // The background refresh keeps the confirmed preview on screen but blocks review.
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("· ลา 1 วัน");
+        expect(requestedLeaveDates()).toHaveTextContent("· ลา 1 วัน");
         expect(reviewButton()).toBeDisabled();
         await act(async () => pending.resolve(calendar("V4", ["2026-11-03"])));
         expect(screen.getByLabelText("เหตุผลการลา")).toHaveValue("พักรักษาตัว");
@@ -316,7 +316,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         publish(calendar("V4", ["2026-11-04"]));
         await reconnect();
         expect(await screen.findByText(/ตรงกับวันหยุดนักขัตฤกษ์/)).toBeInTheDocument();
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("พ. 4 พ.ย. 2569");
+        expect(requestedLeaveDates()).toHaveTextContent("พ. 4 พ.ย. 2569");
         expect(screen.queryByText(/· ลา .* วัน/)).toBeNull();
         fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
         fireEvent.click(reviewButton());

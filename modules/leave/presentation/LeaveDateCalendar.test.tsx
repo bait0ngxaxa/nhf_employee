@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { SWRConfig } from "swr";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { apiGet } from "@/lib/client/api-client";
-import { chooseLeaveDate } from "@/__tests__/helpers/leave-calendar";
+import { chooseLeaveDate, requestedLeaveDates } from "@/__tests__/helpers/leave-calendar";
 import { LeaveRequestForm } from "./dashboard/LeaveRequestForm";
 import { LiffLeaveRequestForm } from "./liff/LiffLeaveRequestForm";
 import { API_ROUTES } from "@/lib/ssot/routes";
@@ -84,7 +84,7 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         fireEvent.click(within(alert).getByRole("button", { name: "สิ้นสุด ศ. 6 พ.ย." }));
         expect(within(tray()).queryByRole("alert")).toBeNull();
         expect(slotButton("วันสิ้นสุด")).toHaveFocus();
-        expect(slotButton("วันสิ้นสุด")).toHaveTextContent("ศ. 6 พ.ย. 2569");
+        expect(slotButton("วันสิ้นสุด")).toHaveTextContent("ศ. 6 พ.ย.");
         expect(tray()).toHaveTextContent("วันที่ในคำขอ: พ. 4 พ.ย. – ศ. 6 พ.ย. 2569 · ลา 2 วัน");
         expect(tray()).toHaveTextContent("ไม่นับ พฤ. 5 พ.ย. วันหยุดจริง");
     });
@@ -99,7 +99,7 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(alert).toHaveTextContent("เลือกเป็นวันเริ่มต้นไม่ได้ · กรุณาเลือกวันทำงาน (จันทร์–ศุกร์ที่ไม่ใช่วันหยุด)");
         expect(within(alert).getAllByRole("button").map((button) => button.textContent)).toEqual(["เริ่ม จ. 9 พ.ย."]);
         fireEvent.click(within(alert).getByRole("button"));
-        expect(slotButton("วันเริ่มต้น")).toHaveTextContent("จ. 9 พ.ย. 2569");
+        expect(slotButton("วันเริ่มต้น")).toHaveTextContent("จ. 9 พ.ย.");
         expect(slotButton("วันสิ้นสุด")).toHaveTextContent("กำลังเลือก…");
         expect(slotButton("วันสิ้นสุด")).toHaveFocus();
         expect(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" })).toBeInTheDocument();
@@ -157,6 +157,51 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         }
     });
 
+    it.each([false, true])("keeps only the status and the slots in the tray, between the grid and the scrolling rest (multi-day: %s)", async (multiDay) => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        if (multiDay) fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
+        chooseLeaveDate("2026-11-03");
+        if (multiDay) chooseLeaveDate("2026-11-04");
+        else expect(tray()).toHaveTextContent(/^วันที่ในคำขอ: อ\. 3 พ\.ย\. 2569 · ลา 1 วัน$/);
+        expect(within(tray()).queryAllByRole("button").map((button) => button.textContent)).toEqual(multiDay ? ["วันเริ่มต้นอ. 3 พ.ย.", "วันสิ้นสุดพ. 4 พ.ย."] : []);
+        expect(screen.getByText("วันที่ในคำขอ:")).toHaveClass("sr-only");
+        const periods = screen.queryByRole("radiogroup", { name: "ช่วงเวลา" });
+        expect(periods === null).toBe(multiDay);
+        const parts = [
+            screen.getByRole("group", { name: "จำนวนวันลา" }), screen.getByRole("grid"), tray(), ...(periods ? [periods] : []),
+            screen.getByRole("list", { name: "ความหมายของสัญลักษณ์ในปฏิทิน" }),
+        ];
+        parts.slice(1).forEach((part, index) => {
+            expect(parts[index].compareDocumentPosition(part)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        });
+        expect(tray().querySelectorAll('[aria-live="polite"]')).toHaveLength(1);
+    });
+
+    it("moves focus to the status after a quick fix for a single day", async () => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        chooseLeaveDate("2026-11-05");
+        fireEvent.click(within(tray()).getByRole("button", { name: "ใช้ ศ. 6 พ.ย." }));
+        expect(within(tray()).queryByRole("alert")).toBeNull();
+        expect(tray()).toContainElement(document.activeElement as HTMLElement);
+        expect(document.activeElement).toHaveTextContent("ศ. 6 พ.ย. 2569 · ลา 1 วัน");
+    });
+
+    it.each(["sticky", "static"])("keeps a rejected day clear of the tray itself, not of what follows it (%s)", async (position) => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        tray().style.position = position;
+        vi.spyOn(tray(), "getBoundingClientRect").mockReturnValue({ ...new DOMRect(), height: 284 });
+        const margins = new Map<Element, string>();
+        vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+            margins.set(this, (this as HTMLElement).style.scrollMarginBottom);
+        });
+        chooseLeaveDate("2026-11-05");
+        const day = document.querySelector('[data-day="2026-11-05"]');
+        if (!day) throw new Error("Day missing");
+        expect(margins.get(day)).toBe(position === "sticky" ? "284px" : "");
+        // Beside the grid the tray may be scrolled away, so it is brought back first.
+        expect(margins.has(tray())).toBe(position === "static");
+    });
+
     it("brings the tray into view and focuses the active slot when review is blocked by an incomplete range", async () => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
         fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
@@ -198,7 +243,7 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2026-12");
         fireEvent.change(year, { target: { value: "2029" } });
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2029-12");
-        expect(slotButton("วันเริ่มต้น")).toHaveTextContent("ศ. 6 พ.ย. 2569");
+        expect(slotButton("วันเริ่มต้น")).toHaveTextContent("ศ. 6 พ.ย.");
         expect(slotButton("วันสิ้นสุด")).toHaveTextContent("กำลังเลือก…");
         expect(screen.queryByText(/วันที่ในคำขอ:/)).toBeNull();
         expect(screen.getByText(/ไม่มีข้อมูลวันหยุดอ้างอิงสำหรับปีนี้/)).toBeInTheDocument();
@@ -206,7 +251,7 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2030-01");
         fireEvent.click(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" }));
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2026-11");
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("อา. 1 พ.ย. 2569");
+        expect(requestedLeaveDates()).toHaveTextContent("อา. 1 พ.ย. 2569");
     });
 
     it("returns to the committed month on restore without interrupting draft browsing", async () => {
@@ -237,7 +282,7 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         fireEvent.click(screen.getByRole("button", { name: "แก้ไข" }));
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2026-11");
         expect(screen.getByLabelText("เหตุผลการลา")).toHaveValue("พักรักษาตัว");
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("จ. 2 พ.ย. 2569");
+        expect(requestedLeaveDates()).toHaveTextContent("จ. 2 พ.ย. 2569");
     });
 
     it("closes without a discard prompt after clicking the unchanged committed day", async () => {
@@ -262,7 +307,7 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(screen.queryByRole("button", { name: "ยืนยันวันที่ลา" })).toBeNull();
         expect(screen.queryByRole("button", { name: "คืนค่าวันที่เดิม" })).toBeNull();
         expect(tray()).toHaveTextContent(multiDay ? "วันที่ในคำขอ: อ. 3 พ.ย. – พ. 4 พ.ย. 2569 · ลา 2 วัน" : "วันที่ในคำขอ: อ. 3 พ.ย. 2569 · ลา 1 วัน");
-        expect(screen.getByText(/วันที่ในคำขอ:/).closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
+        expect(requestedLeaveDates().closest("[aria-live]")).toHaveAttribute("aria-live", "polite");
 
         if (multiDay) {
             fireEvent.click(slotButton("วันเริ่มต้น"));
@@ -295,7 +340,7 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(weekend).toHaveAttribute("aria-disabled", "true");
         expect(weekend).toHaveAttribute("aria-pressed", "false");
         expect(within(tray()).getByRole("alert")).toHaveTextContent("ส. 7 พ.ย. · วันสำคัญสุดสัปดาห์ (ตรงวันเสาร์–อาทิตย์)");
-        expect(tray()).toHaveTextContent("จ. 2 พ.ย. 2569");
+        expect(screen.getByRole("button", { name: /^2 พฤศจิกายน/ })).toHaveAttribute("aria-pressed", "true");
         fireEvent.click(screen.getByRole("button", { name: "เดือนถัดไป" }));
         expect(tray()).toHaveTextContent("วันที่ในคำขอ: จ. 2 พ.ย. 2569 · ลา 1 วัน");
         fireEvent.click(screen.getByText(/รายการวันหยุดทั้งปี/));
@@ -318,7 +363,7 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(screen.getByRole("button", { name: /^6 พฤศจิกายน/ })).toHaveAttribute("aria-pressed", "true");
         expect(screen.getByLabelText("เหตุผลการลา")).toHaveValue("พักรักษาตัว");
         chooseLeaveDate("2026-11-10");
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("ศ. 6 พ.ย. – อ. 10 พ.ย. 2569 · ลา 3 วัน");
+        expect(requestedLeaveDates()).toHaveTextContent("ศ. 6 พ.ย. – อ. 10 พ.ย. 2569 · ลา 3 วัน");
     });
 
     it("rejects cross-year drafts while allowing navigation beyond supported reference years", async () => {
@@ -337,7 +382,7 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(vi.mocked(apiGet).mock.calls.every(([url]) => !String(url).includes("year=2029"))).toBe(true);
         fireEvent.click(screen.getByRole("button", { name: "วันเดียว" }));
         chooseLeaveDate("2029-01-01");
-        expect(screen.getByText(/วันที่ในคำขอ:/)).not.toHaveTextContent("2572");
+        expect(requestedLeaveDates()).not.toHaveTextContent("2572");
     }, 20000);
 
     it.each([false, true])("blocks selection during unavailable/incomplete reference data (%s), with retry", async (incomplete) => {
@@ -350,16 +395,16 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         await screen.findByText(/รายการวันหยุดทั้งปี/);
         expect(apiGet).toHaveBeenCalledTimes(2);
         chooseLeaveDate("2026-11-02");
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("· ลา 1 วัน");
+        expect(requestedLeaveDates()).toHaveTextContent("· ลา 1 วัน");
     });
 
-    it.each([["ครึ่งเช้า", "ครึ่งวันเช้า"], ["ครึ่งบ่าย", "ครึ่งวันบ่าย"]])("offers %s in the tray and keeps the quota preview functional", async (option, period) => {
+    it.each([["ครึ่งเช้า", "ครึ่งวันเช้า"], ["ครึ่งบ่าย", "ครึ่งวันบ่าย"]])("offers %s below the tray and keeps the quota preview functional", async (option, period) => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/); chooseLeaveDate("2026-11-03");
-        const periods = within(tray()).getByRole("radiogroup", { name: "ช่วงเวลา" });
+        const periods = screen.getByRole("radiogroup", { name: "ช่วงเวลา" });
         expect(within(periods).getByRole("radio", { name: "เต็มวัน" })).toBeChecked();
         fireEvent.click(within(periods).getByRole("radio", { name: option }));
         expect(within(periods).getByRole("radio", { name: option })).toBeChecked();
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("· ลา 0.5 วัน");
+        expect(requestedLeaveDates()).toHaveTextContent("· ลา 0.5 วัน");
         fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
         fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบคำขอ" }));
         const review = await screen.findByRole("group", { name: "ตรวจสอบคำขอลา" });
@@ -387,6 +432,6 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(screen.queryByText(/· ลา .* วัน/)).toBeNull();
         await act(async () => resolve?.(success()));
         chooseLeaveDate("2026-11-03");
-        expect(screen.getByText(/วันที่ในคำขอ:/)).toHaveTextContent("· ลา 1 วัน");
+        expect(requestedLeaveDates()).toHaveTextContent("· ลา 1 วัน");
     });
 });

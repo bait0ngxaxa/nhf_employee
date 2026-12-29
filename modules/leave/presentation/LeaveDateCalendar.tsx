@@ -11,7 +11,7 @@ import type { useLeaveRequestFormModel } from "./dashboard/hooks/useLeaveRequest
 import { HolidayReferenceClientError } from "./holiday-reference-client";
 import { AnnualHolidayOverview } from "./HolidayDetails";
 import { formatCalendarDate, holidayDisplayName, HOLIDAY_LABELS, THAI_WEEKDAYS } from "./holiday-display";
-import { LeaveDateTray } from "./LeaveDateTray";
+import { LeaveDateTray, LeavePeriodField } from "./LeaveDateTray";
 import type { HolidayReferenceEvent } from "../schemas/holiday-reference";
 
 type Model = ReturnType<typeof useLeaveRequestFormModel>;
@@ -48,16 +48,21 @@ export function LeaveDateCalendar({ model }: { model: Model }): ReactElement {
     const { hoverDate } = model;
     const rejectedDate = model.dateRejection?.date;
     const cardRef = useRef<HTMLDivElement>(null);
+    const trayRef = useRef<HTMLDivElement>(null);
 
-    // The explanation makes the tray taller; on a small screen it could cover the day it is about.
+    // Keeps a tap and its answer on screen together. A sticky tray grows with an explanation and could
+    // cover the day it is about; beside the grid, the tray may have been scrolled away instead.
     useEffect(() => {
-        const card = cardRef.current;
-        const day = rejectedDate ? card?.querySelector<HTMLElement>(`[data-day="${rejectedDate}"]`) : null;
-        if (!card || !day) return;
-        day.style.scrollMarginBottom = `${card.lastElementChild?.getBoundingClientRect().height ?? 0}px`;
+        const tray = trayRef.current;
+        if (!tray || !lastPicked) return;
+        const isSticky = getComputedStyle(tray).position === "sticky";
+        if (!isSticky) tray.scrollIntoView({ block: "nearest" });
+        const day = rejectedDate ? cardRef.current?.querySelector<HTMLElement>(`[data-day="${rejectedDate}"]`) : null;
+        if (!day) return;
+        day.style.scrollMarginBottom = isSticky ? `${tray.getBoundingClientRect().height}px` : "";
         day.scrollIntoView({ block: "nearest" });
         day.style.scrollMarginBottom = "";
-    }, [rejectedDate]);
+    }, [rejectedDate, lastPicked]);
 
     const inRange = (key: string): boolean => !!end && key >= start && key <= end;
     const isBlocked = (key: string): boolean => !publicDates || !key.startsWith(year + "-") || publicDates.has(key) || !isWeekday(key);
@@ -79,18 +84,14 @@ export function LeaveDateCalendar({ model }: { model: Model }): ReactElement {
 
     return <CalendarEvents.Provider value={byDate}><section aria-label="เลือกวันที่ลา" data-calendar-month={dateKey(month).slice(0, 7)} className="min-w-0 space-y-3">
         {/* Never clip this card: the tray is sticky against the dialog's scroll area. */}
-        <div ref={cardRef} className="min-w-0 rounded-xl border border-border-subtle">
-            <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-2.5 pt-3.5">
+        <div ref={cardRef} className="@container min-w-0 rounded-xl border border-border-subtle">
+        {/* One column with a sticky tray, or the grid beside everything else once the card itself is wide enough. */}
+        <div className="@xl:grid @xl:grid-cols-[minmax(0,1fr)_17rem] @xl:grid-rows-[auto_auto_auto_1fr]">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pb-1 pt-2 @xl:col-start-2">
                 <h3 className="text-[15px] font-bold text-content-heading">วันที่ลา</h3>
                 <LeaveDateModeField model={model} />
             </div>
-            <ul aria-label="ความหมายของสัญลักษณ์ในปฏิทิน" className="flex flex-wrap gap-x-4 gap-y-1.5 px-4 pb-2 text-xs leading-5 text-content-muted">
-                <LegendItem mark={<span className={EVENT_MARK_CLASS_NAMES["public-holiday"]} />}>วันหยุด · เป็นวันเริ่ม/สิ้นสุดไม่ได้ อยู่กลางช่วงได้</LegendItem>
-                <LegendItem mark={<span className={EVENT_MARK_CLASS_NAMES.observance} />}>วันสำคัญ · เลือกได้</LegendItem>
-                <LegendItem mark={<span className={EVENT_MARK_CLASS_NAMES.unverified} />}>ยังไม่ยืนยันประเภท · เลือกได้</LegendItem>
-                <LegendItem mark={<span className="size-3 rounded-[3px] bg-muted ring-1 ring-border-strong" />}>เสาร์–อาทิตย์</LegendItem>
-            </ul>
-            <div className="min-w-0 px-2 pb-2 sm:px-3" onMouseLeave={() => model.setHoverDate(null)}
+            <div className="min-w-0 px-2 pb-2 @xl:col-start-1 @xl:row-span-4 @xl:row-start-1 @xl:border-r @xl:border-border-subtle @xl:px-3 @xl:pt-1" onMouseLeave={() => model.setHoverDate(null)}
                 onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) model.setHoverDate(null); }}>
                 <DayPicker locale={th} weekStartsOn={0} timeZone={LEAVE_BUSINESS_TIME_ZONE} month={month}
                     captionLayout="dropdown"
@@ -123,16 +124,24 @@ export function LeaveDateCalendar({ model }: { model: Model }): ReactElement {
                     labels={{ labelPrevious: () => "เดือนก่อนหน้า", labelNext: () => "เดือนถัดไป", labelGrid: (date) => formatCalendarDate(dateKey(date), true),
                         labelMonthDropdown: () => "เลือกเดือน", labelYearDropdown: () => "เลือกปี พ.ศ.",
                         labelDayButton: (date) => describeDay(dateKey(date), byDate.get(dateKey(date)) ?? [], isBlocked(dateKey(date))) }}
-                    classNames={{ root: "w-full", months: "w-full", month: "relative w-full", month_caption: "flex min-h-11 items-center justify-center px-11 font-semibold", caption_label: "text-sm sm:text-base", dropdowns: "flex min-w-0 flex-wrap items-center justify-center gap-1", nav: "flex justify-between", button_previous: "absolute left-0 top-0 size-11 rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring", button_next: "absolute right-0 top-0 size-11 rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring", chevron: "mx-auto size-5 fill-current", month_grid: "w-full table-fixed border-collapse text-center text-sm", weekday: "h-9 text-xs font-medium text-muted-foreground", day: "p-0 text-center",
-                        // The scroll margin keeps a keyboard-focused day clear of the sticky tray.
-                        day_button: "relative flex min-h-11 w-full flex-col items-center justify-center rounded-md hover:ring-1 hover:ring-ring focus-visible:scroll-mb-52 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", today: "font-bold underline underline-offset-4" }}
+                    classNames={{ root: "w-full", months: "w-full", month: "relative w-full", month_caption: "flex min-h-11 items-center justify-center px-11 font-semibold", caption_label: "text-sm sm:text-base", dropdowns: "flex min-w-0 items-center justify-center gap-1", nav: "flex justify-between", button_previous: "absolute left-0 top-0 size-11 rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring", button_next: "absolute right-0 top-0 size-11 rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring", chevron: "mx-auto size-5 fill-current", month_grid: "w-full table-fixed border-collapse text-center text-sm", weekday: "h-9 text-xs font-medium text-muted-foreground", day: "p-0 text-center",
+                        // The scroll margin keeps a keyboard-focused day clear of the tallest ordinary sticky tray.
+                        day_button: "relative flex min-h-11 w-full flex-col items-center justify-center rounded-md hover:ring-1 hover:ring-ring focus-visible:scroll-mb-44 @xl:focus-visible:scroll-mb-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", today: "font-bold underline underline-offset-4" }}
                     components={{ DayButton: HolidayDayButton, Dropdown: CalendarNavigationDropdown }} />
             </div>
-            <LeaveDateTray model={model} events={events} lastPicked={lastPicked} onPick={pick}
+            <LeaveDateTray trayRef={trayRef} model={model} events={events} lastPicked={lastPicked} onPick={pick}
                 onRestore={() => {
                     model.restoreCommittedDates();
                     setMonth(toCalendarDate(model.startDateValue));
                 }} />
+            {model.isMultiDay ? null : <div className="px-4 pt-3 @xl:col-start-2 @xl:pt-0"><LeavePeriodField model={model} /></div>}
+            <ul aria-label="ความหมายของสัญลักษณ์ในปฏิทิน" className="flex flex-wrap content-start gap-x-4 gap-y-1.5 px-4 py-3 text-xs leading-5 text-content-muted @xl:col-start-2">
+                <LegendItem mark={<span className={EVENT_MARK_CLASS_NAMES["public-holiday"]} />}>วันหยุด · เป็นวันเริ่ม/สิ้นสุดไม่ได้ อยู่กลางช่วงได้</LegendItem>
+                <LegendItem mark={<span className={EVENT_MARK_CLASS_NAMES.observance} />}>วันสำคัญ · เลือกได้</LegendItem>
+                <LegendItem mark={<span className={EVENT_MARK_CLASS_NAMES.unverified} />}>ยังไม่ยืนยันประเภท · เลือกได้</LegendItem>
+                <LegendItem mark={<span className="size-3 rounded-[3px] bg-muted ring-1 ring-border-strong" />}>เสาร์–อาทิตย์</LegendItem>
+            </ul>
+        </div>
         </div>
         {isLoading ? <p role="status" className="text-xs">กำลังโหลดข้อมูลวันหยุด...</p> : null}
         {!supported ? <p role="status" className="text-xs">ไม่มีข้อมูลวันหยุดอ้างอิงสำหรับปีนี้ กรุณาเลือกปีที่มีข้อมูลก่อนยื่นลา</p> : error ? <div role="status" className="text-xs leading-5">

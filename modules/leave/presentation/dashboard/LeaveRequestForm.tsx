@@ -60,25 +60,25 @@ export function LeaveRequestForm({
         >
             <AsyncFormDialogContent
                 scrollMode="area"
-                className="flex flex-col overflow-hidden rounded-xl p-0 sm:max-w-[720px]"
+                className="flex flex-col gap-0 overflow-hidden rounded-xl p-0 max-sm:left-0 max-sm:top-0 max-sm:h-screen max-sm:max-h-screen max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none max-sm:border-0 max-sm:supports-[height:100dvh]:h-[100dvh] max-sm:supports-[height:100dvh]:max-h-[100dvh] sm:max-w-[720px]"
             >
                 <AsyncFormDialogClose
                     variant="ghost"
                     size="icon-sm"
-                    className="absolute right-4 top-4"
+                    className="absolute right-3 top-[calc(0.5rem+env(safe-area-inset-top))] sm:right-4 sm:top-4"
                     aria-label="ปิดแบบฟอร์มยื่นคำขอลา"
                 />
-                <DialogHeader className="shrink-0 gap-2 border-b border-border bg-muted/30 px-5 py-4 pr-12 text-left sm:px-6">
+                <DialogHeader className="shrink-0 gap-1 border-b border-border bg-muted/30 pb-2 pl-4 pr-16 pt-[calc(0.5rem+env(safe-area-inset-top))] text-left sm:py-3 sm:pl-6">
                     <p className="text-xs font-medium text-muted-foreground" aria-live="polite">
                         {isReview ? "ขั้นตอน 2 จาก 2 · ตรวจสอบก่อนส่ง" : "ขั้นตอน 1 จาก 2 · กรอกข้อมูล"}
                     </p>
-                    <DialogTitle className="text-lg font-semibold text-foreground">
+                    <DialogTitle className="text-lg font-semibold leading-6 text-foreground">
                         ยื่นคำขอลา
                     </DialogTitle>
-                    <DialogDescription className="max-w-[64ch] text-sm leading-6 text-muted-foreground">
+                    <DialogDescription className="max-w-[64ch] text-sm leading-6 text-muted-foreground max-sm:sr-only">
                         {isReview
                             ? "ตรวจสอบรายละเอียดให้ถูกต้องก่อนยืนยันส่งคำขอ"
-                            : "กรอกช่วงวันที่และเหตุผลให้ครบถ้วน ระบบจะตรวจเงื่อนไขลาย้อนหลังและการลาเกินสิทธิ์ให้ก่อนส่งคำขอ"}
+                            : "เลือกวันลาและระบุเหตุผล ระบบจะตรวจเงื่อนไขก่อนส่งคำขอ"}
                     </DialogDescription>
                 </DialogHeader>
 
@@ -87,7 +87,7 @@ export function LeaveRequestForm({
                         onSubmit={model.form.handleSubmit(isReview ? model.submit : model.goToReview, () => { if (isReview) model.backToEdit(); })}
                         className="flex min-h-0 flex-1 flex-col"
                     >
-                        <div className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] px-5 py-5 sm:px-6">
+                        <div className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] px-4 py-5 sm:px-6">
                             <div className="flex flex-col gap-5">
                                 <LeaveFormError message={model.errorMsg} takeFocus={model.reviewInvalidated} />
                                 {isReview ? <LeaveRequestReview model={model} /> : null}
@@ -98,7 +98,7 @@ export function LeaveRequestForm({
                             </div>
                         </div>
                         <Separator />
-                        <DialogFooter className="shrink-0 gap-2 px-5 py-4 sm:px-6">
+                        <DialogFooter className="grid shrink-0 grid-cols-[0.8fr_1.2fr] gap-2 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:flex sm:px-6 sm:pb-3">
                             {isReview ? (
                                 <Button
                                     type="button"
