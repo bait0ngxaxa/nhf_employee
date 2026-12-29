@@ -69,6 +69,8 @@ export type LeaveCarryCreditPreview = {
     effectiveEntitlementBeforeDays: number;
     /** Effective entitlement if this credit (new or corrected) is saved. */
     effectiveEntitlementAfterDays: number;
+    /** Days this credit adds after the yearly maximum; less than requested when it is cut. */
+    addedDays: number;
 };
 
 /**
@@ -188,8 +190,9 @@ export async function previewLeaveCarryCredit(
             },
         }),
     ]);
+    const otherCredits = credits.filter((credit) => credit.leaveType !== query.leaveType);
     const proposedCredits = [
-        ...credits.filter((credit) => credit.leaveType !== query.leaveType),
+        ...otherCredits,
         { leaveType: query.leaveType, year, halfDays: daysToHalfDays(query.days) },
     ];
     const effectiveFor = (input: typeof credits): number => {
@@ -200,6 +203,7 @@ export async function previewLeaveCarryCredit(
         }
         return quota.effectiveTotalDays;
     };
+    const proposedEntitlementDays = effectiveFor(proposedCredits);
     // A past-year credit cannot be corrected, so it stays in the proposal unchanged.
     const isPastYearCredit = existing !== null && existing.year !== year;
 
@@ -213,6 +217,7 @@ export async function previewLeaveCarryCredit(
         effectiveEntitlementBeforeDays: effectiveFor(credits),
         effectiveEntitlementAfterDays: isPastYearCredit
             ? effectiveFor(credits)
-            : effectiveFor(proposedCredits),
+            : proposedEntitlementDays,
+        addedDays: proposedEntitlementDays - effectiveFor(otherCredits),
     };
 }

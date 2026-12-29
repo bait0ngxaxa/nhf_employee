@@ -141,6 +141,9 @@ describe("LIFF Leave mobile components", () => {
         expect(screen.getByText("ลาพักร้อน")).toBeInTheDocument();
         expect(screen.getByLabelText("ใช้แล้ว 3 จาก 10 วัน")).toBeInTheDocument();
         expect(screen.queryByText(/ยอดสะสมเดิม/)).not.toBeInTheDocument();
+        expect(screen.getAllByText("สิทธิรวมสูงสุด 20 วัน")).toHaveLength(1);
+        expect(within(screen.getByText("ลาพักร้อน").closest("article") ?? document.body)
+            .getByText("สิทธิรวมสูงสุด 20 วัน")).toBeInTheDocument();
     });
 
     it("shows the legacy carry credit line with Dashboard parity", () => {

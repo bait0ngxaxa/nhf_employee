@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import useSWR from "swr";
 
+import { CARRY_CREDIT_LEAVE_TYPES } from "../../../domain/carry-credit";
 import {
     fetchLeaveCarryCreditOverview,
     type LeaveCarryCreditEmployeeOption,
@@ -10,7 +11,6 @@ import {
 
 export const LEAVE_CARRY_CREDIT_OVERVIEW_KEY = "leave-carry-credit-overview";
 const CARRY_CREDIT_EMPLOYEES_PER_PAGE = 25;
-const CARRY_CREDIT_TYPE_COUNT = 2;
 
 export type LeaveCarryCreditDialogTarget =
     | { mode: "grant"; employee: LeaveCarryCreditEmployeeOption }
@@ -111,7 +111,10 @@ export function useLeaveCarryCreditModel(): LeaveCarryCreditModel {
         pagedEmployees,
         credits,
         getEmployeeCredits,
-        hasAllCreditTypes: (employeeId) => getEmployeeCredits(employeeId).length >= CARRY_CREDIT_TYPE_COUNT,
+        hasAllCreditTypes: (employeeId) => {
+            const recorded = new Set<string>(getEmployeeCredits(employeeId).map(({ leaveType }) => leaveType));
+            return CARRY_CREDIT_LEAVE_TYPES.every((leaveType) => recorded.has(leaveType));
+        },
         dialogTarget,
         openGrant: (employee) => setDialogTarget({ mode: "grant", employee }),
         openEdit: (credit) => setDialogTarget({ mode: "edit", credit }),

@@ -70,8 +70,8 @@ export function LeaveCarryCreditManagement(): ReactElement {
                         <div className="min-w-0">
                             <CardTitle className="text-lg text-content-heading">เพิ่มยอดลาสะสมเดิม</CardTitle>
                             <p className="mt-1 max-w-prose text-sm text-content-secondary">
-                                สำหรับวันลากิจหรือลาพักร้อนที่พนักงานยังเหลือจากก่อนใช้ระบบ หลัง HR ตรวจสอบหลักฐานแล้ว
-                                เพิ่มได้หนึ่งรายการต่อพนักงานต่อประเภทการลา
+                                สำหรับวันลาพักร้อนที่พนักงานยังเหลือจากก่อนใช้ระบบ หลัง HR ตรวจสอบหลักฐานแล้ว
+                                เพิ่มได้หนึ่งรายการต่อพนักงาน
                             </p>
                         </div>
                         {model.year ? (
@@ -195,10 +195,10 @@ function EmployeeRow({
                 className="shrink-0"
                 disabled={isComplete}
                 onClick={() => onGrant(employee)}
-                aria-label={isComplete ? `${employee.name} มียอดลาสะสมเดิมครบทุกประเภทแล้ว` : `เพิ่มยอดลาสะสมเดิมให้ ${employee.name}`}
+                aria-label={isComplete ? `${employee.name} มียอดลาสะสมเดิมแล้ว` : `เพิ่มยอดลาสะสมเดิมให้ ${employee.name}`}
             >
                 <Plus className="h-4 w-4" aria-hidden="true" />
-                {isComplete ? "เพิ่มครบแล้ว" : "เพิ่มยอด"}
+                {isComplete ? "เพิ่มแล้ว" : "เพิ่มยอด"}
             </Button>
         </li>
     );
@@ -216,7 +216,7 @@ function RecordedCredits({
             <CardHeader className="pb-3">
                 <CardTitle className="text-lg text-content-heading">รายการที่บันทึกแล้ว</CardTitle>
                 <p className="mt-1 text-sm text-content-secondary">
-                    แก้ไขได้เฉพาะรายการของปีการลาปัจจุบัน รายการของปีที่ผ่านมาอ่านอย่างเดียว และไม่มีการลบ
+                    แก้ไขได้เฉพาะรายการลาพักร้อนของปีการลาปัจจุบัน รายการอื่นอ่านอย่างเดียว และไม่มีการลบ
                 </p>
             </CardHeader>
             <CardContent>

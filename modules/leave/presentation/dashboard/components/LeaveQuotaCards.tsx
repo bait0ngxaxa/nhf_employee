@@ -1,6 +1,7 @@
 import { Card, CardContent } from "@/components/ui/card";
 import type { LeaveQuotaBalance } from "../hooks/useLeaveProfile";
 import { cn } from "@/lib/ui/utils";
+import { MAX_VACATION_ENTITLEMENT_DAYS } from "../../../domain/constants";
 
 interface LeaveQuotaCardsProps {
     sickQuota: LeaveQuotaBalance;
@@ -121,6 +122,7 @@ export function LeaveQuotaCards({ sickQuota, personalQuota, vacationQuota }: Lea
                 used={sickQuota.usedDays}
                 total={sickQuota.effectiveTotalDays}
                 annualTotal={sickQuota.totalDays}
+                carryBalance={getCarriedDebt(sickQuota)}
                 note="สิทธิประจำปี"
                 theme={{
                     valueColor: "text-content-strong",
@@ -133,9 +135,8 @@ export function LeaveQuotaCards({ sickQuota, personalQuota, vacationQuota }: Lea
                 used={personalQuota.usedDays}
                 total={personalQuota.effectiveTotalDays}
                 annualTotal={personalQuota.totalDays}
-                carryBalance={personalQuota.carryBalanceDays}
-                carryCredit={personalQuota.carryCreditDays}
-                note="สิทธิรวมหลังยอดยกมา"
+                carryBalance={getCarriedDebt(personalQuota)}
+                note="สิทธิประจำปี"
                 theme={{
                     valueColor: "text-content-strong",
                     barColor: "bg-module-leave-solid",
@@ -149,7 +150,7 @@ export function LeaveQuotaCards({ sickQuota, personalQuota, vacationQuota }: Lea
                 annualTotal={vacationQuota.totalDays}
                 carryBalance={vacationQuota.carryBalanceDays}
                 carryCredit={vacationQuota.carryCreditDays}
-                note="สิทธิรวมหลังยอดยกมา"
+                note={`สิทธิรวมหลังยอดยกมา สูงสุด ${MAX_VACATION_ENTITLEMENT_DAYS} วัน`}
                 theme={{
                     valueColor: "text-content-strong",
                     barColor: "bg-module-leave-solid",
@@ -157,6 +158,11 @@ export function LeaveQuotaCards({ sickQuota, personalQuota, vacationQuota }: Lea
             />
         </div>
     );
+}
+
+/** Sick and personal leave carry only debt, so there is nothing to show otherwise. */
+function getCarriedDebt({ carryBalanceDays }: LeaveQuotaBalance): number | undefined {
+    return carryBalanceDays < 0 ? carryBalanceDays : undefined;
 }
 
 function getQuotaProgress(used: number, total: number): number {

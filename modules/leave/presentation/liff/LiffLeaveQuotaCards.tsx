@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
 
+import { MAX_VACATION_ENTITLEMENT_DAYS } from "../../domain/constants";
 import type { LiffLeaveQuotaSummary, LeaveTypeValue } from "../types";
 import { cn } from "@/lib/ui/utils";
 
@@ -91,6 +92,11 @@ function QuotaCard({
             {carryCredit > 0 ? (
                 <p className="mt-0.5 text-xs font-medium leading-4 text-content-muted">
                     รวมยอดสะสมเดิม +{formatLeaveDays(carryCredit)} วัน
+                </p>
+            ) : null}
+            {type === "VACATION" ? (
+                <p className="mt-0.5 text-xs font-medium leading-4 text-content-muted">
+                    สิทธิรวมสูงสุด {`${MAX_VACATION_ENTITLEMENT_DAYS}\u00a0วัน`}
                 </p>
             ) : null}
         </article>

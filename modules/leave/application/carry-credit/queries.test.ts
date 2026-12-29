@@ -4,7 +4,7 @@ import type { PrismaClient } from "@prisma/client";
 
 import { prisma } from "@/lib/db/prisma";
 
-import { getLeaveCarryCreditOverview } from "./queries";
+import { getLeaveCarryCreditOverview, previewLeaveCarryCredit } from "./queries";
 
 vi.mock("@/lib/db/prisma", () => ({
     prisma: mockDeep<PrismaClient>(),
@@ -114,7 +114,9 @@ describe("getLeaveCarryCreditOverview", () => {
             where: { id: { in: [10, 11, 12] } },
             select: { id: true, name: true },
         });
-        expect(overview.credits[1]).toMatchObject({ revisions: [], createdByName: null });
+        expect(overview.credits[1]).toMatchObject({
+            leaveType: "PERSONAL", days: 4.5, isEditable: false, revisions: [], createdByName: null,
+        });
     });
 
     it("skips the user lookup when there are no credits", async () => {
@@ -124,5 +126,46 @@ describe("getLeaveCarryCreditOverview", () => {
 
         expect(prismaMock.user.findMany).not.toHaveBeenCalled();
         expect(overview).toEqual({ year: 2027, employees: [], credits: [] });
+    });
+});
+
+describe("previewLeaveCarryCredit", () => {
+    beforeEach(() => {
+        prismaMock.employee.findUnique.mockResolvedValue({
+            id: 42, firstName: "สมชาย", lastName: "ใจดี", nickname: null, status: "ACTIVE", deletedAt: null,
+            hireDate: new Date("2015-06-01T00:00:00.000Z"), createdAt: new Date("2026-12-01T00:00:00.000Z"),
+        } as never);
+        prismaMock.leaveQuota.findMany.mockResolvedValue([]);
+        prismaMock.leaveCarryCredit.findMany.mockResolvedValue([]);
+        prismaMock.leaveCarryCredit.findUnique.mockResolvedValue(null);
+    });
+
+    it.each([
+        // [year, requested days, before, after, added]
+        [2027, 5, 6, 11, 5],
+        [2027, 14, 6, 20, 14],
+        [2028, 14, 12, 20, 8],
+        [2030, 5, 20, 20, 0],
+    ])("in %i a %i-day credit moves the total from %i to %i and adds %i", async (year, days, before, after, added) => {
+        await expect(previewLeaveCarryCredit(
+            1, { employeeId: 42, leaveType: "VACATION", days }, new Date(`${year}-03-01T03:00:00.000Z`),
+        )).resolves.toMatchObject({
+            effectiveEntitlementBeforeDays: before,
+            effectiveEntitlementAfterDays: after,
+            addedDays: added,
+        });
+    });
+
+    it("counts only the corrected credit when the stored one is replaced", async () => {
+        prismaMock.leaveCarryCredit.findMany.mockResolvedValue([
+            { leaveType: "VACATION", year: 2028, halfDays: 10 },
+        ] as never);
+        prismaMock.leaveCarryCredit.findUnique.mockResolvedValue(storedCredit({ year: 2028, halfDays: 10 }) as never);
+
+        await expect(previewLeaveCarryCredit(
+            1, { employeeId: 42, leaveType: "VACATION", days: 10 }, new Date("2028-03-01T03:00:00.000Z"),
+        )).resolves.toMatchObject({
+            effectiveEntitlementBeforeDays: 17, effectiveEntitlementAfterDays: 20, addedDays: 8,
+        });
     });
 });

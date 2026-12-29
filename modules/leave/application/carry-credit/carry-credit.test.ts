@@ -258,6 +258,7 @@ describe("grantLeaveCarryCredit", () => {
         ["a removed referenceNo field (strict schema)", { referenceNo: "HR-2027-001" }],
         ["a non half-day step", { days: 1.25 }],
         ["zero days", { days: 0 }],
+        ["more than 14 days", { days: 14.5 }],
         ["sick leave", { leaveType: "SICK" }],
         ["personal leave", { leaveType: "PERSONAL" }],
         ["a too-short reason", { reason: "ok" }],

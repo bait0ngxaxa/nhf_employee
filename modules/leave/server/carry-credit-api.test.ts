@@ -97,6 +97,7 @@ describe("POST /api/leave/carry-credits", () => {
 
     it.each([
         ["a non half-day step", { ...validGrant, days: 1.3 }, "เพิ่มทีละครึ่งวัน"],
+        ["more than the 14-day maximum", { ...validGrant, days: 14.5 }, "ไม่เกิน 14 วัน"],
         ["a removed referenceNo field (strict schema)", { ...validGrant, referenceNo: "HR-2027-001" }, null],
         ["a client-supplied year", { ...validGrant, year: 2020 }, null],
         ["sick leave", { ...validGrant, leaveType: "SICK" }, "เฉพาะลาพักร้อน"],
