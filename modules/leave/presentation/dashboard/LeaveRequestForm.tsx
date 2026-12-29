@@ -84,7 +84,7 @@ export function LeaveRequestForm({
 
                 <Form {...model.form}>
                     <form
-                        onSubmit={model.form.handleSubmit(isReview ? model.submit : model.goToReview, () => { if (isReview) model.backToEdit(); })}
+                        onSubmit={model.form.handleSubmit(isReview ? model.submit : model.goToReview, model.handleInvalid)}
                         className="flex min-h-0 flex-1 flex-col"
                     >
                         <div className="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none] px-4 py-5 sm:px-6">

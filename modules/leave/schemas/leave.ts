@@ -6,7 +6,7 @@ import {
   isWithinEmergencyBackdateWindow,
 } from "@/modules/leave/domain/utils";
 
-const LEAVE_VALIDATION_MESSAGES = {
+export const LEAVE_VALIDATION_MESSAGES = {
   crossYearRequest: "ไม่สามารถลาข้ามปีได้ กรุณาแยกคำขอเป็นคนละปี",
   rejectReasonRequired: "กรุณาระบุเหตุผลในการไม่อนุมัติ",
   emergencyReasonRequired: "กรุณาระบุเหตุผลในการลาย้อนหลัง",

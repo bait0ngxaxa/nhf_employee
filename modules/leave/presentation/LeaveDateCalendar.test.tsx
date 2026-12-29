@@ -236,19 +236,19 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         const month = screen.getByRole("combobox", { name: "เลือกเดือน" });
         const year = screen.getByRole("combobox", { name: "เลือกปี พ.ศ." });
         expect(within(month).getByRole("option", { name: "มกราคม" })).toHaveValue("0");
-        expect(within(year).getByRole("option", { name: "2572" })).toHaveValue("2029");
+        expect(within(year).getAllByRole("option").map((option) => option.textContent)).toEqual(["2569", "2570", "2571"]);
         fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
         chooseLeaveDate("2026-11-06");
         fireEvent.change(month, { target: { value: "11" } });
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2026-12");
-        fireEvent.change(year, { target: { value: "2029" } });
-        expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2029-12");
+        fireEvent.change(year, { target: { value: "2028" } });
+        expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2028-12");
         expect(slotButton("วันเริ่มต้น")).toHaveTextContent("ศ. 6 พ.ย.");
         expect(slotButton("วันสิ้นสุด")).toHaveTextContent("กำลังเลือก…");
         expect(screen.queryByText(/วันที่ในคำขอ:/)).toBeNull();
-        expect(screen.getByText(/ไม่มีข้อมูลวันหยุดอ้างอิงสำหรับปีนี้/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "เดือนถัดไป" })).toHaveAttribute("aria-disabled", "true");
         fireEvent.click(screen.getByRole("button", { name: "เดือนถัดไป" }));
-        expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2030-01");
+        expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2028-12");
         fireEvent.click(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" }));
         expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", "2026-11");
         expect(requestedLeaveDates()).toHaveTextContent("อา. 1 พ.ย. 2569");
@@ -366,7 +366,7 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(requestedLeaveDates()).toHaveTextContent("ศ. 6 พ.ย. – อ. 10 พ.ย. 2569 · ลา 3 วัน");
     });
 
-    it("rejects cross-year drafts while allowing navigation beyond supported reference years", async () => {
+    it("rejects cross-year drafts and never commits a day of a year without reference data", async () => {
         mount(); await screen.findByText(/รายการวันหยุดทั้งปี/); fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
         chooseLeaveDate("2026-12-31");
         vi.mocked(apiGet).mockResolvedValueOnce({ success: true, status: 200, requestId: "next",
@@ -377,12 +377,14 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         expect(screen.getByText(/ไม่สามารถลาข้ามปี/)).toBeInTheDocument();
         expect(screen.queryByText(/วันที่ในคำขอ:/)).toBeNull();
         expect(screen.getByRole("button", { name: "คืนค่าวันที่เดิม" })).toBeInTheDocument();
-        chooseLeaveDate("2029-01-01");
-        expect(screen.getByText(/ไม่มีข้อมูลวันหยุดอ้างอิงสำหรับปีนี้/)).toBeInTheDocument();
+        // The transport answers 2028 with the 2026 calendar, so that year has no usable data.
+        chooseLeaveDate("2028-01-04");
+        expect(await screen.findByText(/กรุณาเลือกปีที่มีข้อมูล/)).toBeInTheDocument();
+        expect(within(screen.getByRole("combobox", { name: "เลือกปี พ.ศ." })).queryByRole("option", { name: "2572" })).toBeNull();
         expect(vi.mocked(apiGet).mock.calls.every(([url]) => !String(url).includes("year=2029"))).toBe(true);
         fireEvent.click(screen.getByRole("button", { name: "วันเดียว" }));
-        chooseLeaveDate("2029-01-01");
-        expect(requestedLeaveDates()).not.toHaveTextContent("2572");
+        chooseLeaveDate("2028-01-04");
+        expect(requestedLeaveDates()).not.toHaveTextContent("2571");
     }, 20000);
 
     it.each([false, true])("blocks selection during unavailable/incomplete reference data (%s), with retry", async (incomplete) => {
@@ -410,6 +412,74 @@ describe.each(["dashboard", "liff"] as const)("%s primary date calendar", (chann
         const review = await screen.findByRole("group", { name: "ตรวจสอบคำขอลา" });
         expect(review).toHaveTextContent(period);
         expect(review).toHaveTextContent("29.5 วัน");
+    });
+
+    it.each([
+        ["2026-12-29T12:00:00+07:00", "2026-12", ["2569", "2570", "2571"]],
+        ["2027-01-03T12:00:00+07:00", "2026-12", ["2569", "2570", "2571", "2572"]],
+    ])("offers on %s only the months from %s that can be requested", async (now, first, years) => {
+        vi.setSystemTime(new Date(now));
+        vi.mocked(apiGet).mockImplementation(async (url) => {
+            const year = Number(new URL(String(url), "http://test").searchParams.get("year"));
+            return { success: true, status: 200, requestId: "year", data: { year, revision: `${year}`, events: [{ date: `${year}-01-01`, name: "ปีใหม่", classification: "public-holiday" }] } };
+        });
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        const year = screen.getByRole("combobox", { name: "เลือกปี พ.ศ." });
+        expect(within(year).getAllByRole("option").map((option) => option.textContent)).toEqual(years);
+        // January 2026 is not offered: the year jump stops at the first month.
+        fireEvent.change(year, { target: { value: "2026" } });
+        expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", first);
+        const previous = screen.getByRole("button", { name: "เดือนก่อนหน้า" });
+        expect(previous).toHaveAttribute("aria-disabled", "true");
+        fireEvent.click(previous);
+        expect(screen.getByRole("region", { name: "เลือกวันที่ลา" })).toHaveAttribute("data-calendar-month", first);
+    });
+
+    it.each([false, true])("refuses a day more than seven days ago with its reason and the first allowed day (multi-day: %s)", async (multiDay) => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        if (multiDay) fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
+        const requested = multiDay ? null : requestedLeaveDates().textContent;
+        chooseLeaveDate("2026-10-23");
+        const tooOld = screen.getByRole("button", { name: /^23 ตุลาคม/ });
+        expect(tooOld).toHaveAttribute("aria-disabled", "true");
+        expect(tooOld).toHaveAttribute("aria-pressed", "false");
+        expect(tooOld).toHaveAccessibleName("23 ตุลาคม 2569 · สามารถยื่นคำขอลาย้อนหลังได้ไม่เกิน 7 วัน");
+        const alert = within(tray()).getByRole("alert");
+        expect(alert).toHaveTextContent("ศ. 23 ต.ค. · สามารถยื่นคำขอลาย้อนหลังได้ไม่เกิน 7 วัน");
+        // Seven days before Sunday 1 November is Sunday 25 October.
+        fireEvent.click(within(alert).getByRole("button", { name: `${multiDay ? "เริ่ม" : "ใช้"} จ. 26 ต.ค.` }));
+        expect(within(tray()).queryByRole("alert")).toBeNull();
+        if (multiDay) {
+            expect(slotButton("วันเริ่มต้น")).toHaveTextContent("จ. 26 ต.ค.");
+            expect(slotButton("วันสิ้นสุด")).toHaveFocus();
+        } else {
+            expect(requestedLeaveDates().textContent).not.toBe(requested);
+            expect(requestedLeaveDates()).toHaveTextContent("จ. 26 ต.ค. 2569 · ลา 1 วัน");
+            expect(screen.getByLabelText("เหตุผลในการลาย้อนหลัง")).toBeInTheDocument();
+        }
+    });
+
+    it.each(["edit", "review"])("says why the form stays when midnight makes its date too old during %s", async (step) => {
+        mount(); await screen.findByText(/รายการวันหยุดทั้งปี/);
+        chooseLeaveDate("2026-10-26");
+        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
+        if (step === "review") {
+            fireEvent.change(screen.getByLabelText("เหตุผลในการลาย้อนหลัง"), { target: { value: "ป่วยกะทันหัน" } });
+            fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบคำขอ" }));
+            await screen.findByRole("group", { name: "ตรวจสอบคำขอลา" });
+        }
+        vi.setSystemTime(new Date("2026-11-02T17:01:00Z"));
+        const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+        fireEvent.click(screen.getByRole("button", { name: step === "review" ? "ยืนยันส่งคำขอลา" : "ตรวจสอบคำขอ" }));
+        const reason = await screen.findByText("สามารถยื่นคำขอลาย้อนหลังได้ไม่เกิน 7 วัน");
+        expect(tray()).toContainElement(reason);
+        expect(screen.queryByRole("group", { name: "ตรวจสอบคำขอลา" })).toBeNull();
+        expect(tray()).not.toHaveTextContent("ลา 1 วัน");
+        await waitFor(() => expect(scroll.mock.contexts).toContain(tray()));
+        expect(tray()).toContainElement(document.activeElement as HTMLElement);
+        chooseLeaveDate("2026-11-04");
+        await waitFor(() => expect(within(tray()).queryByText(/ไม่เกิน 7 วัน/)).toBeNull());
+        expect(requestedLeaveDates()).toHaveTextContent("พ. 4 พ.ย. 2569 · ลา 1 วัน");
     });
 
     it("shows backdated requirements only for dates in the request and clears them when corrected", async () => {

@@ -102,7 +102,7 @@ export function LiffLeaveRequestForm({
 
                 <Form {...model.form}>
                     <form
-                        onSubmit={model.form.handleSubmit(isReview ? model.submit : model.goToReview, () => { if (isReview) model.backToEdit(); })}
+                        onSubmit={model.form.handleSubmit(isReview ? model.submit : model.goToReview, model.handleInvalid)}
                         className="flex min-h-0 flex-1 flex-col bg-surface-subtle"
                     >
                         <SheetScrollArea className="relative scroll-pb-6 px-4 py-5 [overflow-anchor:none]">

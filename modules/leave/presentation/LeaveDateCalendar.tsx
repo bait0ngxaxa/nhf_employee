@@ -12,7 +12,9 @@ import { HolidayReferenceClientError } from "./holiday-reference-client";
 import { AnnualHolidayOverview } from "./HolidayDetails";
 import { formatCalendarDate, holidayDisplayName, HOLIDAY_LABELS, THAI_WEEKDAYS } from "./holiday-display";
 import { LeaveDateTray, LeavePeriodField } from "./LeaveDateTray";
+import { getRequestableMonths, isTooOldLeaveDate } from "./leave-date-selection";
 import type { HolidayReferenceEvent } from "../schemas/holiday-reference";
+import { LEAVE_VALIDATION_MESSAGES } from "../schemas/leave";
 
 type Model = ReturnType<typeof useLeaveRequestFormModel>;
 type DayMark = "rejected" | "start" | "end" | "middle" | "preview_middle" | "preview_end" | "weekend";
@@ -44,6 +46,8 @@ export function LeaveDateCalendar({ model }: { model: Model }): ReactElement {
     const events = !error ? data?.events ?? [] : [];
     const byDate = new Map<string, typeof events>();
     for (const event of events) byDate.set(event.date, [...(byDate.get(event.date) ?? []), event]);
+    const today = dateKey(new Date());
+    const requestable = getRequestableMonths(today);
     const { start, end } = model.draftDates;
     const { hoverDate } = model;
     const rejectedDate = model.dateRejection?.date;
@@ -65,7 +69,7 @@ export function LeaveDateCalendar({ model }: { model: Model }): ReactElement {
     }, [rejectedDate, lastPicked]);
 
     const inRange = (key: string): boolean => !!end && key >= start && key <= end;
-    const isBlocked = (key: string): boolean => !publicDates || !key.startsWith(year + "-") || publicDates.has(key) || !isWeekday(key);
+    const isBlocked = (key: string): boolean => !publicDates || !key.startsWith(year + "-") || publicDates.has(key) || !isWeekday(key) || isTooOldLeaveDate(key, today);
     // Only a lone start is both edges, so each day has one background and no class order to rely on.
     const hasMark = (mark: DayMark) => (date: Date): boolean => {
         const key = dateKey(date);
@@ -95,8 +99,8 @@ export function LeaveDateCalendar({ model }: { model: Model }): ReactElement {
                 onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) model.setHoverDate(null); }}>
                 <DayPicker locale={th} weekStartsOn={0} timeZone={LEAVE_BUSINESS_TIME_ZONE} month={month}
                     captionLayout="dropdown"
-                    startMonth={new TZDate(year - 100, 0, 1, LEAVE_BUSINESS_TIME_ZONE)}
-                    endMonth={new TZDate(year + 100, 11, 1, LEAVE_BUSINESS_TIME_ZONE)}
+                    startMonth={toCalendarDate(`${requestable.first}-01`)}
+                    endMonth={toCalendarDate(`${requestable.last}-01`)}
                     onMonthChange={(next) => { setMonth(next); model.setCalendarYear(Number(dateKey(next).slice(0, 4))); }} navLayout="around"
                     disabled={model.isSubmitting}
                     onDayClick={(date, modifiers) => {
@@ -111,7 +115,7 @@ export function LeaveDateCalendar({ model }: { model: Model }): ReactElement {
                         preview_middle: hasMark("preview_middle"), preview_end: hasMark("preview_end"),
                         rejected: hasMark("rejected"), weekend: hasMark("weekend"),
                         unavailable: (date) => isBlocked(dateKey(date)),
-                        // Weekends and holidays keep the quiet colour unless a mark gives them its own.
+                        // Days that cannot be picked keep the quiet colour unless a mark gives them its own.
                         muted: (date) => isBlocked(dateKey(date)) && dateKey(date) !== rejectedDate && dateKey(date) !== start && dateKey(date) !== end,
                     }}
                     modifiersClassNames={{
@@ -123,7 +127,7 @@ export function LeaveDateCalendar({ model }: { model: Model }): ReactElement {
                     formatters={{ formatCaption: (date) => formatCalendarDate(dateKey(date), true), formatYearDropdown: (date) => String(Number(dateKey(date).slice(0, 4)) + 543), formatWeekdayName: (date) => THAI_WEEKDAYS[date.getDay()] }}
                     labels={{ labelPrevious: () => "เดือนก่อนหน้า", labelNext: () => "เดือนถัดไป", labelGrid: (date) => formatCalendarDate(dateKey(date), true),
                         labelMonthDropdown: () => "เลือกเดือน", labelYearDropdown: () => "เลือกปี พ.ศ.",
-                        labelDayButton: (date) => describeDay(dateKey(date), byDate.get(dateKey(date)) ?? [], isBlocked(dateKey(date))) }}
+                        labelDayButton: (date) => describeDay(dateKey(date), byDate.get(dateKey(date)) ?? [], isBlocked(dateKey(date)), isTooOldLeaveDate(dateKey(date), today)) }}
                     classNames={{ root: "w-full", months: "w-full", month: "relative w-full", month_caption: "flex min-h-11 items-center justify-center px-11 font-semibold", caption_label: "text-sm sm:text-base", dropdowns: "flex min-w-0 items-center justify-center gap-1", nav: "flex justify-between", button_previous: "absolute left-0 top-0 size-11 rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring", button_next: "absolute right-0 top-0 size-11 rounded-md hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring", chevron: "mx-auto size-5 fill-current", month_grid: "w-full table-fixed border-collapse text-center text-sm", weekday: "h-9 text-xs font-medium text-muted-foreground", day: "p-0 text-center",
                         // The scroll margin keeps a keyboard-focused day clear of the tallest ordinary sticky tray.
                         day_button: "relative flex min-h-11 w-full flex-col items-center justify-center rounded-md hover:ring-1 hover:ring-ring focus-visible:scroll-mb-44 @xl:focus-visible:scroll-mb-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50", today: "font-bold underline underline-offset-4" }}
@@ -153,12 +157,12 @@ export function LeaveDateCalendar({ model }: { model: Model }): ReactElement {
 
 const CalendarEvents = createContext(new Map<string, readonly HolidayReferenceEvent[]>());
 
-function describeDay(key: string, events: readonly HolidayReferenceEvent[], blocked: boolean): string {
+function describeDay(key: string, events: readonly HolidayReferenceEvent[], blocked: boolean, tooOld: boolean): string {
     return [
         formatCalendarDate(key),
         ...(isWeekday(key) ? [] : ["วันหยุดสุดสัปดาห์"]),
         ...events.map((event) => `${holidayDisplayName(event.name)} (${HOLIDAY_LABELS[event.classification]})`),
-        ...(blocked ? ["เลือกเป็นวันเริ่มต้นหรือสิ้นสุดไม่ได้ ลาคร่อมได้"] : []),
+        ...(tooOld ? [LEAVE_VALIDATION_MESSAGES.emergencyBackdateTooOld] : blocked ? ["เลือกเป็นวันเริ่มต้นหรือสิ้นสุดไม่ได้ ลาคร่อมได้"] : []),
     ].join(" · ");
 }
 

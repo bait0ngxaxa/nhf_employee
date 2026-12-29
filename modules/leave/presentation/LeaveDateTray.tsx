@@ -7,6 +7,7 @@ import { FormField, FormItem, FormMessage } from "@/components/ui/form";
 import { cn } from "@/lib/ui/utils";
 import type { LeaveDurationBreakdown } from "../domain/utils";
 import type { HolidayReferenceEvent } from "../schemas/holiday-reference";
+import { LEAVE_VALIDATION_MESSAGES } from "../schemas/leave";
 import type { useLeaveRequestFormModel } from "./dashboard/hooks/useLeaveRequestFormModel";
 import { describeCountedEvent, formatShortThaiDate, formatShortThaiRange, holidayDisplayName, listWeekdayHolidays } from "./holiday-display";
 import type { LeaveDateRejection, LeaveDateSlot } from "./leave-date-selection";
@@ -41,15 +42,16 @@ const PERIODS = [
 export function LeaveDateTray({ trayRef, model, events, lastPicked, onPick, onRestore }: LeaveDateTrayProps): ReactElement {
     const activeSlotRef = useRef<HTMLElement>(null);
     const [focusRequest, setFocusRequest] = useState(0);
-    const handled = useRef({ attention: model.datesAttention, focusRequest });
+    const handledFocusRequest = useRef(focusRequest);
+    const { takeDatesAttention } = model;
 
     useEffect(() => {
-        const previous = handled.current;
-        if (previous.attention === model.datesAttention && previous.focusRequest === focusRequest) return;
-        handled.current = { attention: model.datesAttention, focusRequest };
-        if (previous.attention !== model.datesAttention) trayRef.current?.scrollIntoView({ block: "end" });
+        const needsAttention = takeDatesAttention();
+        if (!needsAttention && handledFocusRequest.current === focusRequest) return;
+        handledFocusRequest.current = focusRequest;
+        if (needsAttention) trayRef.current?.scrollIntoView({ block: "end" });
         activeSlotRef.current?.focus({ preventScroll: true });
-    }, [trayRef, model.datesAttention, focusRequest]);
+    }, [trayRef, takeDatesAttention, focusRequest]);
 
     // For controls that disappear once used. Focus leaves the grid first: where a tap does not move
     // it, DayPicker would otherwise take it back to a day when the month changes.
@@ -194,7 +196,9 @@ function RejectionNotice({ rejection, events, disabled, onFix }: {
     const { date, slot, kind, suggestions } = rejection;
     const onDate = events.filter((event) => event.date === date);
     const holiday = onDate.find((event) => event.classification === "public-holiday") ?? onDate[0];
-    const reason = !holiday ? "วันหยุดสุดสัปดาห์"
+    const isTooOld = kind === "too-old";
+    const reason = isTooOld ? LEAVE_VALIDATION_MESSAGES.emergencyBackdateTooOld
+        : !holiday ? "วันหยุดสุดสัปดาห์"
         : holidayDisplayName(holiday.name) + (kind === "weekend" ? " (ตรงวันเสาร์–อาทิตย์)" : "");
     const subject = kind === "public-holiday" ? "วันหยุดนักขัตฤกษ์ " : "";
     return (
@@ -203,11 +207,11 @@ function RejectionNotice({ rejection, events, disabled, onFix }: {
                 <TriangleAlert className="mt-0.5 size-5 shrink-0 text-status-warning-icon" aria-hidden="true" />
                 <div className="min-w-0 space-y-1">
                     <p className="break-words text-sm font-bold leading-6 text-status-warning-strong">{formatShortThaiDate(date)} · {reason}</p>
-                    <p className="text-sm leading-6 text-content-body">
+                    {isTooOld ? null : <p className="text-sm leading-6 text-content-body">
                         {slot === "end"
                             ? `${subject}เลือกเป็นวันสิ้นสุดไม่ได้ · ลาคร่อมวันนี้ได้ โดยเลือกวันทำงานเป็นวันสิ้นสุด ระบบไม่นับวันหยุดเป็นวันลา`
                             : `${subject}เลือกเป็น${SLOT_LABELS[slot]}ไม่ได้ · กรุณาเลือกวันทำงาน (จันทร์–ศุกร์ที่ไม่ใช่วันหยุด)`}
-                    </p>
+                    </p>}
                 </div>
             </div>
             {suggestions.length ? (
@@ -246,11 +250,12 @@ function SelectionStatus({ model, events, lastPicked }: {
     }
     // The label would wrap the line on a phone; the check mark and the grid already say it visually.
     const committed = <><span className="sr-only">วันที่ในคำขอ: </span>{formatShortThaiRange(model.startDateValue, model.endDateValue)}</>;
-    if (model.hasPendingDates || !model.breakdown) {
+    if (model.hasPendingDates || !model.breakdown || model.requestDateError) {
+        const draftWarning = model.visibleCalendar.isLoading ? null : model.draftDateWarning;
+        const warning = draftWarning ?? (model.hasPendingDates ? null : model.requestDateError);
         return (
             <div className="text-sm leading-6">
-                {model.draftDateWarning && !model.visibleCalendar.isLoading
-                    ? <p className="font-medium text-status-danger-strong">{model.draftDateWarning}</p> : null}
+                {warning ? <p className="font-medium text-status-danger-strong">{warning}</p> : null}
                 {model.hasPendingDates ? null : <p className="text-content-muted">{committed}</p>}
             </div>
         );

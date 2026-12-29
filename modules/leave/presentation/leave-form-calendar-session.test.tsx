@@ -237,8 +237,9 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         publish(slow.promise, 2027);
         publish(calendar("M1", ["2028-01-04"], 2028), 2028);
         const year = screen.getByRole("combobox", { name: "เลือกปี พ.ศ." });
-        fireEvent.change(screen.getByRole("combobox", { name: "เลือกเดือน" }), { target: { value: "0" } });
+        // January 2026 is too old to be offered, so the year comes first.
         fireEvent.change(year, { target: { value: "2027" } });
+        fireEvent.change(screen.getByRole("combobox", { name: "เลือกเดือน" }), { target: { value: "0" } });
         fireEvent.click(day("2027-01-04"));
         expect(screen.getByTestId("leave-date-tray")).not.toHaveTextContent("4 ม.ค.");
         fireEvent.change(year, { target: { value: "2028" } });
