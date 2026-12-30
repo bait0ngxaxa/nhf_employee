@@ -5,6 +5,7 @@ import sharp from "sharp";
 
 import {
     LEAVE_ATTACHMENT_ACCEPTED_FORMATS,
+    SAFE_ATTACHMENT_FILENAME,
     LEAVE_ATTACHMENT_MAX_HEIGHT,
     LEAVE_ATTACHMENT_MAX_INPUT_PIXELS,
     LEAVE_ATTACHMENT_MAX_WIDTH,
@@ -17,7 +18,7 @@ import {
 
 const DEFAULT_PRIVATE_UPLOAD_ROOT = path.join(process.cwd(), ".uploads", "private");
 const SAFE_LEAVE_REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const SAFE_STORAGE_KEY = /^leave\/[A-Za-z0-9_-]{1,64}\/[a-f0-9]{32}\.webp$/;
+
 const ALLOWED_INPUT_FORMATS: ReadonlySet<string> = new Set(
     LEAVE_ATTACHMENT_ACCEPTED_FORMATS,
 );
@@ -37,7 +38,7 @@ export interface LeaveAttachmentSource {
 export interface StoredLeaveAttachment {
     storageKey: string;
     originalName: string;
-    contentType: "image/webp";
+    contentType: "image/webp" | "application/pdf";
     contentSha256: string;
     sizeBytes: number;
     width: number;
@@ -60,7 +61,9 @@ function validateLeaveRequestId(leaveRequestId: string): void {
 }
 
 function resolveStoragePath(rootDirectory: string, storageKey: string): string {
-    if (!SAFE_STORAGE_KEY.test(storageKey)) {
+    const [folder, requestId, filename, ...extra] = storageKey.split("/");
+    if (folder !== "leave" || !requestId || !SAFE_LEAVE_REQUEST_ID.test(requestId) ||
+        !filename || !SAFE_ATTACHMENT_FILENAME.test(filename) || extra.length) {
         throw new LeaveAttachmentValidationError("รหัสจัดเก็บไฟล์ไม่ถูกต้อง");
     }
 
@@ -74,6 +77,7 @@ function resolveStoragePath(rootDirectory: string, storageKey: string): string {
 }
 
 async function transformFile(file: LeaveAttachmentSource): Promise<{
+    contentType: StoredLeaveAttachment["contentType"];
     data: Buffer;
     contentSha256: string;
     width: number;
@@ -81,6 +85,22 @@ async function transformFile(file: LeaveAttachmentSource): Promise<{
 }> {
     try {
         const sourceBuffer = Buffer.from(await file.arrayBuffer());
+        const hasPdfHeader = sourceBuffer.subarray(0, 1024).includes("%PDF-");
+        if (file.type === "application/pdf") {
+            if (!hasPdfHeader) {
+                throw new LeaveAttachmentValidationError(`ไฟล์ "${file.name}" ไม่ใช่ PDF ที่ถูกต้อง`);
+            }
+            return {
+                data: sourceBuffer,
+                contentType: file.type,
+                contentSha256: createHash("sha256").update(sourceBuffer).digest("hex"),
+                width: 0,
+                height: 0,
+            };
+        }
+        if (hasPdfHeader) {
+            throw new LeaveAttachmentValidationError(`ไฟล์ "${file.name}" ไม่ใช่รูปภาพที่ถูกต้อง`);
+        }
         const metadataImage = sharp(sourceBuffer, {
             failOn: "warning",
             sequentialRead: true,
@@ -123,6 +143,7 @@ async function transformFile(file: LeaveAttachmentSource): Promise<{
 
         return {
             data: transformed.data,
+            contentType: "image/webp",
             contentSha256: createHash("sha256")
                 .update(transformed.data)
                 .digest("hex"),
@@ -140,8 +161,8 @@ async function transformFile(file: LeaveAttachmentSource): Promise<{
     }
 }
 
-function createStorageKey(leaveRequestId: string): string {
-    return `leave/${leaveRequestId}/${randomBytes(16).toString("hex")}.webp`;
+function createStorageKey(leaveRequestId: string, type: StoredLeaveAttachment["contentType"]): string {
+    return `leave/${leaveRequestId}/${randomBytes(16).toString("hex")}.${type === "application/pdf" ? "pdf" : "webp"}`;
 }
 
 export function createLeaveAttachmentStorage(
@@ -158,7 +179,7 @@ export function createLeaveAttachmentStorage(
         try {
             for (const file of input.files) {
                 const transformed = await transformFile(file);
-                const storageKey = createStorageKey(input.leaveRequestId);
+                const storageKey = createStorageKey(input.leaveRequestId, transformed.contentType);
                 const targetPath = resolveStoragePath(rootDirectory, storageKey);
                 await mkdir(path.dirname(targetPath), {
                     recursive: true,
@@ -171,7 +192,7 @@ export function createLeaveAttachmentStorage(
                 stored.push({
                     storageKey,
                     originalName: file.name,
-                    contentType: "image/webp",
+                    contentType: transformed.contentType,
                     contentSha256: transformed.contentSha256,
                     sizeBytes: transformed.data.byteLength,
                     width: transformed.width,

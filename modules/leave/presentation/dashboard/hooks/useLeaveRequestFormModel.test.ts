@@ -395,14 +395,14 @@ describe("useLeaveRequestFormModel", () => {
         act(() => {
             result.current.addAttachments([
                 new File(["document"], "proof.pdf", {
-                    type: "application/pdf",
+                    type: "application/msword",
                 }),
             ]);
         });
 
         expect(result.current.attachments).toEqual([]);
         expect(result.current.attachmentError).toBe(
-            "รองรับเฉพาะไฟล์ JPG, PNG และ WEBP",
+            "รองรับเฉพาะไฟล์ JPG, PNG, WEBP และ PDF",
         );
     });
 
@@ -421,7 +421,7 @@ describe("useLeaveRequestFormModel", () => {
 
         expect(result.current.attachments).toEqual([]);
         expect(result.current.attachmentError).toBe(
-            "ไฟล์รูปภาพแต่ละไฟล์ต้องมีขนาดไม่เกิน 8 MB",
+            "ไฟล์แต่ละไฟล์ต้องมีขนาดไม่เกิน 8 MB",
         );
     });
 
@@ -444,7 +444,7 @@ describe("useLeaveRequestFormModel", () => {
 
         expect(result.current.attachments).toEqual([]);
         expect(result.current.attachmentError).toBe(
-            "ไฟล์รูปภาพรวมต้องมีขนาดไม่เกิน 20 MB",
+            "ไฟล์รวมต้องมีขนาดไม่เกิน 20 MB",
         );
     });
 

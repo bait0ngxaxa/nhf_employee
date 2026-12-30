@@ -42,7 +42,7 @@ export function validateLeaveAttachments(
             )
         ) {
             throw new LeaveAttachmentValidationError(
-                "รองรับเฉพาะไฟล์ JPG, PNG และ WEBP",
+                "รองรับเฉพาะไฟล์ JPG, PNG, WEBP และ PDF",
             );
         }
         if (!Number.isSafeInteger(file.size) || file.size < 0) {
@@ -50,7 +50,7 @@ export function validateLeaveAttachments(
         }
         if (file.size > LEAVE_ATTACHMENT_MAX_BYTES) {
             throw new LeaveAttachmentValidationError(
-                `ไฟล์รูปภาพแต่ละไฟล์ต้องมีขนาดไม่เกิน ${LEAVE_ATTACHMENT_MAX_MB} MB`,
+                `ไฟล์แต่ละไฟล์ต้องมีขนาดไม่เกิน ${LEAVE_ATTACHMENT_MAX_MB} MB`,
             );
         }
         totalBytes += file.size;
@@ -58,7 +58,7 @@ export function validateLeaveAttachments(
 
     if (totalBytes > LEAVE_ATTACHMENT_MAX_TOTAL_BYTES) {
         throw new LeaveAttachmentValidationError(
-            `ไฟล์รูปภาพรวมต้องมีขนาดไม่เกิน ${LEAVE_ATTACHMENT_MAX_TOTAL_MB} MB`,
+            `ไฟล์รวมต้องมีขนาดไม่เกิน ${LEAVE_ATTACHMENT_MAX_TOTAL_MB} MB`,
         );
     }
 }

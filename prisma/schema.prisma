@@ -875,6 +875,7 @@ model LeaveAttachment {
   originalName   String       @db.VarChar(255)
   contentType    String       @db.VarChar(64)
   sizeBytes      Int
+  /// PDF evidence uses 0 for both dimensions to preserve compatibility with required columns.
   width          Int
   height         Int
   createdAt      DateTime     @default(now())

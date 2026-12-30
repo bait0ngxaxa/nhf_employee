@@ -85,11 +85,12 @@ function mockAdmin(): void {
 function mockAttachment(
     employeeId: number = 10,
     approverId: number | null = 20,
+    contentType = "image/webp",
 ): void {
     vi.mocked(prisma.leaveAttachment.findFirst).mockResolvedValue({
         id: ATTACHMENT_ID,
         storageKey: STORAGE_KEY,
-        contentType: "image/webp",
+        contentType,
         leaveRequest: {
             employeeId,
             approverId,
@@ -233,6 +234,20 @@ describe("GET /api/leave/attachments/[attachmentId]", () => {
         expect(body).not.toContain(STORAGE_KEY);
         expect(body).not.toContain("private path");
         consoleError.mockRestore();
+    });
+
+    it.each(["application/pdf", "text/html"])("restricts attachment responses for %s", async (contentType) => {
+        mockWorkforce(10);
+        mockAttachment(10, 20, contentType);
+        const response = await getAttachment();
+        if (contentType === "text/html") {
+            expect(response.status).toBe(500);
+            return;
+        }
+        expect(response.headers.get("content-type")).toBe(contentType);
+        expect(response.headers.get("content-disposition")).toBe('attachment; filename="leave-attachment.pdf"');
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     });
 
     it("sets private inline response headers", async () => {

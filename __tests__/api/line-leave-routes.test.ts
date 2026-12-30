@@ -229,6 +229,23 @@ describe("LIFF Leave route adapters", () => {
         expect(body).not.toHaveProperty("exceptionApproverId");
     });
 
+    it.each(["application/pdf", "text/html"])("restricts attachment responses for %s", async (contentType) => {
+        mocks.getAuthorizedLeaveAttachment.mockResolvedValueOnce({ storageKey: "private/file.pdf", contentType });
+        mocks.readLeaveAttachment.mockResolvedValue(Buffer.from("pdf"));
+        const response = await getAttachment(
+            request("/api/line/leave/attachments/attachment_1"),
+            { params: Promise.resolve({ id: "attachment_1" }) },
+        );
+        if (contentType === "text/html") {
+            expect(response.status).toBe(500);
+            return;
+        }
+        expect(response.headers.get("content-type")).toBe(contentType);
+        expect(response.headers.get("content-disposition")).toBe('attachment; filename="leave-attachment.pdf"');
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
+        expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    });
+
     it("returns private attachment bytes only after participant authorization", async () => {
         mocks.getAuthorizedLeaveAttachment.mockResolvedValueOnce({
             storageKey: "private/leave.webp",

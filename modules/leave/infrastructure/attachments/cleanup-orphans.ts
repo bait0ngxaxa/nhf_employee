@@ -1,3 +1,4 @@
+import { SAFE_ATTACHMENT_FILENAME } from "./constants";
 import { readdir, lstat, rm } from "node:fs/promises";
 import type { Dirent, Stats } from "node:fs";
 import path from "node:path";
@@ -13,7 +14,7 @@ const DEFAULT_PRIVATE_UPLOAD_ROOT = path.join(
     "private",
 );
 const SAFE_LEAVE_REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
-const SAFE_ATTACHMENT_FILENAME = /^[a-f0-9]{32}\.webp$/;
+
 
 export interface LeaveAttachmentStorageKeyRepository {
     findMany(args: {

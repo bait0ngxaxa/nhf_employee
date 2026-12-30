@@ -1,3 +1,4 @@
+import { leaveAttachmentHeaders } from "@/modules/leave/infrastructure/attachments/headers";
 import { NextResponse } from "next/server";
 
 import { requireLiffWorkforceSession } from "@/modules/line";
@@ -42,18 +43,14 @@ export async function GET(
             auth.employeeId,
         );
         if (!attachment) return notFound();
-        if (attachment.contentType !== "image/webp") return serverError();
+        const headers = leaveAttachmentHeaders(attachment.contentType);
+        if (!headers) return serverError();
 
         try {
             const file = await readLeaveAttachment(attachment.storageKey);
             return new NextResponse(new Uint8Array(file), {
                 status: 200,
-                headers: {
-                    "Content-Type": "image/webp",
-                    "Content-Disposition": "inline",
-                    "Cache-Control": "private, no-store",
-                    "X-Content-Type-Options": "nosniff",
-                },
+                headers,
             });
         } catch (error) {
             if (getErrorCode(error) === "ENOENT") return notFound();

@@ -1,4 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { toLeaveAttachmentSummary } from "../../application/queries/attachment-summary";
+import { readdir, mkdtemp, rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -68,6 +69,44 @@ async function createCompressedImageWithDimensions(
 describe("private leave attachment storage", () => {
     let storageRoot: string;
 
+    it("preserves a maximum-size PDF and normalizes its dimensions", async () => {
+        const storage = createLeaveAttachmentStorage(storageRoot);
+        const bytes = Buffer.alloc(LEAVE_ATTACHMENT_MAX_BYTES);
+        bytes.write("%PDF-", 1019);
+        const file = createFile("proof.pdf", "application/pdf", bytes);
+        const [saved] = await storage.save({ leaveRequestId: "one", files: [file] });
+        if (!saved) throw new Error("Missing PDF");
+        expect(saved.storageKey).toMatch(/^leave\/one\/[a-f0-9]{32}\.pdf$/);
+        expect(saved).toMatchObject({
+            contentType: file.type, width: 0, height: 0,
+            contentSha256: createHash("sha256").update(bytes).digest("hex"),
+        });
+        expect((await storage.read(saved.storageKey)).equals(bytes)).toBe(true);
+        expect(toLeaveAttachmentSummary({ ...saved, id: "one" })).toMatchObject({
+            width: null, height: null,
+        });
+        await expect(storage.save({ leaveRequestId: "two", files: [
+            { ...file, size: file.size + 1 },
+        ] })).rejects.toThrow("8 MB");
+        await expect(storage.save({ leaveRequestId: "two", files: [
+            file, file, createFile("i.png", "image/png", bytes),
+        ] })).rejects.toThrow("20 MB");
+    });
+
+    it("checks PDF signatures, rejects swapped types and rolls back", async () => {
+        const storage = createLeaveAttachmentStorage(storageRoot);
+        const pdf = createFile("one.pdf", "application/pdf", Buffer.from("%PDF-1.7"));
+        for (const invalid of [
+            createFile("late.pdf", pdf.type, Buffer.from(" ".repeat(1024) + "%PDF-")),
+            createFile("fake.pdf", pdf.type, await createImage("png")),
+            { ...pdf, type: "image/png" },
+        ]) {
+            await expect(storage.save({ leaveRequestId: "one", files: [pdf, invalid] }))
+                .rejects.toThrow("ไม่ใช่");
+            expect(await readdir(path.join(storageRoot, "leave", "one"))).toEqual([]);
+        }
+    });
+
     beforeEach(async () => {
         storageRoot = await mkdtemp(path.join(tmpdir(), "leave-attachments-"));
     });
@@ -118,7 +157,7 @@ describe("private leave attachment storage", () => {
                 leaveRequestId: "leave-request-1",
                 files: [createFile("proof.gif", "image/gif", source)],
             }),
-        ).rejects.toThrow("รองรับเฉพาะไฟล์ JPG, PNG และ WEBP");
+        ).rejects.toThrow("รองรับเฉพาะไฟล์ JPG, PNG, WEBP และ PDF");
     });
 
     it.each([
@@ -162,7 +201,7 @@ describe("private leave attachment storage", () => {
                     ),
                 ],
             }),
-        ).rejects.toThrow("ไฟล์รูปภาพแต่ละไฟล์ต้องมีขนาดไม่เกิน 8 MB");
+        ).rejects.toThrow("ไฟล์แต่ละไฟล์ต้องมีขนาดไม่เกิน 8 MB");
     });
 
     it("rejects more files than the request limit", async () => {
@@ -188,7 +227,7 @@ describe("private leave attachment storage", () => {
 
         await expect(
             storage.save({ leaveRequestId: "leave-request-1", files }),
-        ).rejects.toThrow("ไฟล์รูปภาพรวมต้องมีขนาดไม่เกิน 20 MB");
+        ).rejects.toThrow("ไฟล์รวมต้องมีขนาดไม่เกิน 20 MB");
     });
 
     it("rejects a declared image that Sharp cannot decode", async () => {
