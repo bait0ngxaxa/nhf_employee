@@ -51,8 +51,9 @@ response `413` และ schema validation คงข้อความและ 
 
 ### Storage boundary และ permission
 
-- ไฟล์สุดท้ายอยู่ใต้ `.uploads/private/leave/<leaveRequestId>/<random-id>.webp`
-- client อ้างอิงเฉพาะ attachment ID และอ่านผ่าน `GET /api/leave/attachments/[attachmentId]` ซึ่งตรวจ session, owner, stored approver หรือ ADMIN ก่อนอ่านไฟล์
+- เก็บใน `.uploads/private/leave/<leaveRequestId>/` ด้วยชื่อสุ่ม hexadecimal 32 ตัว ภาพ JPG, PNG, WEBP ผ่านการย่อไม่เกิน 2400 px และบันทึกเป็น `.webp` คุณภาพ 88 ส่วน PDF ตรวจ `%PDF-` ภายใน 1,024 ไบต์แรกและเก็บ `.pdf` ตามต้นฉบับโดยไม่แปลงหรืออ่านโครงสร้าง ระบบไม่สแกนไวรัส
+- Dashboard และ LIFF ใช้ PDF.js เมื่อเปิดหรือเลือก PDF เท่านั้น `predev` และ `prebuild` คัดลอก legacy worker, wasm, cmaps, standard_fonts และ iccs ไปยัง `public/pdfjs/<version>/` ต้องให้บริการ `/pdfjs/` จาก origin เดียวกันโดยไม่ต้องมี session เพื่อให้ LIFF อ่านภาพสแกนได้ เส้นทางนี้มีเฉพาะไฟล์ไลบรารี
+- client อ้างอิงเฉพาะ attachment ID และอ่านผ่าน `GET /api/leave/attachments/[attachmentId]` หรือ `GET /api/line/leave/attachments/[id]` ซึ่งตรวจ session และสิทธิ์ผู้เกี่ยวข้องก่อนอ่านไฟล์
 - ห้ามสร้าง Nginx `alias`, static location หรือ public URL ให้ `.uploads/private`; proxy ได้เฉพาะ request ไปยัง Next.js route
 - สร้าง directory ก่อน start process และให้ owner/group เป็น user เดียวกับ Node.js/PM2 เช่น `app:app` พร้อม permission แบบจำกัด (ตัวอย่าง `0750` สำหรับ directory และ `0640` สำหรับไฟล์)
 - ห้ามรัน Node.js เป็น root และอย่าให้ user ของ Nginx มีสิทธิ์เขียน private directory โดยตรง
@@ -111,7 +112,7 @@ PM2/systemd ต้อง:
 
 server ใช้ `Content-Length` เป็นเพียง fast path แล้วอ่าน stream ของ multipart แบบจำกัดไม่เกิน 25 MB ก่อนสร้าง
 `FormData`; body ที่ไม่มีหรือมี `Content-Length` ไม่ถูกต้องจึงยังถูกปฏิเสธด้วย 413 โดยไม่พึ่ง header อย่างเดียว
-Next.js/undici ยัง buffer body ที่ถูกจำกัดแล้วใน memory ระหว่าง `formData()` และรองรับเฉพาะ JPG, PNG, WEBP
+Next.js/undici ยัง buffer body ที่ถูกจำกัดแล้วใน memory ระหว่าง `formData()` และรองรับ JPG, PNG, WEBP และ PDF รวมกัน
 จึงยังไม่ใช่ streaming multipart parser เต็มรูปแบบ: Nginx limit (เฉพาะ topology สำรอง ไม่มีใน production ปัจจุบัน), rate limit, จำนวนไฟล์สูงสุด 3, ขนาดไฟล์ 8 MB
 และขนาดรวม 20 MB ยังคงเป็น defense-in-depth และ deployment boundary ที่ต้องตรวจใน Phase 5B หากต้องรองรับ
 concurrent upload สูงมากให้ย้ายไป streaming/object storage ใน phase ถัดไป
@@ -151,7 +152,11 @@ permission/locking ที่สอดคล้องกันเท่านั�
 หากใช้หลายเครื่องโดยไม่มี shared disk ให้ย้าย service ไป object storage
 ที่มี private bucket และ authorization policy ก่อน scale out; แต่ shared disk อย่างเดียวไม่เพียงพอสำหรับ L2
 rate-limit state. ต้องออกแบบ shared atomic limiter, failure policy และ integration tests ก่อนเปิด cluster/multi-host;
-phase นี้ยังไม่รองรับ object storage หรือ PDF
+ยังไม่รองรับ object storage เมื่อย้อนกลับไปใช้รุ่นก่อนหน้า รายการคำขอที่มี PDF ยังแสดงได้ แต่เปิด PDF ไม่ได้ และการล้างไฟล์กำพร้ารุ่นเดิมจะข้าม `.pdf` ไม่ต้องเปลี่ยนข้อมูลหรือ schema
+
+### พื้นที่ดิสก์สำหรับหลักฐานการลา
+
+รูปภาพผ่านการย่อ แต่ PDF ไม่ลดขนาด ให้เผื่อกรณีแนบ PDF รวมสูงสุด 20 MB ต่อคำขอ ไฟล์ที่มีแถวในฐานข้อมูลไม่ถูกลบอัตโนมัติ ตรวจขนาดด้วย `du -sh .uploads/private/leave` และพื้นที่ว่างด้วย `df -h`
 
 Migration เพิ่ม `leave_attachments` เป็น additive และยังคง `LeaveRequest.attachmentUrl` เป็น legacy field อยู่ การ
 rollback application หลัง `migrate deploy` ให้รัน build รุ่นก่อนบน schema ที่มีตารางเพิ่มได้ (รุ่นก่อนจะไม่อ่านตารางนี้)
@@ -170,8 +175,7 @@ fixture/test ที่จำลองข้อมูลเดิมเท่า�
 
 ### Privacy, authorization และ observability
 
-attachment endpoint ใช้ `Cache-Control: private, no-store`, `Content-Disposition: inline` และ `X-Content-Type-Options:
-nosniff`; list APIs ส่งเฉพาะ summary และไม่ส่ง binary/storage key notification หรือ email/LINE ไม่แนบไฟล์
+attachment endpoint ใช้ `Cache-Control: private, no-store`, `X-Content-Type-Options: nosniff` ทั้งสองชนิด ภาพใช้ `image/webp` และ `Content-Disposition: inline` ส่วน PDF ใช้ `application/pdf` และ `Content-Disposition: attachment; filename="leave-attachment.pdf"` โดยไม่ใช้ชื่อเดิม list APIs ส่งเฉพาะ summary และไม่ส่ง binary/storage key notification หรือ email/LINE ไม่แนบไฟล์
 สำหรับ audit การสร้างคำขอที่เกี่ยวกับ attachment metadata จะเก็บเพียง leave request ID, actor, action, timestamp
 และ attachment count; audit action เดิมของ approval/cancel ยังรักษา status ตาม flow เดิม ห้าม log buffer, base64,
 original filename, storage key, absolute path หรือเนื้อหาเอกสาร
