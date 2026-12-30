@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import {
+    FileText,
     ImagePlus,
     ShieldCheck,
     Trash2,
@@ -14,8 +15,10 @@ import {
     type ChangeEvent,
 } from "react";
 
+import { checkPdf } from "../../pdf";
+import { validateLeaveAttachments } from "../../../schemas/attachments";
 import { Button } from "@/components/ui/button";
-import { LEAVE_ATTACHMENT_ACCEPTED_TYPES, LEAVE_ATTACHMENT_MAX_FILES, LEAVE_ATTACHMENT_MAX_MB, LEAVE_ATTACHMENT_MAX_TOTAL_MB } from "../../../infrastructure/attachments/constants";
+import { LEAVE_ATTACHMENT_IMAGE_TYPES, LEAVE_ATTACHMENT_MAX_FILES, LEAVE_ATTACHMENT_MAX_MB, LEAVE_ATTACHMENT_MAX_TOTAL_MB } from "../../../infrastructure/attachments/constants";
 
 interface LeaveEvidenceUploadFieldProps {
     attachments: readonly File[];
@@ -46,6 +49,48 @@ export function LeaveEvidenceUploadField({
     addAttachments,
     removeAttachment,
 }: LeaveEvidenceUploadFieldProps) {
+    const pdfInput = useRef<HTMLInputElement>(null);
+    const pending = useRef<AbortController | null>(null);
+    const [checking, setChecking] = useState(false);
+    const [pdfMessage, setPdfMessage] = useState("");
+
+    useEffect(() => () => pending.current?.abort(), [disabled]);
+
+    const handleFileChange = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
+        const files = Array.from(event.currentTarget.files ?? []);
+        event.currentTarget.value = "";
+        if (!files.length) return;
+        setPdfMessage("");
+        if (!files.some((file) => file.type === "application/pdf")) {
+            addAttachments(files);
+            return;
+        }
+        try {
+            validateLeaveAttachments([...attachments, ...files]);
+        } catch (error) {
+            if (error instanceof Error) setPdfMessage(error.message);
+            return;
+        }
+        const controller = new AbortController();
+        pending.current = controller;
+        setChecking(true);
+        for (const file of files) {
+            if (file.type !== "application/pdf") continue;
+            const message = await checkPdf(file, controller.signal);
+            if (controller.signal.aborted) {
+                setChecking(false);
+                return;
+            }
+            if (message) {
+                setPdfMessage(message);
+                setChecking(false);
+                return;
+            }
+        }
+        setChecking(false);
+        addAttachments(files);
+    };
+
     const inputId = useId();
     const descriptionId = useId();
     const errorId = useId();
@@ -65,6 +110,7 @@ export function LeaveEvidenceUploadField({
         }
 
         const nextPreviews = attachments.map((file) => {
+            if (file.type === "application/pdf") return { file, url: "" };
             const existingUrl = objectUrls.get(file);
             if (existingUrl) {
                 return { file, url: existingUrl };
@@ -87,16 +133,8 @@ export function LeaveEvidenceUploadField({
         [],
     );
 
-    const handleFileChange = (event: ChangeEvent<HTMLInputElement>): void => {
-        const files = Array.from(event.currentTarget.files ?? []);
-        if (files.length > 0) {
-            addAttachments(files);
-        }
-        event.currentTarget.value = "";
-    };
-
     const hasReachedLimit = attachments.length >= LEAVE_ATTACHMENT_MAX_FILES;
-    const pickerDisabled = disabled || hasReachedLimit;
+    const pickerDisabled = disabled || checking || hasReachedLimit;
     const describedBy = attachmentError
         ? `${descriptionId} ${errorId}`
         : descriptionId;
@@ -123,17 +161,22 @@ export function LeaveEvidenceUploadField({
                 className="rounded-xl border border-border bg-muted/30 p-3 sm:p-4"
                 aria-invalid={attachmentError ? true : undefined}
             >
+                <input ref={pdfInput} type="file" accept="application/pdf" multiple
+                    aria-label="เลือกไฟล์ PDF ประกอบคำขอลา" className="sr-only"
+                    disabled={pickerDisabled} onChange={(event) => void handleFileChange(event)} />
+                {checking && <p role="status">กำลังตรวจสอบไฟล์…</p>}
+                {pdfMessage && <p role="alert" className="text-sm text-destructive">{pdfMessage}</p>}
                 <input
                     ref={inputRef}
                     id={inputId}
                     type="file"
                     multiple
-                    accept={LEAVE_ATTACHMENT_ACCEPTED_TYPES.join(",")}
+                    accept={LEAVE_ATTACHMENT_IMAGE_TYPES.join(",")}
                     disabled={pickerDisabled}
                     aria-label="เลือกไฟล์รูปภาพประกอบคำขอลา"
                     aria-describedby={describedBy}
                     className="sr-only"
-                    onChange={handleFileChange}
+                    onChange={(event) => void handleFileChange(event)}
                 />
 
                 {previews.length > 0 ? (
@@ -144,14 +187,16 @@ export function LeaveEvidenceUploadField({
                                 className="min-w-0 overflow-hidden rounded-lg border border-border bg-background"
                             >
                                 <div className="relative aspect-[4/3] bg-muted">
-                                    <Image
+                                    {file.type === "application/pdf" ? (
+                                        <FileText aria-hidden="true" className="absolute inset-0 m-auto size-10" />
+                                    ) : <Image
                                         src={url}
                                         alt={`ตัวอย่างรูปภาพ ${file.name}`}
                                         fill
                                         sizes="(max-width: 640px) 100vw, 320px"
                                         unoptimized
                                         className="object-cover"
-                                    />
+                                    />}
                                 </div>
                                 <div className="flex items-center gap-2 p-3">
                                     <div className="min-w-0 flex-1">
@@ -169,7 +214,7 @@ export function LeaveEvidenceUploadField({
                                         type="button"
                                         variant="ghost"
                                         size="icon-sm"
-                                        disabled={disabled}
+                                        disabled={disabled || checking}
                                         aria-label={`ลบไฟล์แนบ ${file.name}`}
                                         onClick={() => removeAttachment(index)}
                                         className="text-destructive hover:bg-destructive/10 hover:text-destructive"
@@ -199,12 +244,16 @@ export function LeaveEvidenceUploadField({
                             ? "เพิ่มรูปภาพ"
                             : "เลือกรูปภาพ"}
                     </Button>
+                    <Button type="button" variant="outline" disabled={pickerDisabled}
+                        onClick={() => pdfInput.current?.click()} className="w-full sm:w-auto">
+                        <FileText aria-hidden="true" /> เลือก PDF
+                    </Button>
                     <p
                         id={descriptionId}
                         className="text-xs leading-5 text-muted-foreground"
                     >
-                        JPG, PNG หรือ WEBP ไม่เกิน {LEAVE_ATTACHMENT_MAX_MB} MB
-                        ต่อรูป และรวมไม่เกิน {LEAVE_ATTACHMENT_MAX_TOTAL_MB} MB
+                        JPG, PNG, WEBP หรือ PDF ไม่เกิน {LEAVE_ATTACHMENT_MAX_MB} MB
+                        ต่อไฟล์ และรวมไม่เกิน {LEAVE_ATTACHMENT_MAX_TOTAL_MB} MB
                     </p>
                 </div>
             </div>

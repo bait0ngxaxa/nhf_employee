@@ -257,7 +257,7 @@ function ApprovalCard({
             {item.attachments.length > 0 ? (
                 <p className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-content-muted">
                     <Paperclip className="size-3.5" aria-hidden="true" />
-                    หลักฐาน {item.attachments.length} รูป
+                    หลักฐาน {item.attachments.length} ไฟล์
                 </p>
             ) : null}
             <div className="mt-4 grid grid-cols-2 gap-2 border-t border-border-subtle pt-3">

@@ -122,6 +122,22 @@ describe("LeaveAttachmentViewerDialog", () => {
         Reflect.deleteProperty(URL, "revokeObjectURL");
     });
 
+    it("loads a PDF only when selected and offers a download", async () => {
+        const [first, second] = attachments;
+        if (!first || !second) throw new Error("Missing fixtures");
+        render(<LeaveAttachmentViewerDialog open onOpenChange={vi.fn()}
+            attachments={[first, { ...second, contentType: "application/pdf" }]} />);
+        await screen.findByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 2");
+        expect(fetchLeaveAttachmentImage).toHaveBeenCalledOnce();
+        vi.mocked(fetchLeaveAttachmentImage).mockResolvedValueOnce(
+            new Blob(["%PDF-"], { type: "application/pdf" }),
+        );
+        fireEvent.click(screen.getByRole("button", { name: "ดูไฟล์ถัดไป" }));
+        await waitFor(() => expect(screen.getByRole("link", { name: "ดาวน์โหลด PDF" }))
+            .toHaveAttribute("download", "leave-attachment.pdf"));
+        expect(screen.queryByText("เปิดไฟล์แนบในแท็บใหม่")).not.toBeInTheDocument();
+    });
+
     it("opens the first image with loading state and a private new-tab link", async () => {
         render(
             <LeaveAttachmentViewerDialog
@@ -137,7 +153,7 @@ describe("LeaveAttachmentViewerDialog", () => {
         expect(screen.getByText("กำลังโหลดไฟล์แนบ…")).toBeInTheDocument();
 
         expect(
-            await screen.findByAltText("ไฟล์แนบคำขอลา รูปที่ 1 จาก 2"),
+            await screen.findByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 2"),
         ).toBeInTheDocument();
         expect(
             screen.getByRole("link", { name: "เปิดไฟล์แนบในแท็บใหม่" })
@@ -146,6 +162,7 @@ describe("LeaveAttachmentViewerDialog", () => {
         expect(fetchLeaveAttachmentImage).toHaveBeenCalledWith(
             "attachment-1",
             expect.any(AbortSignal),
+            "image/webp",
         );
         await waitFor(() =>
             expect(screen.queryByText("กำลังโหลดไฟล์แนบ…")).not.toBeInTheDocument(),
@@ -161,20 +178,20 @@ describe("LeaveAttachmentViewerDialog", () => {
             />,
         );
 
-        await screen.findByAltText("ไฟล์แนบคำขอลา รูปที่ 1 จาก 2");
-        fireEvent.click(screen.getByRole("button", { name: "ดูรูปถัดไป" }));
+        await screen.findByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 2");
+        fireEvent.click(screen.getByRole("button", { name: "ดูไฟล์ถัดไป" }));
         expect(
-            await screen.findByAltText("ไฟล์แนบคำขอลา รูปที่ 2 จาก 2"),
+            await screen.findByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 2 จาก 2"),
         ).toBeInTheDocument();
 
         fireEvent.keyDown(document, { key: "ArrowLeft" });
         expect(
-            screen.getByAltText("ไฟล์แนบคำขอลา รูปที่ 1 จาก 2"),
+            screen.getByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 2"),
         ).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole("button", { name: "ดูไฟล์แนบรูปที่ 2" }));
+        fireEvent.click(screen.getByRole("button", { name: "ดูไฟล์แนบที่ 2" }));
         expect(
-            screen.getByAltText("ไฟล์แนบคำขอลา รูปที่ 2 จาก 2"),
+            screen.getByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 2 จาก 2"),
         ).toBeInTheDocument();
     });
 
@@ -187,7 +204,7 @@ describe("LeaveAttachmentViewerDialog", () => {
             />,
         );
 
-        await screen.findByAltText("ไฟล์แนบคำขอลา รูปที่ 1 จาก 3");
+        await screen.findByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 3");
         await waitFor(() =>
             expect(fetchLeaveAttachmentImage).toHaveBeenCalledTimes(2),
         );
@@ -195,14 +212,15 @@ describe("LeaveAttachmentViewerDialog", () => {
             vi.mocked(fetchLeaveAttachmentImage).mock.calls.map(([id]) => id),
         ).toEqual(["attachment-1", "attachment-2"]);
 
-        fireEvent.click(screen.getByRole("button", { name: "ดูรูปถัดไป" }));
-        await screen.findByAltText("ไฟล์แนบคำขอลา รูปที่ 2 จาก 3");
+        fireEvent.click(screen.getByRole("button", { name: "ดูไฟล์ถัดไป" }));
+        await screen.findByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 2 จาก 3");
         await waitFor(() =>
             expect(fetchLeaveAttachmentImage).toHaveBeenCalledTimes(3),
         );
         expect(fetchLeaveAttachmentImage).toHaveBeenLastCalledWith(
             "attachment-3",
             expect.any(AbortSignal),
+            "image/webp",
         );
     });
 
@@ -232,7 +250,7 @@ describe("LeaveAttachmentViewerDialog", () => {
                 onOpenChange={vi.fn()}
             />,
         );
-        await screen.findByAltText("ไฟล์แนบคำขอลา รูปที่ 1 จาก 1");
+        await screen.findByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 1");
 
         unmount();
 
@@ -268,12 +286,12 @@ describe("LeaveAttachmentViewerDialog", () => {
             />,
         );
 
-        await screen.findByAltText("ไฟล์แนบคำขอลา รูปที่ 1 จาก 1");
+        await screen.findByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 1");
         fireEvent.click(screen.getByRole("button", { name: "ปิดหน้าต่างไฟล์แนบ" }));
         await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith(expect.stringMatching(/^blob:/)));
 
         fireEvent.click(screen.getByText("เปิด viewer"));
-        expect(await screen.findByAltText("ไฟล์แนบคำขอลา รูปที่ 1 จาก 1")).toBeInTheDocument();
+        expect(await screen.findByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 1")).toBeInTheDocument();
         expect(fetchLeaveAttachmentImage).toHaveBeenCalledTimes(2);
     });
 
@@ -294,7 +312,7 @@ describe("LeaveAttachmentViewerDialog", () => {
                 nextAttachments={attachmentsB}
             />,
         );
-        await waitFor(() => expect(fetchLeaveAttachmentImage).toHaveBeenCalledWith("attachment-a", expect.any(AbortSignal)));
+        await waitFor(() => expect(fetchLeaveAttachmentImage).toHaveBeenCalledWith("attachment-a", expect.any(AbortSignal), "image/webp"));
 
         fireEvent.click(screen.getByText("เปลี่ยนชุดไฟล์"));
         await waitFor(() => expect(
@@ -306,9 +324,9 @@ describe("LeaveAttachmentViewerDialog", () => {
         requestB1.resolve(new Blob(["current-b1"], { type: "image/webp" }));
         requestB2.resolve(new Blob(["prefetched-b2"], { type: "image/webp" }));
 
-        await screen.findByAltText("ไฟล์แนบคำขอลา รูปที่ 1 จาก 3");
-        expect(screen.queryByAltText("ไฟล์แนบคำขอลา รูปที่ 1 จาก 1")).not.toBeInTheDocument();
-        expect(fetchLeaveAttachmentImage).not.toHaveBeenCalledWith("attachment-b-3", expect.anything());
+        await screen.findByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 3");
+        expect(screen.queryByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 1")).not.toBeInTheDocument();
+        expect(fetchLeaveAttachmentImage).not.toHaveBeenCalledWith("attachment-b-3", expect.anything(), expect.anything());
         expect(URL.createObjectURL).toHaveBeenCalledTimes(2);
     });
 });

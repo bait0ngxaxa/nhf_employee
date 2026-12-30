@@ -48,7 +48,7 @@ function buildRefreshSessionUrl(
 
 export default async function proxy(request: NextRequest): Promise<NextResponse> {
     const { pathname } = request.nextUrl;
-    const isPublicRoute = PUBLIC_ROUTES.has(pathname) || isLiffAppPath(pathname);
+    const isPublicRoute = pathname.startsWith("/pdfjs/") || PUBLIC_ROUTES.has(pathname) || isLiffAppPath(pathname);
 
     const isAuthenticated = await hasValidHybridAccessToken(request);
     const hasRefreshToken = Boolean(request.cookies.get(HYBRID_REFRESH_COOKIE_NAME)?.value);

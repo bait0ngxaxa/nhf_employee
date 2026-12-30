@@ -1,5 +1,6 @@
 "use client";
 
+import { LeavePdfViewer } from "../../LeavePdfViewer";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -33,6 +34,7 @@ type PrivateImageState = {
     viewUrl: string;
     status: "loaded" | "error";
     objectUrl?: string;
+    pdf?: Blob;
 };
 
 export function LeaveAttachmentViewerDialog({
@@ -45,7 +47,7 @@ export function LeaveAttachmentViewerDialog({
     }
 
     const attachmentIdentity = JSON.stringify(
-        attachments.map((attachment) => [attachment.id, attachment.viewUrl]),
+        attachments.map((attachment) => [attachment.id, attachment.viewUrl, attachment.contentType]),
     );
     const sessionKey = `${open ? "open" : "closed"}:${attachmentIdentity}`;
 
@@ -127,7 +129,7 @@ function LeaveAttachmentViewerSession({
 
         for (const index of indexesToLoad) {
             const attachment = attachments[index];
-            if (!attachment) {
+            if (!attachment || (index !== safeActiveIndex && attachment.contentType === "application/pdf")) {
                 continue;
             }
 
@@ -146,6 +148,7 @@ function LeaveAttachmentViewerSession({
                     const blob = await fetchLeaveAttachmentImage(
                         attachment.id,
                         controller.signal,
+                        attachment.contentType,
                     );
                     if (controller.signal.aborted) {
                         return;
@@ -157,6 +160,7 @@ function LeaveAttachmentViewerSession({
                         viewUrl: attachment.viewUrl,
                         status: "loaded",
                         objectUrl,
+                        ...(blob.type === "application/pdf" ? { pdf: blob } : {}),
                     };
                     imageStatesRef.current = {
                         ...imageStatesRef.current,
@@ -229,7 +233,7 @@ function LeaveAttachmentViewerSession({
                     ไฟล์แนบคำขอลา
                 </DialogTitle>
                 <DialogDescription className="text-sm/6 text-content-secondary">
-                    รูปที่ {safeActiveIndex + 1} จาก {attachmentCount}
+                    ไฟล์ที่ {safeActiveIndex + 1} จาก {attachmentCount}
                 </DialogDescription>
             </DialogHeader>
 
@@ -247,11 +251,13 @@ function LeaveAttachmentViewerSession({
 
                 <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-5 sm:pb-5">
                     <div className="relative flex min-h-72 items-center justify-center overflow-hidden rounded-xl bg-surface-inverted sm:min-h-[28rem]">
-                        {activeImageUrl ? (
+                        {activeImageState?.pdf ? (
+                            <LeavePdfViewer key={activeImageUrl} file={activeImageState.pdf} />
+                        ) : activeImageUrl ? (
                             <Image
                                 key={activeAttachment.id}
                                 src={activeImageUrl}
-                                alt={`ไฟล์แนบคำขอลา รูปที่ ${safeActiveIndex + 1} จาก ${attachmentCount}`}
+                                alt={`ไฟล์แนบคำขอลา ไฟล์ที่ ${safeActiveIndex + 1} จาก ${attachmentCount}`}
                                 fill
                                 unoptimized
                                 priority
@@ -289,7 +295,7 @@ function LeaveAttachmentViewerSession({
                                     variant="secondary"
                                     size="icon"
                                     className="absolute left-3 top-1/2 -translate-y-1/2"
-                                    aria-label="ดูรูปก่อนหน้า"
+                                    aria-label="ดูไฟล์ก่อนหน้า"
                                     onClick={() => changeImage(-1)}
                                 >
                                     <ChevronLeft className="h-5 w-5" aria-hidden="true" />
@@ -299,7 +305,7 @@ function LeaveAttachmentViewerSession({
                                     variant="secondary"
                                     size="icon"
                                     className="absolute right-3 top-1/2 -translate-y-1/2"
-                                    aria-label="ดูรูปถัดไป"
+                                    aria-label="ดูไฟล์ถัดไป"
                                     onClick={() => changeImage(1)}
                                 >
                                     <ChevronRight className="h-5 w-5" aria-hidden="true" />
@@ -329,11 +335,11 @@ function LeaveAttachmentViewerSession({
                                                     ? "border-module-leave-solid"
                                                     : "border-transparent hover:border-border-contrast",
                                             )}
-                                            aria-label={`ดูไฟล์แนบรูปที่ ${index + 1}`}
+                                            aria-label={`ดูไฟล์แนบที่ ${index + 1}`}
                                             aria-current={index === safeActiveIndex ? "true" : undefined}
                                             onClick={() => setActiveIndex(index)}
                                         >
-                                            {thumbnailUrl ? (
+                                            {thumbnailUrl && attachment.contentType !== "application/pdf" ? (
                                                 <Image
                                                     src={thumbnailUrl}
                                                     alt=""
@@ -353,10 +359,14 @@ function LeaveAttachmentViewerSession({
                                 })}
                             </div>
                         ) : (
-                            <span className="text-sm text-content-muted">มีไฟล์แนบ 1 รูป</span>
+                            <span className="text-sm text-content-muted">มีไฟล์แนบ 1 ไฟล์</span>
                         )}
 
-                        {activeImageUrl ? (
+                        {activeAttachment?.contentType === "application/pdf" ? (
+                            <Button variant="outline" size="sm" asChild disabled={!activeImageUrl}>
+                                <a href={activeImageUrl} download="leave-attachment.pdf">ดาวน์โหลด PDF</a>
+                            </Button>
+                        ) : activeImageUrl ? (
                             <Button variant="outline" size="sm" asChild>
                                 <a
                                     href={activeImageUrl}

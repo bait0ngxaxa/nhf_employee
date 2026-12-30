@@ -200,7 +200,7 @@ function HistoryCard({
                 {request.attachments.length > 0 ? (
                     <span className="inline-flex items-center gap-1">
                         <Paperclip className="size-3.5" aria-hidden="true" />
-                        {request.attachments.length} รูป
+                        {request.attachments.length} ไฟล์
                     </span>
                 ) : null}
             </div>

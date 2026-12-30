@@ -209,6 +209,7 @@ export async function decideLiffLeaveCancellation(input: {
 export async function fetchLiffLeaveAttachment(
     attachmentId: string,
     signal?: AbortSignal,
+    contentType = "image/webp",
 ): Promise<Blob> {
     const response = await fetchLiffWithSessionRecovery(
         API_ROUTES.line.leaveAttachmentById(attachmentId),
@@ -227,7 +228,7 @@ export async function fetchLiffLeaveAttachment(
         );
     }
     const blob = await response.blob();
-    if (blob.type !== "image/webp") {
+    if (blob.type !== contentType || (blob.type !== "image/webp" && blob.type !== "application/pdf")) {
         throw new LiffApiError("ชนิดไฟล์แนบไม่ถูกต้อง", response.status);
     }
     return blob;
