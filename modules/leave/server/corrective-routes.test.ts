@@ -54,7 +54,7 @@ describe.each([
     });
     it("passes only session identity and channel to the amendment", async () => {
         expect((await put(request())).status).toBe(200);
-        expect(mocks.amend).toHaveBeenCalledWith({ userEmail: auth.user.email, authorization: { authorizationActor: expect.objectContaining({ userId: 7, employeeId: 31, channel }) } }, payload);
+        expect(mocks.amend).toHaveBeenCalledWith({ userEmail: auth.user.email, requestMetadata: { ipAddress: null, userAgent: null }, authorization: { authorizationActor: expect.objectContaining({ userId: 7, employeeId: 31, channel }) } }, payload);
     });
     it("rejects unauthenticated reads and mutations", async () => {
         session.mockResolvedValue({ ok: false, response: NextResponse.json({}, { status: 401 }) });

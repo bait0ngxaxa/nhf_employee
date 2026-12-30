@@ -1,4 +1,5 @@
 import { withTrustedMutation } from "@/lib/auth/csrf";
+import { getRequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { NextResponse } from "next/server";
 
 import { requireActiveWorkforceSession } from "@/lib/auth/workforce";
@@ -91,6 +92,7 @@ export const PUT = withTrustedMutation(async (req: Request): Promise<NextRespons
             userId: auth.user.id,
             email: auth.user.email,
             authorization,
+            requestMetadata: getRequestClientMetadata(req.headers),
         });
 
         return NextResponse.json({

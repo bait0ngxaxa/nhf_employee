@@ -160,7 +160,7 @@ describe.sequential("IT Ticket automatic closure with real MySQL", () => {
             where: { entityType: "ITTicket", entityId: ticket.id, userId: null },
         });
         expect(audits).toHaveLength(1);
-        expect(audits[0]).toMatchObject({ action: "TICKET_STATUS_CHANGE", userEmail: null, ipAddress: null });
+        expect(audits[0]).toMatchObject({ action: "TICKET_STATUS_CHANGE", userEmail: null, ipAddress: null, userAgent: null });
         expect(JSON.stringify(audits[0]?.details)).toContain("AUTO_CLOSE");
         expect(JSON.stringify(audits[0]?.details)).toContain("SYSTEM");
         expect(await outbox()).toBe(outboxBefore);

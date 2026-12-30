@@ -7,6 +7,7 @@ import {
     type LeaveAuthorizationContext,
 } from "@/modules/leave/application/authorization";
 import { WorkforceAuthorizationError } from "@/lib/auth/workforce-transaction";
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import {
     createLeaveRequest,
     LeaveRequestError,
@@ -40,6 +41,7 @@ export interface LeaveRequestActor {
     employeeId: number;
     userEmail: string;
     authorization: LeaveAuthorizationContext;
+    requestMetadata: RequestClientMetadata;
 }
 
 export type LeaveRequestResponseSerializer = (
@@ -148,6 +150,7 @@ export async function handleLeaveRequestSubmission(
             userEmail: actor.userEmail,
             employeeId: actor.employeeId,
             authorization: actor.authorization,
+            requestMetadata: actor.requestMetadata,
             idempotencyKey: parsedIdempotencyKey.data,
             payload: input.payload,
             attachments: storedAttachments,

@@ -1,6 +1,7 @@
 import type { NextRequest, NextResponse } from "next/server";
 
 import { withTrustedMutation } from "@/lib/auth/csrf";
+import { getRequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { requireActiveWorkforceSession } from "@/lib/auth/workforce";
 import {
     enforceAuthenticatedMutationRateLimit,
@@ -40,6 +41,7 @@ async function runCarryCreditMutation(
     return handler(request, {
         userEmail: auth.user.email,
         authorization: buildLeaveAuthorizationContext(auth.user, auth.employeeId, "DASHBOARD"),
+        requestMetadata: getRequestClientMetadata(request.headers),
     });
 }
 

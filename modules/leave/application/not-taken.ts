@@ -37,6 +37,7 @@ import {
     lockLeaveRequestRow,
 } from "../infrastructure/persistence/transaction";
 import { runSerializableTransaction } from "@/lib/db/transaction";
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { getEmployeeDisplayName } from "@/modules/employee";
 import { APP_DASHBOARD_TABS, toDashboardMenuPath } from "@/lib/ssot/routes";
 import {
@@ -75,6 +76,7 @@ export interface LeaveNotTakenActor {
     };
     employeeId: number;
     authorization: LeaveAuthorizationContext;
+    requestMetadata: RequestClientMetadata;
 }
 
 export interface RequestLeaveNotTakenInput {
@@ -222,6 +224,7 @@ export async function requestLeaveNotTaken(
             leaveRequest.id,
             userId,
             input.actor.user.email,
+            input.actor.requestMetadata,
             {
                 before: { status: "APPROVED" },
                 after: { status: "APPROVED" },
@@ -455,6 +458,7 @@ export async function confirmLeaveNotTaken(
             leaveRequest.id,
             userId,
             input.actor.user.email,
+            input.actor.requestMetadata,
             {
                 before: { status: "APPROVED" },
                 after: { status: "NOT_TAKEN" },

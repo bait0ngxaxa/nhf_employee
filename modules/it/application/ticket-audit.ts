@@ -119,6 +119,8 @@ export function createITTicketAutoCloseAudit(
         action: "TICKET_STATUS_CHANGE",
         entityType: "ITTicket",
         entityId: before.id,
+        ipAddress: null,
+        userAgent: null,
         details: {
             ...toStatusAuditDetails(before, after),
             metadata: { channel: "SYSTEM", change: "AUTO_CLOSE" },

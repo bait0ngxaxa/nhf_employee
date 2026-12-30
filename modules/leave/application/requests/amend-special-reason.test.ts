@@ -6,6 +6,7 @@ import { amendPendingLeaveSpecialReason } from "./amend-special-reason";
 import { assertLeaveCapabilityScope, buildLeaveAuthorizationContext, resolveLeaveCapabilityInTransaction } from "../authorization";
 import { createLeaveAuditInTransaction, lockLeaveRequestRow } from "../../infrastructure/persistence/transaction";
 import { runSerializableTransaction } from "@/lib/db/transaction";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 vi.mock("@/lib/db/transaction", () => ({ runSerializableTransaction: vi.fn() }));
 vi.mock("../authorization", async (original) => ({ ...await original<typeof AuthorizationModule>(), resolveLeaveCapabilityInTransaction: vi.fn(), assertLeaveCapabilityScope: vi.fn() }));
@@ -16,7 +17,7 @@ const request = { id: "leave-1", employeeId: 1, status: "PENDING", specialReason
 const input = { leaveId: request.id, specialReason: "ต้องดูแลครอบครัวเป็นกรณีพิเศษ", expectedSpecialReason: null };
 
 describe.each(["DASHBOARD", "LIFF_SELF_SERVICE"] as const)("%s pending amendment", (channel) => {
-    const actor = { authorization: buildLeaveAuthorizationContext({ id: 10, role: "USER" }, 1, channel), userEmail: "employee@example.test" };
+    const actor = { authorization: buildLeaveAuthorizationContext({ id: 10, role: "USER" }, 1, channel), userEmail: "employee@example.test", requestMetadata: TEST_REQUEST_METADATA };
     beforeEach(() => {
         vi.clearAllMocks();
         vi.mocked(runSerializableTransaction).mockImplementation((callback) => callback(tx));
@@ -33,7 +34,7 @@ describe.each(["DASHBOARD", "LIFF_SELF_SERVICE"] as const)("%s pending amendment
         expect(lockLeaveRequestRow).toHaveBeenCalledWith(tx, request.id);
         expect(tx.leaveRequest.updateMany).toHaveBeenCalledWith({ where: { id: request.id, employeeId: 1, status: "PENDING", specialReason: null }, data: { specialReason: input.specialReason } });
         expect(createLeaveAuditInTransaction).toHaveBeenCalledTimes(1);
-        expect(createLeaveAuditInTransaction).toHaveBeenCalledWith(tx, "LEAVE_REQUEST_SPECIAL_REASON_UPDATE", request.id, 10, actor.userEmail, {
+        expect(createLeaveAuditInTransaction).toHaveBeenCalledWith(tx, "LEAVE_REQUEST_SPECIAL_REASON_UPDATE", request.id, 10, actor.userEmail, TEST_REQUEST_METADATA, {
             before: { status: "PENDING", hasSpecialReason: false },
             after: { status: "PENDING", hasSpecialReason: true },
             metadata: expect.objectContaining({ leaveRequestId: request.id, employeeId: 1, changedField: "specialReason", changeType: "ADDED" }),
@@ -50,7 +51,7 @@ describe.each(["DASHBOARD", "LIFF_SELF_SERVICE"] as const)("%s pending amendment
             .resolves.toMatchObject({ changed: true, request: { specialReason: next } });
         expect(tx.leaveRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { specialReason: next } }));
         expect(createLeaveAuditInTransaction).toHaveBeenCalledTimes(1);
-        expect(createLeaveAuditInTransaction).toHaveBeenCalledWith(tx, "LEAVE_REQUEST_SPECIAL_REASON_UPDATE", request.id, 10, actor.userEmail, {
+        expect(createLeaveAuditInTransaction).toHaveBeenCalledWith(tx, "LEAVE_REQUEST_SPECIAL_REASON_UPDATE", request.id, 10, actor.userEmail, TEST_REQUEST_METADATA, {
             before: { status: "PENDING", hasSpecialReason: true },
             after: { status: "PENDING", hasSpecialReason: true },
             metadata: expect.objectContaining({ changedField: "specialReason", changeType: "UPDATED" }),

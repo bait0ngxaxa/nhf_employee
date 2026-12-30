@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { prisma } from "@/lib/db/prisma";
 import { createEmailRequest, getEmailRequests, updateEmailRequestAccessRequirements } from "@/modules/it";
 import { dispatchITEmailRequestOutbox } from "@/modules/it";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 const prefix = "email-access-integration-";
 const employee = { thaiName: "สมชาย ทดสอบ", englishName: "Somchai Test", phone: "081-2345678", nickname: "ชาย",
@@ -51,17 +52,17 @@ describe.sequential("Employee Access Requirements with MySQL", () => {
         const row = await request(owner);
         expect(row).toMatchObject({ documentSystemDecision: "UNDECIDED", sharedDriveDecision: "UNDECIDED", accessVersion: 1 });
         const input = { documentSystemDecision: "REQUIRED", sharedDriveDecision: "REQUIRED", sharedDriveAccess: ["support", "it"], expectedAccessVersion: 1 };
-        const changed = await updateEmailRequestAccessRequirements(row.id, input, owner);
+        const changed = await updateEmailRequestAccessRequirements(row.id, input, owner, TEST_REQUEST_METADATA);
         expect(changed.emailRequest).toMatchObject({ accessVersion: 2, needsDocumentSystem: true, sharedDriveAccess: ["it", "support"] });
-        await expect(updateEmailRequestAccessRequirements(row.id, input, owner)).rejects.toMatchObject({ name: "EmailRequestAccessConflictError" });
-        expect((await updateEmailRequestAccessRequirements(row.id, { ...input, expectedAccessVersion: 2 }, owner)).changed).toBe(false);
+        await expect(updateEmailRequestAccessRequirements(row.id, input, owner, TEST_REQUEST_METADATA)).rejects.toMatchObject({ name: "EmailRequestAccessConflictError" });
+        expect((await updateEmailRequestAccessRequirements(row.id, { ...input, expectedAccessVersion: 2 }, owner, TEST_REQUEST_METADATA)).changed).toBe(false);
         const event = await prisma.notificationOutbox.findUniqueOrThrow({ where: { eventKey: `email-request:${row.id}:access:2` } });
         await dispatchITEmailRequestOutbox(event);
         await dispatchITEmailRequestOutbox(event);
         expect(await prisma.notification.count({ where: { userId: itReader.id } })).toBe(1);
         expect(await prisma.notification.count({ where: { userId: owner.id } })).toBe(0);
         expect(await prisma.notificationOutbox.count({ where: { eventKey: { startsWith: `email-request:${row.id}:access:2:` } } })).toBe(2);
-        await updateEmailRequestAccessRequirements(row.id, { ...input, documentSystemDecision: "NOT_REQUIRED", sharedDriveAccess: ["it"], expectedAccessVersion: 2 }, owner);
+        await updateEmailRequestAccessRequirements(row.id, { ...input, documentSystemDecision: "NOT_REQUIRED", sharedDriveAccess: ["it"], expectedAccessVersion: 2 }, owner, TEST_REQUEST_METADATA);
         const later = await prisma.notificationOutbox.findUniqueOrThrow({ where: { eventKey: `email-request:${row.id}:access:3` } });
         await dispatchITEmailRequestOutbox(later);
         expect(await prisma.notification.count({ where: { userId: itReader.id } })).toBe(2);
@@ -70,14 +71,14 @@ describe.sequential("Employee Access Requirements with MySQL", () => {
         expect(history[1]).toMatchObject({ actorId: owner.id, accessVersion: 3,
             before: { documentSystemDecision: "REQUIRED", sharedDriveAccess: ["it", "support"] },
             after: { documentSystemDecision: "NOT_REQUIRED", sharedDriveAccess: ["it"] } });
-        expect(await prisma.auditLog.count({ where: { entityType: "EmailRequest", entityId: row.id } })).toBe(2);
+        expect(await prisma.auditLog.count({ where: { entityType: "EmailRequest", entityId: row.id, ...TEST_REQUEST_METADATA } })).toBe(2);
     });
 
     it("one concurrent writer wins and the other receives conflict with one durable change", async () => {
         const owner = await user("race", "OWN");
         const row = await request(owner);
         const input = { documentSystemDecision: "REQUIRED", sharedDriveDecision: "UNDECIDED", sharedDriveAccess: [], expectedAccessVersion: 1 };
-        const results = await Promise.allSettled([updateEmailRequestAccessRequirements(row.id, input, owner), updateEmailRequestAccessRequirements(row.id, { ...input, documentSystemDecision: "NOT_REQUIRED" }, owner)]);
+        const results = await Promise.allSettled([updateEmailRequestAccessRequirements(row.id, input, owner, TEST_REQUEST_METADATA), updateEmailRequestAccessRequirements(row.id, { ...input, documentSystemDecision: "NOT_REQUIRED" }, owner, TEST_REQUEST_METADATA)]);
         expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
         const rejected = results.find((result) => result.status === "rejected");
         expect(rejected?.status === "rejected" ? rejected.reason : null).toMatchObject({ name: "EmailRequestAccessConflictError" });
@@ -92,18 +93,18 @@ describe.sequential("Employee Access Requirements with MySQL", () => {
         const denied = await user("denied");
         const row = await request(owner);
         const input = { documentSystemDecision: "REQUIRED", sharedDriveDecision: "UNDECIDED", sharedDriveAccess: [], expectedAccessVersion: 1 };
-        await expect(updateEmailRequestAccessRequirements(row.id, input, other)).rejects.toMatchObject({ statusCode: 403 });
-        await expect(updateEmailRequestAccessRequirements(row.id, input, denied)).rejects.toMatchObject({ statusCode: 403 });
-        expect((await updateEmailRequestAccessRequirements(row.id, input, operator)).changed).toBe(true);
+        await expect(updateEmailRequestAccessRequirements(row.id, input, other, TEST_REQUEST_METADATA)).rejects.toMatchObject({ statusCode: 403 });
+        await expect(updateEmailRequestAccessRequirements(row.id, input, denied, TEST_REQUEST_METADATA)).rejects.toMatchObject({ statusCode: 403 });
+        expect((await updateEmailRequestAccessRequirements(row.id, input, operator, TEST_REQUEST_METADATA)).changed).toBe(true);
         await prisma.userCapabilityGrant.deleteMany({ where: { userId: operator.id } });
-        await expect(updateEmailRequestAccessRequirements(row.id, { ...input, expectedAccessVersion: 2 }, operator)).rejects.toMatchObject({ statusCode: 403 });
+        await expect(updateEmailRequestAccessRequirements(row.id, { ...input, expectedAccessVersion: 2 }, operator, TEST_REQUEST_METADATA)).rejects.toMatchObject({ statusCode: 403 });
     });
 
     it("rolls back access and parent fact when immutable history cannot be appended", async () => {
         const owner = await user("rollback", "OWN");
         const row = await request(owner);
         await prisma.emailRequestAccessChange.create({ data: { emailRequestId: row.id, actorId: owner.id, accessVersion: 2, before: {}, after: {} } });
-        await expect(updateEmailRequestAccessRequirements(row.id, { documentSystemDecision: "REQUIRED", sharedDriveDecision: "UNDECIDED", sharedDriveAccess: [], expectedAccessVersion: 1 }, owner)).rejects.toMatchObject({ code: "P2002" });
+        await expect(updateEmailRequestAccessRequirements(row.id, { documentSystemDecision: "REQUIRED", sharedDriveDecision: "UNDECIDED", sharedDriveAccess: [], expectedAccessVersion: 1 }, owner, TEST_REQUEST_METADATA)).rejects.toMatchObject({ code: "P2002" });
         expect(await prisma.emailRequest.findUnique({ where: { id: row.id } })).toMatchObject({ accessVersion: 1, documentSystemDecision: "UNDECIDED" });
         expect(await prisma.notificationOutbox.count({ where: { eventKey: `email-request:${row.id}:access:2` } })).toBe(0);
     });

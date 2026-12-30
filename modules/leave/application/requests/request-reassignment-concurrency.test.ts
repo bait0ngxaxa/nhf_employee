@@ -9,6 +9,7 @@ import { buildLeaveAuthorizationContext } from "../authorization";
 import { buildLeaveActionDeliveryIdentity } from "../notifications/notification-payloads";
 import { runSerializableTransaction } from "@/lib/db/transaction";
 import type * as AuthorizationModule from "@/modules/authorization";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 const authorizationMocks = vi.hoisted(() => ({
     resolveInTransaction: vi.fn(),
@@ -285,6 +286,7 @@ describe("leave request and manager reassignment serialization", () => {
             {
                 userId: 1,
                 email: "admin@thainhf.org",
+                requestMetadata: TEST_REQUEST_METADATA,
                 authorization: buildLeaveAuthorizationContext(
                     { id: 1, role: "ADMIN" },
                     1,
@@ -310,6 +312,7 @@ describe("leave request and manager reassignment serialization", () => {
             {
                 userId: 1,
                 email: "admin@thainhf.org",
+                requestMetadata: TEST_REQUEST_METADATA,
                 authorization: buildLeaveAuthorizationContext(
                     { id: 1, role: "ADMIN" },
                     1,

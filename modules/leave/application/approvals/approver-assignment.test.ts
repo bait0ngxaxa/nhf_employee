@@ -7,6 +7,7 @@ import { assignLeaveApprovers } from "./approver-assignment";
 import { ACTIVE_LEAVE_EMPLOYEE_QUERY_WHERE } from "../../domain/approver-eligibility";
 import { formatAuditLogDisplay } from "@/modules/audit/client";
 import { WorkforceAuthorizationError } from "@/lib/auth/workforce-transaction";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 const persistenceMocks = vi.hoisted(() => ({
     lockEmployeeRows: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock("@/lib/db/prisma", () => ({
 const ACTOR = {
     userId: 1,
     email: "admin@thainhf.org",
+    requestMetadata: TEST_REQUEST_METADATA,
     authorization: buildLeaveAuthorizationContext(
         { id: 1, role: "ADMIN" },
         1,
@@ -42,6 +44,7 @@ const ACTOR = {
 const ACCOUNT_ONLY_ADMIN_ACTOR = {
     userId: 1,
     email: "admin@thainhf.org",
+    requestMetadata: TEST_REQUEST_METADATA,
     authorization: buildLeaveAuthorizationContext(
         { id: 1, role: "ADMIN" },
         null,

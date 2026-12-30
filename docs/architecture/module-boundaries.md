@@ -86,6 +86,15 @@ Rules:
 
 - Do not turn a strict append into a best-effort one, or the reverse, as a
   refactor. That changes behaviour.
+- The route reads the client IP and user agent from its own request and passes
+  them to the command. New code uses `getRequestClientMetadata` in
+  `lib/network/request-client-metadata.ts`. The application and infrastructure
+  layers do not read request headers. The values go only to the two audit
+  columns.
+- `ipAddress` and `userAgent` are required keys of `AuditAppendCommand`. An
+  action without a client request, such as the automatic closing of a Ticket,
+  passes `null`. Leave, Employee lifecycle, announcement and email-request access
+  rows written before this rule have empty columns and stay that way.
 - `AuditLog.entityId` is an integer. A Leave request id is a string, so Leave
   leaves `entityId` empty and writes the id in `details.metadata.leaveRequestId`.
   Filtering by entity id cannot find a Leave request.

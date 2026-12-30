@@ -19,15 +19,16 @@ import { GET as read } from "@/app/api/announcements/route";
 import { GET as manage, POST } from "@/app/api/announcements/manage/route";
 import { mutateAnnouncement } from "@/modules/announcements";
 import { resetMutationRateLimit } from "@/lib/security/mutation-rate-limit";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 const admin = { id: 7, role: "ADMIN", email: "admin@example.com", name: "Admin" };
 const tx = { user: { findUnique: mocks.actor }, announcement: { findUniqueOrThrow: mocks.find, updateMany: mocks.update } };
 let row: Announcement;
 
-function request(body: unknown, trusted = true): NextRequest {
+function request(body: unknown, trusted = true, headers: Record<string, string> = {}): NextRequest {
     return new NextRequest("http://localhost/api/announcements/manage", {
         method: "POST", headers: trusted ? {
-            origin: "http://localhost", "x-requested-with": "XMLHttpRequest", "content-type": "application/json",
+            origin: "http://localhost", "x-requested-with": "XMLHttpRequest", "content-type": "application/json", ...headers,
         } : {}, body: JSON.stringify(body),
     });
 }
@@ -70,6 +71,14 @@ describe("Announcement authenticated lifecycle", () => {
         expect(mocks.revalidate).toHaveBeenCalledWith("/dashboard");
     });
 
+    it.each([
+        ["the trusted client", { "cf-connecting-ip": "203.0.113.10", "user-agent": "nhf-test-client" }, TEST_REQUEST_METADATA],
+        ["null without a trusted header", { "x-forwarded-for": "198.51.100.1" }, { ipAddress: null, userAgent: null }],
+    ] as const)("audits %s of the update", async (_label, headers, expected) => {
+        expect((await POST(request({ action: "save", content: "ฉบับร่าง", version: 0 }, true, headers))).status).toBe(200);
+        expect(mocks.audit).toHaveBeenCalledExactlyOnceWith(tx, expect.objectContaining(expected));
+    });
+
     it("keeps drafts and inactive announcements out of employee reads", async () => {
         expect(await (await read()).json()).toEqual({ announcement: null });
         expect((await POST(request({ action: "save", content: "ฉบับร่าง", version: 0 }))).status).toBe(200);
@@ -101,7 +110,7 @@ describe("Announcement authenticated lifecycle", () => {
         expect((await manage()).status).toBe(403);
         expect((await POST(request({ action: "publish", role: "ADMIN", content: "x", version: 0 }))).status).toBe(403);
         expect(mocks.transaction).not.toHaveBeenCalled();
-        await expect(mutateAnnouncement({ ...admin, role: "USER" }, { action: "publish", content: "x", version: 0 }))
+        await expect(mutateAnnouncement({ ...admin, role: "USER" }, { action: "publish", content: "x", version: 0 }, TEST_REQUEST_METADATA))
             .rejects.toMatchObject({ code: "FORBIDDEN" });
     });
 

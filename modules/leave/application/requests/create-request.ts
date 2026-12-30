@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db/prisma";
 import {
     runSerializableTransaction,
 } from "@/lib/db/transaction";
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { isActiveLeaveApprover } from "@/modules/leave/domain/approver-eligibility";
 import { buildCreatedLeaveRequestAuditDetails } from "@/modules/leave/application/requests/create-request-audit";
 import {
@@ -94,6 +95,7 @@ export interface CreateLeaveRequestInput {
     payload: LeaveRequestValues;
     attachments: readonly StoredLeaveAttachment[];
     authorization: LeaveAuthorizationContext;
+    requestMetadata: RequestClientMetadata;
 }
 
 export interface CreatedLeaveRequestResult {
@@ -383,6 +385,7 @@ async function createInTransaction(
         leaveRequest.id,
         input.userId,
         input.userEmail,
+        input.requestMetadata,
         buildCreatedLeaveRequestAuditDetails({
             request: leaveRequest,
             employeeName: getEmployeeDisplayName(employee),

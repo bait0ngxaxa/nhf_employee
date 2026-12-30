@@ -13,6 +13,7 @@ import { getEmployeeLeaveQuotaProjection } from "../../application/queries/quota
 import { createLeaveRequest } from "../../application/requests/create-request";
 import { DEFAULT_LEAVE_QUOTA_HALF_DAYS } from "../../domain/constants";
 import { publishTestCalendar } from "./working-calendar";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 const DEPARTMENT_NAME = "Leave First Carry Year Integration";
 const DEPARTMENT_CODE = "LEAVE-FIRST-CARRY-YEAR";
@@ -137,6 +138,7 @@ const approve = (leaveId: string) => decideLeaveRequest({
     employeeId: approver.employeeId,
     userEmail: approver.email,
     name: "Carry approver",
+    requestMetadata: TEST_REQUEST_METADATA,
     authorization: authorizationOf(approver),
 }, { leaveId, action: "APPROVE" });
 
@@ -193,6 +195,7 @@ describe.sequential("first carry-over year with real MySQL", () => {
                     reason: "ทดสอบยื่นพร้อมอนุมัติ",
                 },
                 attachments: [],
+                requestMetadata: TEST_REQUEST_METADATA,
                 authorization: authorizationOf(requester),
             }),
             approve(leaveId),
@@ -258,6 +261,7 @@ describe.sequential("first carry-over year with real MySQL", () => {
                 userId: approver.userId,
                 employeeId: approver.employeeId,
                 role: "USER",
+                requestMetadata: TEST_REQUEST_METADATA,
                 authorization: authorizationOf(approver),
             }, await insertRequest(requester.employeeId, "2027-12-20", {
                 leaveType, status: "CANCELLATION_REQUESTED", cancellationRequestedAt: requestedAt,
@@ -267,6 +271,7 @@ describe.sequential("first carry-over year with real MySQL", () => {
                 actor: {
                     user: { id: approver.userId, role: "USER", email: approver.email, name: "Carry approver" },
                     employeeId: approver.employeeId,
+                    requestMetadata: TEST_REQUEST_METADATA,
                     authorization: authorizationOf(approver),
                 },
                 leaveId: await insertRequest(requester.employeeId, "2027-12-20", {
@@ -292,7 +297,10 @@ describe.sequential("first carry-over year with real MySQL", () => {
             updateEmployee(
                 requester.employeeId,
                 { hireDate: LONG_SERVING.hireDate },
-                buildEmployeeAuthorizedCommandActor({ id: hr.userId, email: hr.email, role: "USER" }),
+                {
+                    ...buildEmployeeAuthorizedCommandActor({ id: hr.userId, email: hr.email, role: "USER" }),
+                    requestMetadata: TEST_REQUEST_METADATA,
+                },
                 undefined,
                 employeeAccountLifecycle,
             ),

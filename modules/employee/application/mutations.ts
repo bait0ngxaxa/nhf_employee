@@ -19,6 +19,7 @@ import {
     assertEmployeeCapabilityScope,
     resolveEmployeeCapabilityInTransaction,
     type EmployeeAuthorizedCommandActor,
+    type EmployeeMutationActor,
 } from "./authorization";
 import type {
     CreateEmployeeData,
@@ -278,7 +279,7 @@ async function writeLifecycleAudit(
     employee: LifecycleEmployee,
     account: EmployeeAccountLifecycleRecord | null,
     operation: EmployeeLifecycleOperation,
-    actor: EmployeeLifecycleActor,
+    actor: EmployeeMutationActor,
     beforeData: Record<string, unknown>,
     status: EmployeeStatusValue,
     deletedAt: Date | null,
@@ -290,6 +291,8 @@ async function writeLifecycleAudit(
         entityId: employee.id,
         userId: actor.userId,
         userEmail: actor.email,
+        ipAddress: actor.requestMetadata.ipAddress,
+        userAgent: actor.requestMetadata.userAgent,
         details: {
             before: beforeData,
             after: {
@@ -307,7 +310,7 @@ async function writeLifecycleAudit(
 async function runEmployeeLifecycle(
     employeeId: number,
     operation: EmployeeLifecycleOperation,
-    actor: EmployeeAuthorizedCommandActor,
+    actor: EmployeeMutationActor,
     capability: "employee.update" | "employee.delete",
     data: UpdateEmployeeData,
     offboardingDependencyProvider: EmployeeOffboardingDependencyProvider | undefined,
@@ -508,7 +511,7 @@ export async function createEmployee(data: CreateEmployeeData): Promise<Employee
 export async function updateEmployee(
     employeeId: number,
     data: UpdateEmployeeData,
-    actor: EmployeeAuthorizedCommandActor | undefined,
+    actor: EmployeeMutationActor | undefined,
     offboardingDependencyProvider: EmployeeOffboardingDependencyProvider | undefined,
     accountLifecycleProvider: EmployeeAccountLifecycleProvider,
 ): Promise<EmployeeMutationResult> {
@@ -532,7 +535,7 @@ export async function updateEmployee(
 
 export async function deleteEmployee(
     employeeId: number,
-    actor: EmployeeAuthorizedCommandActor,
+    actor: EmployeeMutationActor,
     offboardingDependencyProvider: EmployeeOffboardingDependencyProvider,
     accountLifecycleProvider: EmployeeAccountLifecycleProvider,
 ): Promise<EmployeeMutationResult> {
@@ -549,7 +552,7 @@ export async function deleteEmployee(
 
 export async function suspendEmployee(
     employeeId: number,
-    actor: EmployeeAuthorizedCommandActor,
+    actor: EmployeeMutationActor,
     offboardingDependencyProvider: EmployeeOffboardingDependencyProvider,
     accountLifecycleProvider: EmployeeAccountLifecycleProvider,
 ): Promise<EmployeeMutationResult> {
@@ -566,7 +569,7 @@ export async function suspendEmployee(
 
 export async function reactivateEmployee(
     employeeId: number,
-    actor: EmployeeAuthorizedCommandActor,
+    actor: EmployeeMutationActor,
     accountLifecycleProvider: EmployeeAccountLifecycleProvider,
 ): Promise<EmployeeMutationResult> {
     return runEmployeeLifecycle(
@@ -582,7 +585,7 @@ export async function reactivateEmployee(
 
 export async function offboardEmployee(
     employeeId: number,
-    actor: EmployeeAuthorizedCommandActor,
+    actor: EmployeeMutationActor,
     offboardingDependencyProvider: EmployeeOffboardingDependencyProvider,
     accountLifecycleProvider: EmployeeAccountLifecycleProvider,
 ): Promise<EmployeeMutationResult> {

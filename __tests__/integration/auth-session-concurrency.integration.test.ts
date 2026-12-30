@@ -22,6 +22,7 @@ import {
     buildEmployeeAuthorizedCommandActor,
     updateEmployee,
 } from "@/modules/employee";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 const DEPARTMENT_NAME = "L1 Auth Session Concurrency Integration";
 const DEPARTMENT_CODE = "L1-AUTH-RACE";
@@ -330,7 +331,7 @@ async function runEmployeeLifecycle(
     return updateEmployee(
         scenario.employeeId,
         { status },
-        buildEmployeeAuthorizedCommandActor(actor),
+        { ...buildEmployeeAuthorizedCommandActor(actor), requestMetadata: TEST_REQUEST_METADATA },
         status === "ACTIVE" ? undefined : getEmployeeLeaveOffboardingBlockers,
         employeeAccountLifecycle,
     );

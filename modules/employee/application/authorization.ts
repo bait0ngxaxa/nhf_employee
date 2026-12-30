@@ -10,6 +10,7 @@ import {
     type AuthorizationScope,
     type ComposedAuthorizationAuthority,
 } from "@/modules/authorization";
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import type { UserRole } from "@/lib/ssot/permissions";
 
 import type {
@@ -39,6 +40,11 @@ export interface EmployeeAuthorizationContext {
 
 export type EmployeeAuthorizedCommandActor = EmployeeLifecycleActor & {
     readonly authorization: EmployeeAuthorizationContext;
+};
+
+/** The actor of a command that writes an Audit row in its own transaction. */
+export type EmployeeMutationActor = EmployeeAuthorizedCommandActor & {
+    readonly requestMetadata: RequestClientMetadata;
 };
 
 export interface EmployeeCapabilityAuthorization {

@@ -1,6 +1,6 @@
 import { isIP } from "net";
 
-interface HeaderReader {
+export interface HeaderReader {
     get(name: string): string | null;
 }
 

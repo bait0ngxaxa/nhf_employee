@@ -1,4 +1,5 @@
 import { withTrustedMutation } from "@/lib/auth/csrf";
+import { getRequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { after, type NextRequest, type NextResponse } from "next/server";
 
 import { requireLiffWorkforceSession } from "@/modules/line";
@@ -61,6 +62,7 @@ export const POST = withTrustedMutation(async (request: NextRequest): Promise<Ne
                 auth.employeeId,
                 "LIFF_SELF_SERVICE",
             ),
+            requestMetadata: getRequestClientMetadata(request.headers),
         },
         API_ROUTES.line.leaveAttachmentById,
         toLiffLeaveMutationResponse,

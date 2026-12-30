@@ -2,6 +2,7 @@ import type { Announcement } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { lockUserRows } from "@/lib/db/row-locks";
 import type { UserContext } from "@/lib/auth/context";
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { appendAuditInTransaction } from "@/modules/audit";
 import { AnnouncementError, type AnnouncementMutation, type AnnouncementState } from "../../domain/contracts";
 
@@ -13,7 +14,11 @@ export async function findAnnouncement(): Promise<AnnouncementState> {
     return project(await prisma.announcement.findUniqueOrThrow({ where: { id: 1 } }));
 }
 
-export async function persistAnnouncement(principal: UserContext, input: AnnouncementMutation): Promise<AnnouncementState> {
+export async function persistAnnouncement(
+    principal: UserContext,
+    input: AnnouncementMutation,
+    requestMetadata: RequestClientMetadata,
+): Promise<AnnouncementState> {
     return prisma.$transaction(async (tx) => {
         await lockUserRows(tx, [principal.id]);
         // Re-read trusted account state at the mutation boundary as well as route authorization.
@@ -42,6 +47,7 @@ export async function persistAnnouncement(principal: UserContext, input: Announc
         await appendAuditInTransaction(tx, {
             action: "ANNOUNCEMENT_UPDATE", entityType: "Announcement", entityId: 1,
             userId: principal.id, userEmail: actor.email,
+            ipAddress: requestMetadata.ipAddress, userAgent: requestMetadata.userAgent,
             details: {
                 before: { content: before.content, published: before.published, version: before.version },
                 after: { content: after.content, published: after.published, version: after.version },

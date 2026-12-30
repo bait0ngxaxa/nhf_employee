@@ -6,6 +6,7 @@ import { DEFAULT_JSON_MUTATION_MAX_BYTES } from "@/lib/ssot/request-limits";
 import { requireApiSession } from "@/lib/auth/api";
 import { WorkforceAuthorizationError } from "@/lib/auth/workforce-transaction";
 import { getTrustedClientIp } from "@/lib/network/trusted-client-ip";
+import { getRequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { getEmployeeLeaveOffboardingBlockers } from "@/modules/leave";
 import { employeeAccountLifecycle } from "@/modules/auth";
 import {
@@ -83,7 +84,10 @@ export const PATCH = withTrustedMutation(async (
         const result = await updateEmployee(
             employeeId,
             validationResult.data,
-            commandActor,
+            {
+                ...commandActor,
+                requestMetadata: getRequestClientMetadata(request.headers),
+            },
             getEmployeeLeaveOffboardingBlockers,
             employeeAccountLifecycle,
         );
@@ -156,7 +160,10 @@ export const DELETE = withTrustedMutation(async (
 
         const result = await deleteEmployee(
             employeeId,
-            commandActor,
+            {
+                ...commandActor,
+                requestMetadata: getRequestClientMetadata(request.headers),
+            },
             getEmployeeLeaveOffboardingBlockers,
             employeeAccountLifecycle,
         );

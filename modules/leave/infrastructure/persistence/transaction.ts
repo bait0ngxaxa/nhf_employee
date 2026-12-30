@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { appendAuditInTransaction } from "@/modules/audit";
 import {
     type LeaveAuditDetailsFor,
@@ -29,7 +30,11 @@ export async function createLeaveCarryCreditAuditInTransaction<
 >(
     tx: Prisma.TransactionClient,
     action: Action,
-    actor: { userId: number; userEmail: string },
+    actor: {
+        userId: number;
+        userEmail: string;
+        requestMetadata: RequestClientMetadata;
+    },
     details: LeaveAuditDetailsFor<Action>,
 ): Promise<void> {
     await appendAuditInTransaction(tx, {
@@ -37,6 +42,8 @@ export async function createLeaveCarryCreditAuditInTransaction<
         entityType: "LeaveCarryCredit",
         userId: actor.userId,
         userEmail: actor.userEmail,
+        ipAddress: actor.requestMetadata.ipAddress,
+        userAgent: actor.requestMetadata.userAgent,
         details,
     });
 }
@@ -54,6 +61,7 @@ export async function createLeaveAuditInTransaction<
     leaveId: string,
     userId: number | null,
     userEmail: string,
+    requestMetadata: RequestClientMetadata,
     details: LeaveAuditDetailsFor<Action>,
 ): Promise<void> {
     await appendAuditInTransaction(tx, {
@@ -61,6 +69,8 @@ export async function createLeaveAuditInTransaction<
         entityType: "LeaveRequest",
         userId: userId ?? undefined,
         userEmail,
+        ipAddress: requestMetadata.ipAddress,
+        userAgent: requestMetadata.userAgent,
         details: {
             ...details,
             metadata: {

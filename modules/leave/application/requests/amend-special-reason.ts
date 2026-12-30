@@ -1,5 +1,6 @@
 import type { LeaveRequest } from "@prisma/client";
 import { runSerializableTransaction } from "@/lib/db/transaction";
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { assertLeaveCapabilityScope, resolveLeaveCapabilityInTransaction, type LeaveAuthorizationContext } from "../authorization";
 import { createLeaveAuditInTransaction, lockLeaveRequestRow } from "../../infrastructure/persistence/transaction";
 import { buildLeaveAuditContext } from "../notifications/audit-details";
@@ -29,8 +30,14 @@ function buildSpecialReasonAmendmentAuditDetails(
     });
 }
 
+export interface LeaveSpecialReasonActor {
+    userEmail: string;
+    authorization: LeaveAuthorizationContext;
+    requestMetadata: RequestClientMetadata;
+}
+
 export async function amendPendingLeaveSpecialReason(
-    actor: { authorization: LeaveAuthorizationContext; userEmail: string },
+    actor: LeaveSpecialReasonActor,
     input: LeaveSpecialReasonAmendment,
 ): Promise<{ request: LeaveRequest; changed: boolean }> {
     const parsed = leaveSpecialReasonAmendmentSchema.safeParse(input);
@@ -55,6 +62,7 @@ export async function amendPendingLeaveSpecialReason(
         if (claimed.count !== 1) throw new LeaveAmendmentError("คำขอมีการเปลี่ยนแปลง กรุณารีเฟรชรายการ", 409);
         await createLeaveAuditInTransaction(
             tx, "LEAVE_REQUEST_SPECIAL_REASON_UPDATE", request.id, userId, actor.userEmail,
+            actor.requestMetadata,
             buildSpecialReasonAmendmentAuditDetails(request),
         );
         return { request: { ...request, specialReason: data.specialReason }, changed: true };

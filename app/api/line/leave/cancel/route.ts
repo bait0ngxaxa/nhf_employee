@@ -1,4 +1,5 @@
 import { withTrustedMutation } from "@/lib/auth/csrf";
+import { getRequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { after, NextResponse, type NextRequest } from "next/server";
 
 import { requireLiffWorkforceSession } from "@/modules/line";
@@ -85,6 +86,7 @@ export const POST = withTrustedMutation(async (req: NextRequest): Promise<NextRe
                     authorization.auth.employeeId,
                     "LIFF_SELF_SERVICE",
                 ),
+                requestMetadata: getRequestClientMetadata(req.headers),
             },
             parsed.data.leaveId,
             parsed.data.reason,
@@ -135,6 +137,7 @@ export const PUT = withTrustedMutation(async (req: NextRequest): Promise<NextRes
                 authorization.auth.employeeId,
                 "LIFF_SELF_SERVICE",
             ),
+            requestMetadata: getRequestClientMetadata(req.headers),
         };
         const result = parsed.data.action === "REJECT"
             ? await rejectLeaveCancellation(actor, parsed.data.leaveId, parsed.data.reason)

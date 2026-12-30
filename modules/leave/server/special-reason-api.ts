@@ -1,14 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { WorkforceAuthorizationError } from "@/lib/auth/workforce-transaction";
 import { jsonError } from "@/lib/ssot/http";
-import { LeaveCapabilityDeniedError, type LeaveAuthorizationContext } from "../application/authorization";
-import { amendPendingLeaveSpecialReason, LeaveAmendmentError } from "../application/requests/amend-special-reason";
+import { LeaveCapabilityDeniedError } from "../application/authorization";
+import { amendPendingLeaveSpecialReason, LeaveAmendmentError, type LeaveSpecialReasonActor } from "../application/requests/amend-special-reason";
 import { leaveSpecialReasonAmendmentSchema } from "../schemas/leave";
 import { readLeaveJsonBody } from "./http";
 
 export async function handleLeaveSpecialReasonAmendment(
     request: NextRequest,
-    actor: { authorization: LeaveAuthorizationContext; userEmail: string },
+    actor: LeaveSpecialReasonActor,
 ): Promise<NextResponse> {
     try {
         const body = await readLeaveJsonBody(request);

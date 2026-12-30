@@ -21,6 +21,7 @@ import {
     reconcileLeaveQuotaForward,
 } from "../../domain/quota-entitlement";
 import { runSerializableTransaction } from "@/lib/db/transaction";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 vi.mock("@/lib/db/transaction", async (original) => ({
     ...await original<typeof TransactionModule>(),
@@ -49,6 +50,7 @@ const tx = mockDeep<Prisma.TransactionClient>();
 function actorFor(employeeId: number) {
     return {
         userEmail: "hr@example.test",
+        requestMetadata: TEST_REQUEST_METADATA,
         authorization: buildLeaveAuthorizationContext({ id: HR_USER_ID, role: "USER" }, employeeId, "DASHBOARD"),
     };
 }
@@ -173,7 +175,7 @@ describe("grantLeaveCarryCredit", () => {
         expect(createLeaveCarryCreditAuditInTransaction).toHaveBeenCalledWith(
             tx,
             "LEAVE_CARRY_CREDIT_GRANT",
-            { userId: HR_USER_ID, userEmail: "hr@example.test" },
+            { userId: HR_USER_ID, userEmail: "hr@example.test", requestMetadata: TEST_REQUEST_METADATA },
             {
                 before: { effectiveEntitlementDays: 6 },
                 after: {
@@ -351,7 +353,7 @@ describe("updateLeaveCarryCredit", () => {
         expect(createLeaveCarryCreditAuditInTransaction).toHaveBeenCalledWith(
             tx,
             "LEAVE_CARRY_CREDIT_UPDATE",
-            { userId: HR_USER_ID, userEmail: "hr@example.test" },
+            { userId: HR_USER_ID, userEmail: "hr@example.test", requestMetadata: TEST_REQUEST_METADATA },
             {
                 before: { effectiveEntitlementDays: 11, creditDays: 5 },
                 after: { effectiveEntitlementDays: 10.5, creditDays: 4.5 },

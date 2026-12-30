@@ -1,4 +1,5 @@
 import { withTrustedMutation } from "@/lib/auth/csrf";
+import { getRequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { after, NextResponse, type NextRequest } from "next/server";
 
 import { requireActiveWorkforceSession } from "@/lib/auth/workforce";
@@ -63,6 +64,7 @@ export const POST = withTrustedMutation(async (req: NextRequest): Promise<NextRe
                     auth.employeeId,
                     "DASHBOARD",
                 ),
+                requestMetadata: getRequestClientMetadata(req.headers),
             },
             parsed.data,
         );

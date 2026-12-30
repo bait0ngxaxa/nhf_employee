@@ -2,6 +2,7 @@ import { LEAVE_NOTIFICATION_TITLES } from "../../domain/notification-content";
 import type { Prisma } from "@prisma/client";
 
 import { runSerializableTransaction } from "@/lib/db/transaction";
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { isActiveEmployeeInTransaction } from "@/modules/leave/application/queries/active-employee-session";
 import {
     assertLeaveCapabilityScope,
@@ -117,6 +118,7 @@ type EmployeeActor = {
     employeeId: number;
     userEmail?: string;
     authorization: LeaveAuthorizationContext;
+    requestMetadata: RequestClientMetadata;
 };
 
 export async function cancelLeaveRequest(
@@ -188,6 +190,7 @@ export async function cancelLeaveRequest(
                 leaveId,
                 actor.userId,
                 actor.userEmail ?? "",
+                actor.requestMetadata,
                 {
                     before: { status: "PENDING" },
                     after: { status: "CANCELLED" },
@@ -278,6 +281,7 @@ export async function cancelLeaveRequest(
             leaveId,
             actor.userId,
             actor.userEmail ?? "",
+            actor.requestMetadata,
             {
                 before: { status: "APPROVED" },
                 after: { status: "CANCELLATION_REQUESTED" },
@@ -319,6 +323,7 @@ export type CancellationDecisionActor = {
     userEmail?: string;
     allowAdminOverride?: boolean;
     authorization: LeaveAuthorizationContext;
+    requestMetadata: RequestClientMetadata;
 };
 
 export async function confirmLeaveCancellation(
@@ -426,6 +431,7 @@ export async function confirmLeaveCancellation(
             leaveId,
             actor.userId,
             actor.userEmail ?? "",
+            actor.requestMetadata,
             {
                 before: { status: "CANCELLATION_REQUESTED" },
                 after: { status: "CANCELLED_AFTER_APPROVAL" },
@@ -500,6 +506,7 @@ export async function rejectLeaveCancellation(
             leaveId,
             actor.userId,
             actor.userEmail ?? "",
+            actor.requestMetadata,
             {
                 before: { status: "CANCELLATION_REQUESTED" },
                 after: { status: "APPROVED" },

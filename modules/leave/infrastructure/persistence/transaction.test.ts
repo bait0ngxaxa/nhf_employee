@@ -9,6 +9,7 @@ import {
     lockEmployeeRows,
     lockLeaveRequestRow,
 } from "./transaction";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 vi.mock("@/modules/audit", () => ({
     appendAuditInTransaction: vi.fn(),
@@ -80,6 +81,7 @@ describe("Leave transaction Audit producer", () => {
             "clx_leave_request_123",
             null,
             "admin@thainhf.org",
+            TEST_REQUEST_METADATA,
             details,
         );
 
@@ -88,6 +90,8 @@ describe("Leave transaction Audit producer", () => {
             entityType: "LeaveRequest",
             userId: undefined,
             userEmail: "admin@thainhf.org",
+            ipAddress: TEST_REQUEST_METADATA.ipAddress,
+            userAgent: TEST_REQUEST_METADATA.userAgent,
             details: {
                 before: { status: "PENDING" },
                 after: { status: "APPROVED" },
@@ -109,6 +113,7 @@ describe("Leave transaction Audit producer", () => {
             "clx_leave_request_123",
             99,
             "admin@thainhf.org",
+            TEST_REQUEST_METADATA,
             details,
         )).rejects.toBe(error);
     });

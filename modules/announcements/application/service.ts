@@ -1,4 +1,5 @@
 import type { UserContext } from "@/lib/auth/context";
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { AnnouncementError, announcementMutationSchema, type AnnouncementState } from "../domain/contracts";
 import { findAnnouncement, persistAnnouncement } from "../infrastructure/persistence/repository";
 
@@ -17,9 +18,13 @@ export async function getPublishedAnnouncement(): Promise<{ content: string } | 
     return state.published ? { content: state.content } : null;
 }
 
-export async function mutateAnnouncement(principal: UserContext, input: unknown): Promise<AnnouncementState> {
+export async function mutateAnnouncement(
+    principal: UserContext,
+    input: unknown,
+    requestMetadata: RequestClientMetadata,
+): Promise<AnnouncementState> {
     assertAnnouncementAdmin(principal);
     const parsed = announcementMutationSchema.safeParse(input);
     if (!parsed.success) throw new AnnouncementError("INVALID_INPUT");
-    return persistAnnouncement(principal, parsed.data);
+    return persistAnnouncement(principal, parsed.data, requestMetadata);
 }
