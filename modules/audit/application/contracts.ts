@@ -14,8 +14,9 @@ export interface AuditAppendCommand {
     entityId?: number | null;
     userId?: number | null;
     userEmail?: string | null;
-    ipAddress?: string | null;
-    userAgent?: string | null;
+    /** Both keys are required so that no caller can forget them; a system action passes null. */
+    ipAddress: string | null | undefined;
+    userAgent: string | null | undefined;
     details?: AuditDetails | null;
 }
 
