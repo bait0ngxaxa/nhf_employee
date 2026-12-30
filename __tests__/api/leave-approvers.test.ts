@@ -198,6 +198,7 @@ describe("PUT /api/leave/approvers", () => {
             {
                 userId: 1,
                 email: "admin@example.com",
+                requestMetadata: { ipAddress: null, userAgent: null },
                 authorization: {
                     authorizationActor: {
                         userId: 1,

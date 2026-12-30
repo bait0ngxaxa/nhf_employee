@@ -7,6 +7,7 @@ import { LeaveAttachmentValidationError } from "../schemas/attachments";
 import { buildLeaveAuthorizationContext } from "../application/authorization";
 import { handleLeaveRequestSubmission } from "./request-api";
 import type * as AuthorizationModule from "@/modules/authorization";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 vi.mock("@/modules/authorization", async (importOriginal) => {
     const actual = await importOriginal<typeof AuthorizationModule>();
@@ -52,6 +53,7 @@ describe("Leave request HTTP adapter", () => {
                 userId: 1,
                 employeeId: 10,
                 userEmail: "employee@example.com",
+                requestMetadata: TEST_REQUEST_METADATA,
                 authorization: buildLeaveAuthorizationContext(
                     { id: 1, role: "USER" },
                     10,

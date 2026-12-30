@@ -162,7 +162,11 @@ export async function updateLeaveCarryCredit(
         await createLeaveCarryCreditAuditInTransaction(
             tx,
             "LEAVE_CARRY_CREDIT_UPDATE",
-            { userId, userEmail: actor.userEmail || `User ${userId}` },
+            {
+                userId,
+                userEmail: actor.userEmail || `User ${userId}`,
+                requestMetadata: actor.requestMetadata,
+            },
             defineLeaveAuditDetails("LEAVE_CARRY_CREDIT_UPDATE", {
                 before: {
                     effectiveEntitlementDays: effectiveEntitlementBeforeDays,

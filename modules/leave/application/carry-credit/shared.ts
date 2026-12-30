@@ -1,5 +1,6 @@
 import type { LeaveCarryCredit, LeaveQuota, Prisma } from "@prisma/client";
 
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { getEmployeeDisplayName } from "@/modules/employee";
 import type { LeaveAuthorizationContext } from "@/modules/leave/application/authorization";
 import { projectLeaveQuotas } from "@/modules/leave/application/queries/quota-projection";
@@ -44,6 +45,7 @@ export class LeaveCarryCreditError extends Error {
 export type LeaveCarryCreditActor = {
     userEmail: string;
     authorization: LeaveAuthorizationContext;
+    requestMetadata: RequestClientMetadata;
 };
 
 export type LeaveCarryCreditView = {

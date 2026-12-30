@@ -13,6 +13,7 @@ import { updateLeaveCarryCredit } from "../../application/carry-credit/update";
 import { getEmployeeLeaveQuotaProjection } from "../../application/queries/quota-projection";
 import { prisma } from "@/lib/db/prisma";
 import { resetMutationRateLimit } from "@/lib/security/mutation-rate-limit";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 const mocks = vi.hoisted(() => ({
     session: vi.fn(),
@@ -227,6 +228,7 @@ describe.sequential("legacy carry credit with real MySQL", () => {
 
     const hrActor = () => ({
         userEmail: fixture.hrUserEmail,
+        requestMetadata: TEST_REQUEST_METADATA,
         authorization: buildLeaveAuthorizationContext(
             { id: fixture.hrUserId, role: "USER" },
             fixture.hrEmployeeId,
@@ -238,6 +240,7 @@ describe.sequential("legacy carry credit with real MySQL", () => {
         employeeId: fixture.approverEmployeeId,
         userEmail: fixture.approverUserEmail,
         name: "Carry Approver",
+        requestMetadata: TEST_REQUEST_METADATA,
         authorization: buildLeaveAuthorizationContext(
             { id: fixture.approverUserId, role: "USER" },
             fixture.approverEmployeeId,

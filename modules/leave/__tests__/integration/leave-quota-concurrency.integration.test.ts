@@ -14,9 +14,11 @@ import { decideLeaveRequest } from "../../application/approvals/decision";
 import { createLeaveRequest } from "../../application/requests/create-request";
 import { LEAVE_REQUEST_MESSAGES } from "../../application/requests/create-request-errors";
 import { getEmployeeLeaveQuotaProjection } from "../../application/queries/quota-projection";
+import { POST as decideLeave } from "@/app/api/leave/decision/route";
 import { POST as submitLeaveRequest } from "@/app/api/leave/request/route";
 import { prisma } from "@/lib/db/prisma";
 import { resetMutationRateLimit } from "@/lib/security/mutation-rate-limit";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 const mocks = vi.hoisted(() => ({
     session: vi.fn(),
@@ -250,6 +252,7 @@ function submitLeave(
             reason: "Concurrent first-time leave",
         },
         attachments: [],
+        requestMetadata: TEST_REQUEST_METADATA,
         authorization: buildLeaveAuthorizationContext(
             { id: requester.employeeUserId, role: "USER" },
             requester.employeeId,
@@ -277,12 +280,14 @@ function configureSession(fixture: Fixture): void {
 function createRequest(
     idempotencyKey: string,
     startDate: string,
+    headers: Record<string, string> = {},
 ): NextRequest {
     return trustedNextRequest("http://localhost/api/leave/request", {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
             "Idempotency-Key": idempotencyKey,
+            ...headers,
         },
         body: JSON.stringify({
             leaveType: "PERSONAL",
@@ -356,12 +361,42 @@ describe.sequential("leave quota creation concurrency with real MySQL", () => {
         const employee = await prisma.employee.findUniqueOrThrow({ where: { id: fixture.employeeId }, include: { manager: { include: { user: true } } } });
         const manager = employee.manager;
         if (!manager?.user) throw new Error("Missing approver fixture");
-        return { userId: manager.user.id, employeeId: manager.id, userEmail: manager.user.email, name: manager.user.name, authorization: buildLeaveAuthorizationContext(manager.user, manager.id, "DASHBOARD") };
+        return { userId: manager.user.id, employeeId: manager.id, userEmail: manager.user.email, name: manager.user.name, requestMetadata: TEST_REQUEST_METADATA, authorization: buildLeaveAuthorizationContext(manager.user, manager.id, "DASHBOARD") };
     }
 
     function requesterActor(channel: "DASHBOARD" | "LIFF_SELF_SERVICE" = "DASHBOARD") {
-        return { userEmail: fixture.employeeUserEmail, authorization: buildLeaveAuthorizationContext({ id: fixture.employeeUserId, role: "USER" }, fixture.employeeId, channel) };
+        return { userEmail: fixture.employeeUserEmail, requestMetadata: TEST_REQUEST_METADATA, authorization: buildLeaveAuthorizationContext({ id: fixture.employeeUserId, role: "USER" }, fixture.employeeId, channel) };
     }
+
+    it("stores the client of a create and an approval, and replays a retry from another address", async () => {
+        const submit = (ip: string) => submitLeaveRequest(createRequest("audit-client-replay", "2031-05-12", {
+            "cf-connecting-ip": ip, "user-agent": "requester-agent",
+        }));
+        expect((await submit("203.0.113.10")).status).toBe(201);
+        expect((await submit("203.0.113.20")).status).toBe(200);
+        const { id } = await prisma.leaveRequest.findFirstOrThrow({ where: { employeeId: fixture.employeeId } });
+
+        const approver = await approverActor();
+        mocks.session.mockResolvedValue({
+            ok: true,
+            user: { id: approver.userId, role: "USER", email: approver.userEmail, name: approver.name },
+            employeeId: approver.employeeId,
+        });
+        expect((await decideLeave(trustedNextRequest("http://localhost/api/leave/decision", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "cf-connecting-ip": "2001:db8::30", "user-agent": "approver-agent" },
+            body: JSON.stringify({ leaveId: id, action: "APPROVE" }),
+        }))).status).toBe(200);
+
+        expect(await prisma.auditLog.findMany({
+            where: { entityType: "LeaveRequest", details: { contains: id } },
+            select: { action: true, ipAddress: true, userAgent: true },
+            orderBy: { id: "asc" },
+        })).toEqual([
+            { action: "LEAVE_REQUEST_CREATE", ipAddress: "203.0.113.10", userAgent: "requester-agent" },
+            { action: "LEAVE_REQUEST_APPROVE", ipAddress: "2001:db8::30", userAgent: "approver-agent" },
+        ]);
+    });
 
     it("A: pending requests consume nothing and both approve within entitlement", async () => {
         const ids = await submitPair();

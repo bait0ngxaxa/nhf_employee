@@ -1,4 +1,5 @@
 import { withTrustedMutation } from "@/lib/auth/csrf";
+import { getRequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { after, type NextRequest, type NextResponse } from "next/server";
 
 import { requireActiveWorkforceSession } from "@/lib/auth/workforce";
@@ -77,6 +78,7 @@ export const POST = withTrustedMutation(async (req: NextRequest): Promise<NextRe
                 authorization.auth.employeeId,
                 "DASHBOARD",
             ),
+            requestMetadata: getRequestClientMetadata(req.headers),
         },
         undefined,
         scheduleLeaveOutbox,
@@ -93,6 +95,7 @@ export const PUT = withTrustedMutation(async (req: NextRequest): Promise<NextRes
             authorization.auth.employeeId,
             "DASHBOARD",
         ),
+        requestMetadata: getRequestClientMetadata(req.headers),
     }, {
         allowAdminOverride: true,
         scheduleOutbox: scheduleLeaveNotTakenConfirmationOutbox,

@@ -1,6 +1,7 @@
 import { NotificationOutboxType, type Prisma } from "@prisma/client";
 
 import { runSerializableTransaction } from "@/lib/db/transaction";
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { getEmployeeDisplayName } from "@/modules/employee";
 import { isActiveEmployeeInTransaction } from "@/modules/leave/application/queries/active-employee-session";
 import {
@@ -50,6 +51,7 @@ export interface LeaveDecisionActor {
     userEmail: string;
     name: string | null;
     authorization: LeaveAuthorizationContext;
+    requestMetadata: RequestClientMetadata;
 }
 
 export async function decideLeaveRequest(
@@ -204,6 +206,7 @@ export async function decideLeaveRequest(
             input.leaveId,
             actor.userId,
             actor.userEmail || `User ${actor.userId}`,
+            actor.requestMetadata,
             {
                 before: { status: "PENDING" },
                 after: {

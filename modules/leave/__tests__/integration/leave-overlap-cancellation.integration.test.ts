@@ -16,6 +16,7 @@ import {
     createLeaveRequest,
     type LeaveRequestError,
 } from "../../application/requests/create-request";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 const DEPARTMENT_NAME = "Leave Cancellation Overlap Integration";
 const DEPARTMENT_CODE = "LEAVE-CANCEL-OVERLAP";
@@ -194,6 +195,7 @@ async function submitRequest(
         idempotencyKey,
         payload: { expectedRevision: holidaySnapshotId, ...LEAVE_PAYLOAD, ...payload },
         attachments: [],
+        requestMetadata: TEST_REQUEST_METADATA,
         authorization: authorization(
             fixture.employeeUserId,
             fixture.employeeId,
@@ -456,6 +458,7 @@ describe.sequential("leave cancellation lifecycle with real MySQL", () => {
             {
                 userId: fixture.employeeUserId,
                 employeeId: fixture.employeeId,
+                requestMetadata: TEST_REQUEST_METADATA,
                 authorization: authorization(
                     fixture.employeeUserId,
                     fixture.employeeId,
@@ -519,6 +522,7 @@ describe.sequential("leave cancellation lifecycle with real MySQL", () => {
                 {
                     userId: fixture.employeeUserId,
                     employeeId: fixture.employeeId,
+                    requestMetadata: TEST_REQUEST_METADATA,
                     authorization: authorization(
                         fixture.employeeUserId,
                         fixture.employeeId,
@@ -541,6 +545,7 @@ describe.sequential("leave cancellation lifecycle with real MySQL", () => {
                     userId: fixture.approverUserId,
                     employeeId: fixture.approverEmployeeId,
                     role: "USER",
+                    requestMetadata: TEST_REQUEST_METADATA,
                     authorization: authorization(
                         fixture.approverUserId,
                         fixture.approverEmployeeId,
@@ -559,6 +564,7 @@ describe.sequential("leave cancellation lifecycle with real MySQL", () => {
                     userId: fixture.approverUserId,
                     employeeId: fixture.approverEmployeeId,
                     role: "USER",
+                    requestMetadata: TEST_REQUEST_METADATA,
                     authorization: authorization(
                         fixture.approverUserId,
                         fixture.approverEmployeeId,
@@ -622,6 +628,7 @@ describe.sequential("leave cancellation lifecycle with real MySQL", () => {
                 {
                     userId: fixture.employeeUserId,
                     employeeId: fixture.employeeId,
+                    requestMetadata: TEST_REQUEST_METADATA,
                     authorization: authorization(
                         fixture.employeeUserId,
                         fixture.employeeId,
@@ -638,6 +645,7 @@ describe.sequential("leave cancellation lifecycle with real MySQL", () => {
                     userId: fixture.approverUserId,
                     employeeId: fixture.approverEmployeeId,
                     role: "USER",
+                    requestMetadata: TEST_REQUEST_METADATA,
                     authorization: authorization(
                         fixture.approverUserId,
                         fixture.approverEmployeeId,
@@ -650,6 +658,7 @@ describe.sequential("leave cancellation lifecycle with real MySQL", () => {
                     userId: fixture.approverUserId,
                     employeeId: fixture.approverEmployeeId,
                     role: "USER",
+                    requestMetadata: TEST_REQUEST_METADATA,
                     authorization: authorization(
                         fixture.approverUserId,
                         fixture.approverEmployeeId,

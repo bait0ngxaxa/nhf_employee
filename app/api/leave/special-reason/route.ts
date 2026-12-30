@@ -1,6 +1,7 @@
 import { type NextRequest, type NextResponse } from "next/server";
 import { requireActiveWorkforceSession } from "@/lib/auth/workforce";
 import { assertTrustedMutationRequest } from "@/lib/auth/csrf";
+import { getRequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { enforcePreAuthIpRateLimit, enforceAuthenticatedMutationRateLimit } from "@/lib/security/mutation-rate-limit";
 import { FEATURE_KEYS, isFeatureEnabled } from "@/lib/ssot/features";
 import { notFound } from "@/lib/ssot/http";
@@ -21,5 +22,6 @@ export async function PUT(request: NextRequest): Promise<NextResponse> {
     return handleLeaveSpecialReasonAmendment(request, {
         userEmail: auth.user.email,
         authorization: buildLeaveAuthorizationContext(auth.user, auth.employeeId, "DASHBOARD"),
+        requestMetadata: getRequestClientMetadata(request.headers),
     });
 }

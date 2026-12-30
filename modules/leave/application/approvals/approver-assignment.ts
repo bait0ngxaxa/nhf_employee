@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { appendAuditInTransaction } from "@/modules/audit";
 import {
     ACTIVE_LEAVE_EMPLOYEE_QUERY_WHERE,
@@ -28,6 +29,7 @@ export type ApproverAssignmentActor = {
     userId: number;
     email: string;
     authorization: LeaveAuthorizationContext;
+    requestMetadata: RequestClientMetadata;
 };
 
 export class ApproverAssignmentError extends Error {
@@ -119,6 +121,8 @@ async function writeAudit(
         entityId: assignment.employeeId,
         userId: actor.userId,
         userEmail: actor.email,
+        ipAddress: actor.requestMetadata.ipAddress,
+        userAgent: actor.requestMetadata.userAgent,
         details: defineLeaveAuditDetails("EMPLOYEE_UPDATE", {
             before: {
                 managerId: employee.managerId,

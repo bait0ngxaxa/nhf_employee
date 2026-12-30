@@ -87,6 +87,7 @@ describe("POST /api/leave/carry-credits", () => {
         expect(grantLeaveCarryCredit).toHaveBeenCalledWith(
             {
                 userEmail: "hr@example.test",
+                requestMetadata: { ipAddress: null, userAgent: null },
                 authorization: expect.objectContaining({
                     authorizationActor: expect.objectContaining({ userId: 10, employeeId: 1, channel: "DASHBOARD" }),
                 }),

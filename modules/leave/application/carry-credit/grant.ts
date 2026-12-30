@@ -135,7 +135,11 @@ export async function grantLeaveCarryCredit(
         await createLeaveCarryCreditAuditInTransaction(
             tx,
             "LEAVE_CARRY_CREDIT_GRANT",
-            { userId, userEmail: actor.userEmail || `User ${userId}` },
+            {
+                userId,
+                userEmail: actor.userEmail || `User ${userId}`,
+                requestMetadata: actor.requestMetadata,
+            },
             defineLeaveAuditDetails("LEAVE_CARRY_CREDIT_GRANT", {
                 before: { effectiveEntitlementDays: effectiveEntitlementBeforeDays },
                 after: {

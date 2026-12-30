@@ -299,6 +299,7 @@ describe("LIFF Leave route adapters", () => {
                 userId: 7,
                 employeeId: 31,
                 userEmail: "admin@example.com",
+                requestMetadata: { ipAddress: null, userAgent: null },
                 authorization: {
                     authorizationActor: {
                         userId: 7,
