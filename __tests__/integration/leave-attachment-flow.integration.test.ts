@@ -97,7 +97,7 @@ type Fixture = {
 type StoredFile = {
     storageKey: string;
     originalName: string;
-    contentType: "image/webp";
+    contentType: "image/webp" | "application/pdf";
     contentSha256: string;
     sizeBytes: number;
     width: number;
@@ -291,15 +291,15 @@ async function createStoredFiles(
     files: readonly File[],
 ): Promise<StoredFile[]> {
     return Promise.all(files.map(async (file, index) => ({
-        storageKey: `leave/${leaveRequestId}/${String(index + 1).padStart(32, "0")}.webp`,
+        storageKey: `leave/${leaveRequestId}/${String(index + 1).padStart(32, "0")}.${file.type === "application/pdf" ? "pdf" : "webp"}`,
         originalName: file.name,
-        contentType: "image/webp",
+        contentType: file.type === "application/pdf" ? file.type : "image/webp",
         contentSha256: createHash("sha256")
             .update(Buffer.from(await file.arrayBuffer()))
             .digest("hex"),
         sizeBytes: file.size,
-        width: 32,
-        height: 24,
+        width: file.type === "application/pdf" ? 0 : 32,
+        height: file.type === "application/pdf" ? 0 : 24,
     })));
 }
 
@@ -385,6 +385,16 @@ describe.sequential("leave attachment flow with real MySQL", () => {
         });
         expect(outbox).toBeDefined();
         expect(outbox?.payload).not.toContain("storageKey");
+    });
+
+    it("rejects reuse of an idempotency key with different PDF bytes", async () => {
+        mockUserSession(fixture.ownerUserId, "USER", fixture.ownerEmployeeId);
+        const key = randomUUID();
+        const send = (data: string) => submitLeaveRequest(createMultipartRequest([
+            new File([data], "proof.pdf", { type: "application/pdf" }),
+        ], key));
+        expect((await send("%PDF-1.6")).status).toBe(201);
+        expect((await send("%PDF-1.7")).status).toBe(409);
     });
 
     it("lets participants open evidence but not another employee or admin", async () => {

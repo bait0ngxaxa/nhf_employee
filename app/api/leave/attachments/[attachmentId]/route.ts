@@ -1,10 +1,10 @@
-import { leaveAttachmentHeaders } from "@/modules/leave/infrastructure/attachments/headers";
 import { NextResponse } from "next/server";
 
 import { requireActiveWorkforceSession } from "@/lib/auth/workforce";
 import {
     getAuthorizedLeaveAttachmentForViewer,
     leaveAttachmentIdParamSchema,
+    leaveAttachmentHeaders,
     readLeaveAttachment,
 } from "@/modules/leave";
 import { FEATURE_KEYS, isFeatureEnabled } from "@/lib/ssot/features";
