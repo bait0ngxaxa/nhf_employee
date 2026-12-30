@@ -154,14 +154,14 @@ permission/locking ที่สอดคล้องกันเท่านั�
 rate-limit state. ต้องออกแบบ shared atomic limiter, failure policy และ integration tests ก่อนเปิด cluster/multi-host;
 ยังไม่รองรับ object storage เมื่อย้อนกลับไปใช้รุ่นก่อนหน้า รายการคำขอที่มี PDF ยังแสดงได้ แต่เปิด PDF ไม่ได้ และการล้างไฟล์กำพร้ารุ่นเดิมจะข้าม `.pdf` ไม่ต้องเปลี่ยนข้อมูลหรือ schema
 
-### พื้นที่ดิสก์สำหรับหลักฐานการลา
-
-รูปภาพผ่านการย่อ แต่ PDF ไม่ลดขนาด ให้เผื่อกรณีแนบ PDF รวมสูงสุด 20 MB ต่อคำขอ ไฟล์ที่มีแถวในฐานข้อมูลไม่ถูกลบอัตโนมัติ ตรวจขนาดด้วย `du -sh .uploads/private/leave` และพื้นที่ว่างด้วย `df -h`
-
 Migration เพิ่ม `leave_attachments` เป็น additive และยังคง `LeaveRequest.attachmentUrl` เป็น legacy field อยู่ การ
 rollback application หลัง `migrate deploy` ให้รัน build รุ่นก่อนบน schema ที่มีตารางเพิ่มได้ (รุ่นก่อนจะไม่อ่านตารางนี้)
 และเก็บไฟล์/metadata ไว้ ห้าม drop ตารางหรือย้อน migration ด้วยคำสั่ง destructive; หากจำเป็นต้องเปลี่ยน schema ให้
 สร้าง forward migration ใหม่และทดสอบกับสำเนา production
+
+### พื้นที่ดิสก์สำหรับหลักฐานการลา
+
+รูปภาพผ่านการย่อ แต่ PDF ไม่ลดขนาด ให้เผื่อกรณีแนบ PDF รวมสูงสุด 20 MB ต่อคำขอ ไฟล์ที่มีแถวในฐานข้อมูลไม่ถูกลบอัตโนมัติ ตรวจขนาดด้วย `du -sh .uploads/private/leave` และพื้นที่ว่างด้วย `df -h`
 
 ### Legacy `attachmentUrl` cleanup plan
 
