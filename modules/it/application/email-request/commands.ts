@@ -14,6 +14,7 @@ import { emailRequestSchema } from "../../domain/email-request/validation";
 import { normalizeAccessRequirements, readStoredAccessRequirements, updateAccessRequirementsSchema } from "../../domain/email-request/access-requirements";
 import { findEmailRequestForAccessUpdate, writeEmailRequestAccessUpdate } from "../../infrastructure/persistence/email-request-access-repository";
 import { runSerializableTransaction } from "@/lib/db/transaction";
+import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { appendAuditInTransaction } from "@/modules/audit";
 import { EmailRequestCapabilityDeniedError, buildEmailRequestAuthorizationContext, resolveEmailRequestCapabilityInTransaction } from "./authorization";
 import { EmailRequestAccessConflictError, EmailRequestNotFoundError } from "./access-errors";
@@ -43,6 +44,7 @@ export async function updateEmailRequestAccessRequirements(
     id: number,
     input: unknown,
     user: UserContext,
+    requestMetadata: RequestClientMetadata,
 ): Promise<UpdateEmailRequestAccessResult> {
     const parsed = updateAccessRequirementsSchema.parse(input);
     return runSerializableTransaction(async (tx) => {
@@ -73,6 +75,7 @@ export async function updateEmailRequestAccessRequirements(
         await appendAuditInTransaction(tx, {
             action: "EMAIL_REQUEST", entityType: "EmailRequest", entityId: id,
             userId: user.id, userEmail: user.email,
+            ipAddress: requestMetadata.ipAddress, userAgent: requestMetadata.userAgent,
             details: { before, after, metadata: { event: "access_requirements_updated", accessVersion, description: "อัปเดตสิทธิ์การใช้งานพนักงานใหม่" } },
         });
         return { emailRequest, changed: true };

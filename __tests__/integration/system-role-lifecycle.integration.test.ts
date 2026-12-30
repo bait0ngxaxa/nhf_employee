@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 
 import { Role, type Prisma } from "@prisma/client";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { prisma } from "@/lib/db/prisma";
@@ -222,11 +223,14 @@ function systemRoleActor(account: FixtureAccount): SystemRoleChangeActor {
 }
 
 function employeeLifecycleActor(account: FixtureAccount) {
-    return buildEmployeeAuthorizedCommandActor({
-        id: account.user.id,
-        email: account.user.email,
-        role: account.user.role,
-    });
+    return {
+        ...buildEmployeeAuthorizedCommandActor({
+            id: account.user.id,
+            email: account.user.email,
+            role: account.user.role,
+        }),
+        requestMetadata: TEST_REQUEST_METADATA,
+    };
 }
 
 async function findEligibleAdminIds(): Promise<number[]> {

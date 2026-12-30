@@ -39,6 +39,7 @@ import {
     CONTENT_LENGTH_MODES,
     jsonBodyOfExactBytes,
 } from "@/__tests__/helpers/request-body-limit";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 import { trustedNextRequest } from "@/__tests__/helpers/trusted-mutation";
 
 vi.mock("next/server", async (importOriginal) => {
@@ -420,6 +421,28 @@ describe("Employee mutation routes", () => {
                 ipAddress: "203.0.113.11",
                 userAgent: "employee-create-route-test",
             },
+        );
+    });
+
+    it.each([
+        ["the trusted client", { "cf-connecting-ip": "203.0.113.10", "user-agent": "nhf-test-client" }, TEST_REQUEST_METADATA],
+        ["null without a trusted header", { "x-forwarded-for": "198.51.100.1" }, { ipAddress: null, userAgent: null }],
+    ] as const)("passes %s to the lifecycle commands", async (_label, headers, requestMetadata) => {
+        vi.mocked(updateEmployee).mockResolvedValue({ success: true, auditRecorded: true });
+        vi.mocked(deleteEmployee).mockResolvedValue({ success: true, auditRecorded: true });
+        const url = "http://localhost/api/employees/12";
+
+        await PATCH(trustedNextRequest(url, {
+            method: "PATCH", headers, body: JSON.stringify({ status: "SUSPENDED" }),
+        }), employeeParams("12"));
+        await DELETE(trustedNextRequest(url, { method: "DELETE", headers }), employeeParams("12"));
+
+        const actor = expect.objectContaining({ userId: ADMIN.id, requestMetadata });
+        expect(updateEmployee).toHaveBeenCalledWith(
+            12, { status: "SUSPENDED" }, actor, getEmployeeLeaveOffboardingBlockers, employeeAccountLifecycle,
+        );
+        expect(deleteEmployee).toHaveBeenCalledWith(
+            12, actor, getEmployeeLeaveOffboardingBlockers, employeeAccountLifecycle,
         );
     });
 

@@ -9,6 +9,7 @@ import {
     buildEmployeeAuthorizedCommandActor,
     updateEmployee,
 } from "@/modules/employee";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 const DEPARTMENT_NAME = "Signup Employee Concurrency Integration";
 const DEPARTMENT_CODE = "SIGNUP-EMPLOYEE-RACE";
@@ -150,7 +151,7 @@ describe.sequential("signup and Employee identity concurrency with real MySQL", 
             updateEmployee(
                 employee.id,
                 { email: UPDATED_EMAIL },
-                buildEmployeeAuthorizedCommandActor(actorUser),
+                { ...buildEmployeeAuthorizedCommandActor(actorUser), requestMetadata: TEST_REQUEST_METADATA },
                 undefined,
                 employeeAccountLifecycle,
             ),

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
 import { requireAdminSession } from "@/lib/auth/api";
 import { withTrustedMutation } from "@/lib/auth/csrf";
+import { getRequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { readRouteJsonBody } from "@/lib/server/route-json-body";
 import { contentLengthExceedsLimit } from "@/lib/server/request-body";
 import { enforceAuthenticatedMutationRateLimit, enforcePreAuthIpRateLimit } from "@/lib/security/mutation-rate-limit";
@@ -38,7 +39,7 @@ export const POST = withTrustedMutation(async (request: NextRequest): Promise<Ne
             tooLargeMessage: "ข้อความมีขนาดใหญ่เกินไป",
         });
         if (!body.ok) return body.response;
-        const announcement = await mutateAnnouncement(auth.user, body.body);
+        const announcement = await mutateAnnouncement(auth.user, body.body, getRequestClientMetadata(request.headers));
         revalidatePath(APP_ROUTES.dashboard);
         revalidatePath(APP_ROUTES.dashboardAnnouncements);
         return NextResponse.json({ announcement }, { headers: { "Cache-Control": "no-store" } });

@@ -4,6 +4,7 @@ import type { Announcement } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import * as audit from "@/modules/audit";
 import { getPublishedAnnouncement, mutateAnnouncement } from "@/modules/announcements";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 const email = `announcement-${randomUUID()}@integration.test`;
 let userId: number | undefined;
@@ -54,22 +55,22 @@ describe("Announcement MySQL persistence", () => {
     });
 
     it("persists Unicode lifecycle and one audit per successful command", async () => {
-        const draft = await mutateAnnouncement(admin(), { action: "save", content: "ฉบับร่าง NHF", version: 0 });
+        const draft = await mutateAnnouncement(admin(), { action: "save", content: "ฉบับร่าง NHF", version: 0 }, TEST_REQUEST_METADATA);
         expect(await getPublishedAnnouncement()).toBeNull();
-        const published = await mutateAnnouncement(admin(), { action: "publish", content: "ข่าวองค์กร NHF", version: draft.version });
+        const published = await mutateAnnouncement(admin(), { action: "publish", content: "ข่าวองค์กร NHF", version: draft.version }, TEST_REQUEST_METADATA);
         expect(await getPublishedAnnouncement()).toEqual({ content: "ข่าวองค์กร NHF" });
-        const updated = await mutateAnnouncement(admin(), { action: "publish", content: "ข่าวใหม่", version: published.version });
+        const updated = await mutateAnnouncement(admin(), { action: "publish", content: "ข่าวใหม่", version: published.version }, TEST_REQUEST_METADATA);
         expect(updated.authorId).toBe(admin().id); expect(updated.updatedById).toBe(admin().id);
         expect(updated.createdAt).toBe(draft.createdAt);
-        await mutateAnnouncement(admin(), { action: "unpublish", version: updated.version });
+        await mutateAnnouncement(admin(), { action: "unpublish", version: updated.version }, TEST_REQUEST_METADATA);
         expect(await getPublishedAnnouncement()).toBeNull();
-        expect(await prisma.auditLog.count({ where: { userId, entityType: "Announcement" } })).toBe(4);
+        expect(await prisma.auditLog.count({ where: { userId, entityType: "Announcement", ...TEST_REQUEST_METADATA } })).toBe(4);
     });
 
     it("serializes competing admins without silently overwriting newer content", async () => {
         const results = await Promise.allSettled([
-            mutateAnnouncement(admin(), { action: "publish", content: "หนึ่ง", version: 0 }),
-            mutateAnnouncement(admin(secondUserId), { action: "publish", content: "สอง", version: 0 }),
+            mutateAnnouncement(admin(), { action: "publish", content: "หนึ่ง", version: 0 }, TEST_REQUEST_METADATA),
+            mutateAnnouncement(admin(secondUserId), { action: "publish", content: "สอง", version: 0 }, TEST_REQUEST_METADATA),
         ]);
         expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
         const rejected = results.find((r) => r.status === "rejected");
@@ -82,7 +83,7 @@ describe("Announcement MySQL persistence", () => {
         const before = await prisma.announcement.findUniqueOrThrow({ where: { id: 1 } });
         const spy = vi.spyOn(audit, "appendAuditInTransaction").mockRejectedValueOnce(new Error("forced audit failure"));
         try {
-            await expect(mutateAnnouncement(admin(), { action: "publish", content: "ต้องไม่ถูกบันทึก", version: 0 })).rejects.toThrow("forced audit failure");
+            await expect(mutateAnnouncement(admin(), { action: "publish", content: "ต้องไม่ถูกบันทึก", version: 0 }, TEST_REQUEST_METADATA)).rejects.toThrow("forced audit failure");
             expect(await prisma.announcement.findUniqueOrThrow({ where: { id: 1 } })).toEqual(before);
         } finally { spy.mockRestore(); }
     });

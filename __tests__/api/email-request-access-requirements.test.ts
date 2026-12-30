@@ -10,6 +10,7 @@ import { requireApiSession } from "@/lib/auth/api";
 import { processOutbox } from "@/lib/services/outbox/processor";
 import { enforcePreAuthIpRateLimit, enforceAuthenticatedMutationRateLimit } from "@/lib/security/mutation-rate-limit";
 import { PATCH } from "@/app/api/email-request/[id]/access-requirements/route";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 import { trustedNextRequest } from "@/__tests__/helpers/trusted-mutation";
 
 vi.mock("@/lib/db/prisma", () => ({ prisma: mockDeep<PrismaClient>() }));
@@ -26,8 +27,8 @@ const row = { id: 128, thaiName: "สมชาย", englishName: "Somchai", nick
     documentSystemDecision: "UNDECIDED" as const, sharedDriveDecision: "UNDECIDED" as const, sharedDriveAccess: [], accessVersion: 1,
     createdAt: new Date(), updatedAt: new Date() };
 const input = { documentSystemDecision: "REQUIRED", sharedDriveDecision: "UNDECIDED", sharedDriveAccess: [], expectedAccessVersion: 1 };
-function call(body: unknown = input, id = "128"): Promise<NextResponse> {
-    return PATCH(trustedNextRequest(`http://localhost/api/email-request/${id}/access-requirements`, { method: "PATCH", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
+function call(body: unknown = input, id = "128", headers: Record<string, string> = {}): Promise<NextResponse> {
+    return PATCH(trustedNextRequest(`http://localhost/api/email-request/${id}/access-requirements`, { method: "PATCH", headers, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
 }
 describe("PATCH Email Request access requirements (real command boundary)", () => {
     beforeEach(() => {
@@ -46,6 +47,13 @@ describe("PATCH Email Request access requirements (real command boundary)", () =
         expect((await call()).status).toBe(200);
         expect(db.emailRequestAccessChange.create).toHaveBeenCalledTimes(1);
         expect(processOutbox).toHaveBeenCalledTimes(1);
+    });
+    it.each([
+        ["the trusted client", { "cf-connecting-ip": "203.0.113.10", "user-agent": "nhf-test-client" }, TEST_REQUEST_METADATA],
+        ["null without a trusted header", { "x-forwarded-for": "198.51.100.1" }, { ipAddress: null, userAgent: null }],
+    ] as const)("audits %s of the update", async (_label, headers, expected) => {
+        expect((await call(input, "128", headers)).status).toBe(200);
+        expect(db.auditLog.create).toHaveBeenCalledExactlyOnceWith({ data: expect.objectContaining(expected) });
     });
     it("denies direct access to another request even for a forged UI", async () => {
         db.emailRequest.findUnique.mockResolvedValue({ ...row, requestedBy: 8 });

@@ -2,6 +2,7 @@ import { withTrustedMutation } from "@/lib/auth/csrf";
 import { NextResponse, after, type NextRequest } from "next/server";
 import { ZodError } from "zod";
 import { requireApiSession } from "@/lib/auth/api";
+import { getRequestClientMetadata } from "@/lib/network/request-client-metadata";
 import { readRouteJsonBody } from "@/lib/server/route-json-body";
 import { contentLengthExceedsLimit } from "@/lib/server/request-body";
 import { forbidden, jsonError, operationFailed, unauthorized } from "@/lib/ssot/http";
@@ -30,7 +31,9 @@ export const PATCH = withTrustedMutation(async (
             tooLargeMessage: "ข้อมูลคำร้องไม่ถูกต้อง",
         });
         if (!body.ok) return body.response;
-        const result = await updateEmailRequestAccessRequirements(Number(rawId), body.body, auth.user);
+        const result = await updateEmailRequestAccessRequirements(
+            Number(rawId), body.body, auth.user, getRequestClientMetadata(req.headers),
+        );
         if (result.changed) after(async () => {
             await processOutbox().catch((error: unknown) => console.error("Email Request access outbox failed:", error));
         });

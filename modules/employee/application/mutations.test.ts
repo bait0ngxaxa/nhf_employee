@@ -14,8 +14,9 @@ import type {
     EmployeeOffboardingDependencyProvider,
     UpdateEmployeeData,
 } from "./types";
-import type { EmployeeAuthorizedCommandActor } from "./authorization";
+import type { EmployeeMutationActor } from "./authorization";
 import { employeeAccountLifecycle } from "@/modules/auth";
+import { TEST_REQUEST_METADATA } from "@/__tests__/helpers/request-client-metadata";
 
 const authorizationMocks = vi.hoisted(() => ({
     assertEmployeeCapabilityScope: vi.fn(),
@@ -40,9 +41,10 @@ const NO_OFFBOARDING_DEPENDENCIES: EmployeeOffboardingDependencyProvider = async
 function authorizedActor(
     actor: EmployeeLifecycleActor = ACTOR,
     systemRole: "ADMIN" | "USER" = "ADMIN",
-): EmployeeAuthorizedCommandActor {
+): EmployeeMutationActor {
     return {
         ...actor,
+        requestMetadata: TEST_REQUEST_METADATA,
         authorization: {
             authorizationActor: {
                 userId: actor.userId,
@@ -1148,6 +1150,8 @@ describe("Employee Mutations", () => {
                     entityId: 1,
                     userId: ACTOR.userId,
                     userEmail: ACTOR.email,
+                    ipAddress: TEST_REQUEST_METADATA.ipAddress,
+                    userAgent: TEST_REQUEST_METADATA.userAgent,
                 }),
             }));
             const auditDetails = JSON.parse(
