@@ -36,6 +36,13 @@ describe("leave request idempotency", () => {
         height: 24,
     };
 
+    it("distinguishes different PDFs for the same request", () => {
+        const pdf = { ...attachment, contentType: "application/pdf" as const, width: 0, height: 0 };
+        expect(createLeaveRequestHash(PAYLOAD, [pdf])).not.toBe(
+            createLeaveRequestHash(PAYLOAD, [{ ...pdf, contentSha256: "b".repeat(64) }]),
+        );
+    });
+
     it("changes the request hash when attachment content changes", () => {
         expect(createLeaveRequestHash(PAYLOAD, [attachment])).not.toBe(
             createLeaveRequestHash(PAYLOAD, [{

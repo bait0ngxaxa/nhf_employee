@@ -136,10 +136,10 @@ describe("leave attachment list controls", () => {
         );
 
         expect(
-            screen.queryByAltText("ไฟล์แนบคำขอลา รูปที่ 1 จาก 1"),
+            screen.queryByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 1"),
         ).not.toBeInTheDocument();
         fireEvent.click(
-            screen.getByRole("button", { name: "ไฟล์แนบ 1 รูป" }),
+            screen.getByRole("button", { name: "ไฟล์แนบ 1 ไฟล์" }),
         );
         expect(
             screen.getByRole("dialog", { name: "ไฟล์แนบคำขอลา" }),
@@ -158,7 +158,7 @@ describe("leave attachment list controls", () => {
         );
 
         const evidenceButton = screen.getByRole("button", {
-            name: "ไฟล์แนบ 2 รูป",
+            name: "ไฟล์แนบ 2 ไฟล์",
         });
         const approveButton = screen.getByRole("button", { name: "อนุมัติ" });
 
@@ -167,7 +167,7 @@ describe("leave attachment list controls", () => {
             & Node.DOCUMENT_POSITION_FOLLOWING,
         ).toBeTruthy();
         expect(
-            screen.queryByAltText("ไฟล์แนบคำขอลา รูปที่ 1 จาก 2"),
+            screen.queryByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 2"),
         ).not.toBeInTheDocument();
     });
 
@@ -180,7 +180,7 @@ describe("leave attachment list controls", () => {
         render(<ApprovalHistoryList history={[historyLeave]} />);
 
         fireEvent.click(
-            screen.getByRole("button", { name: "ไฟล์แนบ 2 รูป" }),
+            screen.getByRole("button", { name: "ไฟล์แนบ 2 ไฟล์" }),
         );
         expect(
             screen.getByRole("dialog", { name: "ไฟล์แนบคำขอลา" }),
@@ -205,7 +205,7 @@ describe("leave attachment list controls", () => {
         );
 
         const evidenceButton = screen.getByRole("button", {
-            name: "ไฟล์แนบ 2 รูป",
+            name: "ไฟล์แนบ 2 ไฟล์",
         });
         const confirmButton = screen.getByRole("button", {
             name: "ยืนยันคืนโควต้า",

@@ -4,6 +4,7 @@ import { requireActiveWorkforceSession } from "@/lib/auth/workforce";
 import {
     getAuthorizedLeaveAttachmentForViewer,
     leaveAttachmentIdParamSchema,
+    leaveAttachmentHeaders,
     readLeaveAttachment,
 } from "@/modules/leave";
 import { FEATURE_KEYS, isFeatureEnabled } from "@/lib/ssot/features";
@@ -65,7 +66,8 @@ export async function GET(
             return notFound();
         }
 
-        if (attachment.contentType !== "image/webp") {
+        const headers = leaveAttachmentHeaders(attachment.contentType);
+        if (!headers) {
             console.error("ชนิดไฟล์หลักฐานการลาในฐานข้อมูลไม่ถูกต้อง");
             return serverError();
         }
@@ -75,12 +77,7 @@ export async function GET(
 
             return new NextResponse(new Uint8Array(file), {
                 status: 200,
-                headers: {
-                    "Content-Type": "image/webp",
-                    "Content-Disposition": "inline",
-                    "Cache-Control": "private, no-store",
-                    "X-Content-Type-Options": "nosniff",
-                },
+                headers,
             });
         } catch (error) {
             if (getErrorCode(error) === "ENOENT") {

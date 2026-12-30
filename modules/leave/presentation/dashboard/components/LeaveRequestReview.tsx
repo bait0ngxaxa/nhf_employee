@@ -71,7 +71,7 @@ export function LeaveRequestReview({ model }: { readonly model: LeaveRequestForm
                     </div>
                 ) : null}
                 <div className="sm:col-span-2">
-                    <ReviewItem label="รูปภาพประกอบ">
+                    <ReviewItem label="ไฟล์ประกอบ">
                         {model.attachments.length === 0 ? (
                             "ไม่มี"
                         ) : (

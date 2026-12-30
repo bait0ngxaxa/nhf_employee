@@ -190,6 +190,7 @@ export const submitLeaveRequest = async (
 export const fetchLeaveAttachmentImage = async (
     attachmentId: string,
     signal?: AbortSignal,
+    contentType = "image/webp",
 ): Promise<Blob> => {
     const response = await fetchWithRefresh(
         API_ROUTES.leave.attachmentById(attachmentId),
@@ -204,7 +205,7 @@ export const fetchLeaveAttachmentImage = async (
     }
 
     const blob = await response.blob();
-    if (blob.type !== "image/webp") {
+    if (blob.type !== contentType || (blob.type !== "image/webp" && blob.type !== "application/pdf")) {
         throw new Error("Unexpected private attachment content type");
     }
     return blob;

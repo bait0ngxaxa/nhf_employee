@@ -14,11 +14,18 @@ export const LEAVE_ATTACHMENT_MAX_TOTAL_MB =
 // Keep this aligned with the reverse-proxy body limit documented for production.
 export const LEAVE_ATTACHMENT_MAX_REQUEST_BYTES = 25_000_000;
 
-export const LEAVE_ATTACHMENT_ACCEPTED_TYPES = [
+export const LEAVE_ATTACHMENT_IMAGE_TYPES = [
     "image/jpeg",
     "image/png",
     "image/webp",
 ] as const;
+
+export const LEAVE_ATTACHMENT_ACCEPTED_TYPES = [
+    ...LEAVE_ATTACHMENT_IMAGE_TYPES,
+    "application/pdf",
+] as const;
+
+export const SAFE_ATTACHMENT_FILENAME = /^[a-f0-9]{32}\.(?:webp|pdf)$/;
 
 export const LEAVE_ATTACHMENT_ACCEPTED_FORMATS = [
     "jpeg",

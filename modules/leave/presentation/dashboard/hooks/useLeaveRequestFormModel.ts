@@ -51,6 +51,8 @@ interface UseLeaveRequestFormModelResult {
     form: UseFormReturn<LeaveRequestValues>;
     isDirty: boolean;
     isSubmitting: boolean;
+    isCheckingAttachment: boolean;
+    setIsCheckingAttachment: (checking: boolean) => void;
     errorMsg: string | null;
     attachments: File[];
     attachmentError: string | null;
@@ -191,6 +193,7 @@ export function useLeaveRequestFormModel({
 }: UseLeaveRequestFormModelArgs): UseLeaveRequestFormModelResult {
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [errorMsg, setErrorMsg] = useState<string | null>(null);
+    const [isCheckingAttachment, setIsCheckingAttachment] = useState(false);
     const [attachments, setAttachments] = useState<File[]>([]);
     const [attachmentError, setAttachmentError] = useState<string | null>(null);
     const [isMultiDay, setIsMultiDay] = useState(false);
@@ -236,7 +239,7 @@ export function useLeaveRequestFormModel({
 
     const draftDates = draft ?? { start: startDateValue, end: endDateValue };
     const hasPendingDates = draft !== null && (draft.start !== startDateValue || draft.end !== endDateValue);
-    const isDirty = isFormDirty || attachments.length > 0 || hasPendingDates;
+    const isDirty = isCheckingAttachment || isFormDirty || attachments.length > 0 || hasPendingDates;
     const holidaySession = useHolidaySession(open);
     const calendar = useHolidayReference(quotaChannel, Number(startDateValue.slice(0, 4)), holidaySession);
     const draftCalendar = useHolidayReference(quotaChannel, Number(draftDates.start.slice(0, 4)), holidaySession);
@@ -413,6 +416,7 @@ export function useLeaveRequestFormModel({
     };
 
     const clearAttachments = (): void => {
+        setIsCheckingAttachment(false);
         setAttachments([]);
         setAttachmentError(null);
     };
@@ -480,6 +484,7 @@ export function useLeaveRequestFormModel({
     };
 
     const goToReview = (data: LeaveRequestValues): void => {
+        if (isCheckingAttachment) return;
         if (!validateSelection(data) || !calendar.data || !calendar.publicDates) return;
         if (!hasRequiredSpecialReason(data)) {
             return;
@@ -513,7 +518,7 @@ export function useLeaveRequestFormModel({
     };
 
     const submit = async (data: LeaveRequestValues): Promise<void> => {
-        if (!canSubmit || submittingRef.current) {
+        if (isCheckingAttachment || !canSubmit || submittingRef.current) {
             return;
         }
 
@@ -603,6 +608,8 @@ export function useLeaveRequestFormModel({
         form,
         isDirty,
         isSubmitting,
+        isCheckingAttachment,
+        setIsCheckingAttachment,
         errorMsg,
         attachments,
         attachmentError,

@@ -13,6 +13,7 @@ const eslintConfig = defineConfig([
         "node_modules/**",
         "next-env.d.ts",
         "lib/generated/**",
+        "public/pdfjs/**", // Vendored PDF.js assets copied by predev/prebuild.
         "*.config.js",
         "*.config.ts",
     ]),

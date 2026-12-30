@@ -34,8 +34,8 @@ export function toLeaveAttachmentSummary(
         id: attachment.id,
         contentType: attachment.contentType,
         sizeBytes: attachment.sizeBytes,
-        width: attachment.width,
-        height: attachment.height,
+        width: attachment.contentType === "application/pdf" ? null : attachment.width,
+        height: attachment.contentType === "application/pdf" ? null : attachment.height,
         viewUrl: buildViewUrl(attachment.id),
     };
 }

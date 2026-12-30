@@ -69,10 +69,13 @@ describe("cleanupOrphanedLeaveAttachments", () => {
         await expect(stat(recentOrphanPath)).resolves.toBeTruthy();
     });
 
-    it("deletes only old orphan files and never uses arbitrary paths", async () => {
+    it.each(["webp", "pdf"])("deletes only old %s orphans and never uses arbitrary paths", async (ext) => {
+        const storedKey = STORED_KEY.replace("webp", ext);
         const root = await createStorageRoot();
-        const oldOrphanPath = await writeStorageFile(root, OLD_ORPHAN_KEY);
-        const recentOrphanPath = await writeStorageFile(root, RECENT_ORPHAN_KEY);
+        const committed = await writeStorageFile(root, storedKey);
+        await utimes(committed, new Date(0), new Date(0));
+        const oldOrphanPath = await writeStorageFile(root, OLD_ORPHAN_KEY.replace("webp", ext));
+        const recentOrphanPath = await writeStorageFile(root, RECENT_ORPHAN_KEY.replace("webp", ext));
         const invalidDirectory = path.join(root, "leave", "..", "outside");
         await mkdir(invalidDirectory, { recursive: true });
         await writeFile(path.join(invalidDirectory, "not-an-attachment"), "safe");
@@ -81,18 +84,19 @@ describe("cleanupOrphanedLeaveAttachments", () => {
 
         const result = await cleanupOrphanedLeaveAttachments({
             rootDirectory: root,
-            repository: { findMany: async () => [] },
+            repository: { findMany: async () => [{ storageKey: storedKey }] },
             now: new Date("2035-01-02T00:00:00.000Z"),
             safetyWindowMs: 24 * 60 * 60 * 1000,
         });
 
         expect(result).toMatchObject({
-            scannedCount: 2,
+            scannedCount: 3,
             orphanCount: 2,
             deletedCount: 1,
             skippedRecentCount: 1,
             failedCount: 0,
         });
+        await expect(stat(committed)).resolves.toBeTruthy();
         await expect(stat(oldOrphanPath)).rejects.toMatchObject({ code: "ENOENT" });
         await expect(stat(recentOrphanPath)).resolves.toBeTruthy();
     });

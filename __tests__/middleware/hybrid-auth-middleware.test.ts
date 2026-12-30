@@ -21,6 +21,13 @@ describe("hybrid auth proxy", () => {
         vi.unstubAllEnvs();
     });
 
+    it("allows public PDF assets only under the exact prefix", async () => {
+        const asset = await proxy(buildRequest("http://localhost/pdfjs/version/wasm/decoder.js"));
+        expect(asset.headers.get("x-middleware-next")).toBe("1");
+        const other = await proxy(buildRequest("http://localhost/pdfjs-private/file"));
+        expect(other.headers.get("location")).toContain("/login");
+    });
+
     it("redirects unauthenticated user from protected route to /login", async () => {
         const request = buildRequest("http://localhost/dashboard");
         const response = await proxy(request);

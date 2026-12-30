@@ -133,6 +133,7 @@ export {
 
 // Report and attachment delivery contracts. Implementations remain private.
 export { cleanupOrphanedLeaveAttachments } from "./infrastructure/attachments/cleanup-orphans";
+export { leaveAttachmentHeaders } from "./infrastructure/attachments/headers";
 export { readLeaveAttachment } from "./infrastructure/attachments/storage";
 
 // Notification/outbox dispatch contracts consumed by platform delivery.

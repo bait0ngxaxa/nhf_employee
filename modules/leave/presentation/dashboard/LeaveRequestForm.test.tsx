@@ -29,6 +29,24 @@ vi.mock("sonner", () => ({
     },
 }));
 
+const getDocument = vi.hoisted(() => vi.fn());
+vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
+    version: "test", GlobalWorkerOptions: {}, getDocument,
+}));
+
+async function pickPendingPdf() {
+    const file = new File(["%PDF-"], "pending.pdf", { type: "application/pdf" });
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new ArrayBuffer(5) });
+    const pending = Promise.withResolvers<void>();
+    const destroy = vi.fn().mockResolvedValue(undefined);
+    getDocument.mockReturnValueOnce({ promise: pending.promise, destroy });
+    fireEvent.change(screen.getByLabelText("เลือกไฟล์ PDF ประกอบคำขอลา"), {
+        target: { files: [file] },
+    });
+    await waitFor(() => expect(getDocument).toHaveBeenCalledOnce());
+    return { file, pending, destroy };
+}
+
 function createQuota(totalDays: number, usedDays: number): LeaveQuota {
     return {
         id: "quota-1",
@@ -71,6 +89,57 @@ describe("LeaveRequestForm", () => {
         Reflect.deleteProperty(Element.prototype, "scrollIntoView");
         Reflect.deleteProperty(URL, "createObjectURL");
         Reflect.deleteProperty(URL, "revokeObjectURL");
+    });
+
+    it.each(["valid", "password"])("blocks review by click and Enter while checking a %s PDF", async (kind) => {
+        render(<LeaveRequestForm open onCancel={onCancel} onSuccess={onSuccess} quotas={[createQuota(10, 0)]} />);
+        chooseLeaveDate("2031-01-06");
+        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), {
+            target: { value: "พักรักษาตัวตามคำแนะนำแพทย์" },
+        });
+        const { file, pending } = await pickPendingPdf();
+        const button = screen.getByRole("button", { name: "กำลังตรวจสอบไฟล์…" });
+        expect(button).toBeDisabled();
+        fireEvent.click(button);
+        const form = button.closest("form");
+        if (!form) throw new Error("Missing form");
+        await act(async () => {
+            fireEvent.keyDown(screen.getByLabelText("เหตุผลการลา"), { key: "Enter" });
+            fireEvent.submit(form);
+        });
+        expect(screen.queryByRole("group", { name: "ตรวจสอบคำขอลา" })).not.toBeInTheDocument();
+        expect(submitLeaveRequest).not.toHaveBeenCalled();
+        await act(async () => {
+            if (kind === "password") pending.reject({ name: "PasswordException" });
+            else pending.resolve();
+        });
+        const review = screen.getByRole("button", { name: "ตรวจสอบคำขอ" });
+        expect(review).toBeEnabled();
+        if (kind === "password") {
+            expect(screen.getByText("ไฟล์ PDF นี้มีรหัสผ่าน จึงเปิดในระบบไม่ได้")).toBeVisible();
+            expect(screen.queryByText(file.name)).not.toBeInTheDocument();
+            return;
+        }
+        fireEvent.click(review);
+        fireEvent.click(await screen.findByRole("button", { name: "ยืนยันส่งคำขอลา" }));
+        await waitFor(() => expect(submitLeaveRequest).toHaveBeenCalledWith(
+            expect.any(Object), [file], expect.any(String),
+        ));
+    });
+
+    it("confirms discarding a pending PDF and reopens without a blocked footer", async () => {
+        const props = { onCancel, onSuccess, quotas: [createQuota(10, 0)] };
+        const view = render(<LeaveRequestForm {...props} open />);
+        const { pending, destroy } = await pickPendingPdf();
+        fireEvent.click(screen.getByRole("button", { name: "ยกเลิก" }));
+        fireEvent.click(screen.getByRole("button", { name: "ทิ้งข้อมูล" }));
+        await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
+        view.rerender(<LeaveRequestForm {...props} open={false} />);
+        await waitFor(() => expect(destroy).toHaveBeenCalledOnce());
+        view.rerender(<LeaveRequestForm {...props} open />);
+        await act(async () => pending.resolve());
+        expect(screen.getByRole("button", { name: "ตรวจสอบคำขอ" })).toBeEnabled();
+        expect(screen.queryByText("pending.pdf")).not.toBeInTheDocument();
     });
 
     it("renders the leave request form as an accessible modal dialog", () => {

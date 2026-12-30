@@ -1,8 +1,21 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LeaveEvidenceUploadField } from "./LeaveEvidenceUploadField";
+
+const getDocument = vi.hoisted(() => vi.fn());
+vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
+    version: "test", GlobalWorkerOptions: {}, getDocument,
+}));
+
+function pickPdf(): void {
+    const file = new File(["%PDF-"], "proof.pdf", { type: "application/pdf" });
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new ArrayBuffer(5) });
+    fireEvent.change(screen.getByLabelText("เลือกไฟล์ PDF ประกอบคำขอลา"), {
+        target: { files: [file] },
+    });
+}
 
 function EvidenceHarness({
     initialAttachments = [],
@@ -13,12 +26,15 @@ function EvidenceHarness({
     disabled?: boolean;
     error?: string | null;
 }) {
+    const [checking, setChecking] = useState(false);
     const [attachments, setAttachments] = useState(initialAttachments);
 
     return (
         <>
             <LeaveEvidenceUploadField
                 attachments={attachments}
+                checking={checking}
+                setChecking={setChecking}
                 attachmentError={error}
                 disabled={disabled}
                 addAttachments={(files) =>
@@ -58,8 +74,50 @@ describe("LeaveEvidenceUploadField", () => {
     });
 
     afterEach(() => {
+        vi.useRealTimers();
         Reflect.deleteProperty(URL, "createObjectURL");
         Reflect.deleteProperty(URL, "revokeObjectURL");
+    });
+
+    it.each([
+        ["PasswordException", "ไฟล์ PDF นี้มีรหัสผ่าน จึงเปิดในระบบไม่ได้"],
+        ["InvalidPDFException", "ไฟล์ PDF เสียหายหรือไม่ถูกต้อง"],
+    ])("rejects %s before adding the PDF", async (name, message) => {
+        getDocument.mockImplementationOnce(() => ({
+            promise: Promise.reject({ name }), destroy: vi.fn().mockResolvedValue(undefined),
+        }));
+        render(<EvidenceHarness />);
+        pickPdf();
+        expect(await screen.findByRole("alert")).toHaveTextContent(message);
+        expect(screen.queryByText("proof.pdf")).not.toBeInTheDocument();
+        expect(screen.getByText("0/3 ไฟล์")).toBeVisible();
+        expect(screen.getByRole("button", { name: "เลือก PDF" })).toBeEnabled();
+    });
+
+    it("allows server validation when PDF.js cannot start", async () => {
+        getDocument.mockImplementationOnce(() => { throw new Error("Worker unavailable"); });
+        render(<EvidenceHarness />);
+        pickPdf();
+        expect(await screen.findByText("proof.pdf")).toBeVisible();
+        expect(screen.queryByRole("status")).not.toBeInTheDocument();
+        expect(createObjectURL).not.toHaveBeenCalled();
+    });
+
+    it("accepts the file after exactly ten seconds and destroys the stalled task", async () => {
+        vi.useFakeTimers();
+        const destroy = vi.fn().mockResolvedValue(undefined);
+        getDocument.mockReturnValueOnce({ promise: new Promise<void>(() => undefined), destroy });
+        render(<EvidenceHarness />);
+        await act(async () => {
+            pickPdf();
+            await vi.advanceTimersByTimeAsync(9999);
+        });
+        expect(screen.getByRole("status")).toHaveTextContent("กำลังตรวจสอบไฟล์");
+        expect(screen.queryByText("proof.pdf")).not.toBeInTheDocument();
+        await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+        expect(screen.getByText("proof.pdf")).toBeVisible();
+        expect(screen.queryByRole("status")).not.toBeInTheDocument();
+        expect(destroy).toHaveBeenCalledOnce();
     });
 
     it("selects one image and shows its preview, name, size, and count", async () => {

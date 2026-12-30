@@ -59,6 +59,7 @@ export function LiffLeaveRequestForm({
         },
     });
 
+    const busy = model.isSubmitting || model.isCheckingAttachment;
     const isReview = model.step === "review";
 
     const requestClose = (): void => {
@@ -137,13 +138,13 @@ export function LiffLeaveRequestForm({
                             <Button
                                 type="submit"
                                 className="min-h-12 bg-module-leave-solid text-content-on-brand hover:bg-module-leave-solid-hover"
-                                disabled={model.isSubmitting || !canCreateRequests || !model.calendarReady}
-                                aria-busy={model.isSubmitting}
+                                disabled={busy || !canCreateRequests || !model.calendarReady}
+                                aria-busy={busy}
                             >
-                                {model.isSubmitting ? (
+                                {busy ? (
                                     <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                                 ) : null}
-                                {getSubmitLabel(isReview, model.isSubmitting)}
+                                {model.isCheckingAttachment ? "กำลังตรวจสอบไฟล์…" : getSubmitLabel(isReview, model.isSubmitting)}
                             </Button>
                         </div>
                     </form>
