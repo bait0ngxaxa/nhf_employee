@@ -122,6 +122,20 @@ describe("LeaveAttachmentViewerDialog", () => {
         Reflect.deleteProperty(URL, "revokeObjectURL");
     });
 
+    it("disables PDF download while loading and after a failed fetch", async () => {
+        const [first] = attachments;
+        if (!first) throw new Error("Missing fixture");
+        const pending = Promise.withResolvers<Blob>();
+        vi.mocked(fetchLeaveAttachmentImage).mockReturnValueOnce(pending.promise);
+        render(<LeaveAttachmentViewerDialog open onOpenChange={vi.fn()}
+            attachments={[{ ...first, contentType: "application/pdf" }]} />);
+        const download = () => screen.getByRole("button", { name: "ดาวน์โหลด PDF" });
+        expect(download()).toBeDisabled();
+        pending.reject(new Error("Unavailable"));
+        await waitFor(() => expect(screen.queryByText("กำลังโหลดไฟล์แนบ…")).not.toBeInTheDocument());
+        expect(download()).toBeDisabled();
+    });
+
     it("loads a PDF only when selected and offers a download", async () => {
         const [first, second] = attachments;
         if (!first || !second) throw new Error("Missing fixtures");

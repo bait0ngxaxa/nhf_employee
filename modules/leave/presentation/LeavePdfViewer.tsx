@@ -50,8 +50,8 @@ function PdfPage({ pdf, number }: { pdf: PDFDocumentProxy; number: number }): Re
                 if (current === generation) setError(damagedPdf);
             }
         };
-        const observer = new IntersectionObserver(([entry]) => {
-            visible = Boolean(entry?.isIntersecting);
+        const observer = new IntersectionObserver((entries) => {
+            visible = Boolean(entries.at(-1)?.isIntersecting);
             if (visible) void draw();
             else {
                 width = 0;

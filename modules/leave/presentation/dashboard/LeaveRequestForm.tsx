@@ -48,6 +48,7 @@ export function LeaveRequestForm({
         quotas,
         canSubmit: canCreateRequests,
     });
+    const busy = model.isSubmitting || model.isCheckingAttachment;
     const isReview = model.step === "review";
 
     return (
@@ -118,17 +119,17 @@ export function LeaveRequestForm({
                             <Button
                                 type="submit"
                                 className={LEAVE_THEME_BUTTON_CLASS}
-                                disabled={model.isSubmitting || !canCreateRequests || !model.calendarReady}
-                                aria-busy={model.isSubmitting}
+                                disabled={busy || !canCreateRequests || !model.calendarReady}
+                                aria-busy={busy}
                             >
-                                {model.isSubmitting ? (
+                                {busy ? (
                                     <Loader2
                                         data-icon="inline-start"
                                         className="animate-spin"
                                         aria-hidden="true"
                                     />
                                 ) : null}
-                                {getSubmitLabel(isReview, model.isSubmitting)}
+                                {model.isCheckingAttachment ? "กำลังตรวจสอบไฟล์…" : getSubmitLabel(isReview, model.isSubmitting)}
                             </Button>
                         </DialogFooter>
                     </form>

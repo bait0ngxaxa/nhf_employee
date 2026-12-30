@@ -24,6 +24,8 @@ interface LeaveEvidenceUploadFieldProps {
     attachments: readonly File[];
     attachmentError: string | null;
     disabled: boolean;
+    checking: boolean;
+    setChecking: (checking: boolean) => void;
     addAttachments: (files: readonly File[]) => void;
     removeAttachment: (index: number) => void;
 }
@@ -46,20 +48,27 @@ export function LeaveEvidenceUploadField({
     attachments,
     attachmentError,
     disabled,
+    checking,
+    setChecking,
     addAttachments,
     removeAttachment,
 }: LeaveEvidenceUploadFieldProps) {
     const pdfInput = useRef<HTMLInputElement>(null);
     const pending = useRef<AbortController | null>(null);
-    const [checking, setChecking] = useState(false);
     const [pdfMessage, setPdfMessage] = useState("");
 
-    useEffect(() => () => pending.current?.abort(), [disabled]);
+    // Reset replaces the attachment list even when the form stays mounted.
+    useEffect(() => () => {
+        if (!pending.current) return;
+        pending.current.abort();
+        pending.current = null;
+        setChecking(false);
+    }, [attachments, disabled, setChecking]);
 
     const handleFileChange = async (event: ChangeEvent<HTMLInputElement>): Promise<void> => {
         const files = Array.from(event.currentTarget.files ?? []);
         event.currentTarget.value = "";
-        if (!files.length) return;
+        if (!files.length || pending.current || disabled) return;
         setPdfMessage("");
         if (!files.some((file) => file.type === "application/pdf")) {
             addAttachments(files);
@@ -74,21 +83,23 @@ export function LeaveEvidenceUploadField({
         const controller = new AbortController();
         pending.current = controller;
         setChecking(true);
-        for (const file of files) {
-            if (file.type !== "application/pdf") continue;
-            const message = await checkPdf(file, controller.signal);
-            if (controller.signal.aborted) {
-                setChecking(false);
-                return;
+        try {
+            for (const file of files) {
+                if (file.type !== "application/pdf") continue;
+                const message = await checkPdf(file, controller.signal);
+                if (controller.signal.aborted) return;
+                if (message) {
+                    setPdfMessage(message);
+                    return;
+                }
             }
-            if (message) {
-                setPdfMessage(message);
+            addAttachments(files);
+        } finally {
+            if (pending.current === controller) {
+                pending.current = null;
                 setChecking(false);
-                return;
             }
         }
-        setChecking(false);
-        addAttachments(files);
     };
 
     const inputId = useId();

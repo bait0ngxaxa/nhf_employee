@@ -363,9 +363,13 @@ function LeaveAttachmentViewerSession({
                         )}
 
                         {activeAttachment?.contentType === "application/pdf" ? (
-                            <Button variant="outline" size="sm" asChild disabled={!activeImageUrl}>
-                                <a href={activeImageUrl} download="leave-attachment.pdf">ดาวน์โหลด PDF</a>
-                            </Button>
+                            activeImageUrl ? (
+                                <Button variant="outline" size="sm" asChild>
+                                    <a href={activeImageUrl} download="leave-attachment.pdf">ดาวน์โหลด PDF</a>
+                                </Button>
+                            ) : (
+                                <Button variant="outline" size="sm" disabled>ดาวน์โหลด PDF</Button>
+                            )
                         ) : activeImageUrl ? (
                             <Button variant="outline" size="sm" asChild>
                                 <a

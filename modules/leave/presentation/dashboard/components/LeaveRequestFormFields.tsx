@@ -32,6 +32,8 @@ export function LeaveDialogFields({ model }: { model: LeaveRequestFormModel }): 
             {model.needsSpecialReason ? <SpecialReasonField model={model} /> : null}
             <LeaveEvidenceUploadField
                 attachments={model.attachments}
+                checking={model.isCheckingAttachment}
+                setChecking={model.setIsCheckingAttachment}
                 attachmentError={model.attachmentError}
                 disabled={model.isSubmitting}
                 addAttachments={model.addAttachments}
