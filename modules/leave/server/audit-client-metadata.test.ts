@@ -19,16 +19,15 @@ vi.mock("next/server", async (original) => ({
 }));
 vi.mock("@/lib/auth/workforce", () => ({ requireActiveWorkforceSession: mocks.dashboardSession }));
 vi.mock("@/modules/line", () => ({ requireLiffWorkforceSession: mocks.liffSession }));
-vi.mock("@/lib/services/outbox/processor", () => ({ processOutbox: vi.fn() }));
 vi.mock("@/modules/authorization", async (original) => ({
     ...await original<typeof AuthorizationModule>(),
     authorization: { resolve: mocks.decide, resolveInTransaction: mocks.decide },
 }));
-vi.mock("@/modules/leave/infrastructure/holidays/snapshots", () => ({
+vi.mock("../infrastructure/holidays/snapshots", () => ({
     activeHolidaySnapshot: vi.fn(async () => ({ id: "snapshot-1", content: { publicDates: new Set() } })),
     historicalCalendars: vi.fn(async () => new Map()),
 }));
-vi.mock("@/modules/leave/domain/quota-entitlement", () => ({
+vi.mock("../domain/quota-entitlement", () => ({
     ensureLeaveQuotaForYear: vi.fn(async () => QUOTA),
     reconcileLeaveQuotaForward: vi.fn(),
 }));
