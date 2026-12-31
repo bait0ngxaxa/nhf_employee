@@ -115,6 +115,7 @@ describe("useManagerApprovalModel", () => {
                 },
             },
             isLoading: false,
+            isRefreshing: false,
             isError: null,
             mutate,
         });

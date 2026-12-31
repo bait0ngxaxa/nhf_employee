@@ -35,6 +35,7 @@ export interface UseManagerApprovalModelResult {
         cancellationPending: LeaveApprovalPaginationMetadata;
     };
     isLoading: boolean;
+    isRefreshing: boolean;
     isProcessing: boolean;
     setPendingPage: (page: number) => void;
     setNotTakenPage: (page: number) => void;
@@ -105,7 +106,7 @@ export function useManagerApprovalModel({
         || historyStatus
         || historyYear,
     );
-    const { pending, notTakenPending, history, cancellationPending, metadata, isLoading, mutate } = useLeaveApprovals({
+    const { pending, notTakenPending, history, cancellationPending, metadata, isLoading, isRefreshing, mutate } = useLeaveApprovals({
         pendingPage,
         notTakenPage,
         historyPage,
@@ -266,6 +267,7 @@ export function useManagerApprovalModel({
         cancellationPending,
         metadata,
         isLoading,
+        isRefreshing,
         isProcessing,
         setPendingPage,
         setNotTakenPage,

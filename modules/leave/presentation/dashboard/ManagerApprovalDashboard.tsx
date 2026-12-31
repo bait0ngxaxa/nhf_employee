@@ -162,6 +162,7 @@ export function ManagerApprovalDashboard({
                 <ApprovalHistoryList
                     history={model.history}
                     isFiltered={model.hasHistoryFilters}
+                    isRefreshing={model.isRefreshing}
                 />
             </ApprovalPaginatedSection>
 

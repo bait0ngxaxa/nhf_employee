@@ -117,6 +117,7 @@ function createModel(overrides: Record<string, unknown> = {}) {
             cancellationPending: createMetadata(),
         },
         isLoading: false,
+        isRefreshing: false,
         isProcessing: false,
         setPendingPage: vi.fn(),
         setNotTakenPage: vi.fn(),
