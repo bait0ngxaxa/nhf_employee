@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactElement } from "react";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
     AsyncFormDialog,
@@ -24,6 +24,7 @@ import type { LeaveQuota } from "./hooks/useLeaveProfile";
 import { LeaveDialogFields } from "./components/LeaveRequestFormFields";
 import { LeaveRequestReview } from "./components/LeaveRequestReview";
 import { LeaveFormError } from "../LeaveFormError";
+import { LeaveRequestSubmitButton } from "../LeaveRequestSubmitButton";
 
 interface Props {
     open: boolean;
@@ -48,7 +49,6 @@ export function LeaveRequestForm({
         quotas,
         canSubmit: canCreateRequests,
     });
-    const busy = model.isSubmitting || model.isCheckingAttachment;
     const isReview = model.step === "review";
 
     return (
@@ -116,32 +116,18 @@ export function LeaveRequestForm({
                                     ยกเลิก
                                 </AsyncFormDialogClose>
                             )}
-                            <Button
-                                type="submit"
+                            <LeaveRequestSubmitButton
+                                model={model}
+                                canCreateRequests={canCreateRequests}
+                                submittingLabel="กำลังส่งคำขอ"
                                 className={LEAVE_THEME_BUTTON_CLASS}
-                                disabled={busy || !canCreateRequests || !model.calendarReady}
-                                aria-busy={busy}
-                            >
-                                {busy ? (
-                                    <Loader2
-                                        data-icon="inline-start"
-                                        className="animate-spin"
-                                        aria-hidden="true"
-                                    />
-                                ) : null}
-                                {model.isCheckingAttachment ? "กำลังตรวจสอบไฟล์…" : getSubmitLabel(isReview, model.isSubmitting)}
-                            </Button>
+                            />
                         </DialogFooter>
                     </form>
                 </Form>
             </AsyncFormDialogContent>
         </AsyncFormDialog>
     );
-}
-
-function getSubmitLabel(isReview: boolean, isSubmitting: boolean): string {
-    if (!isReview) return "ตรวจสอบคำขอ";
-    return isSubmitting ? "กำลังส่งคำขอ" : "ยืนยันส่งคำขอลา";
 }
 
 function LeaveExceptionNotice({ model }: { model: LeaveRequestFormModel }) {

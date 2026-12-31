@@ -221,13 +221,14 @@ function RejectionNotice({ rejection, events, disabled, onFix, wayBack, onRestor
                 </div>
             </div>
             {suggestions.length || wayBack ? (
-                <div className="flex flex-wrap gap-2">
+                // Narrow padding fits two buttons on one line on the smallest phones.
+                <div className="flex flex-wrap gap-1">
                     {suggestions.map((suggestion) => (
                         <Button
                             key={suggestion}
                             type="button"
                             variant="outline"
-                            className="min-h-11 border-status-warning-border-strong bg-status-warning-surface-strong text-status-warning-strong hover:bg-status-warning-surface hover:text-status-warning-strong"
+                            className="min-h-11 px-2 border-status-warning-border-strong bg-status-warning-surface-strong text-status-warning-strong hover:bg-status-warning-surface hover:text-status-warning-strong"
                             disabled={disabled}
                             onClick={() => onFix(suggestion)}
                         >
@@ -238,7 +239,7 @@ function RejectionNotice({ rejection, events, disabled, onFix, wayBack, onRestor
                         <Button
                             type="button"
                             variant="ghost"
-                            className="min-h-11 px-3 text-status-warning-strong hover:bg-status-warning-surface-strong hover:text-status-warning-strong"
+                            className="min-h-11 px-1.5 text-status-warning-strong hover:bg-status-warning-surface-strong hover:text-status-warning-strong"
                             disabled={disabled}
                             onClick={onRestore}
                         >

@@ -74,6 +74,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
     const blocked = (date: string): boolean => day(date).getAttribute("aria-disabled") === "true";
     const ready = (year = 2569): Promise<HTMLElement> => screen.findByText(new RegExp(`รายการวันหยุดทั้งปี ${year}`));
     const reviewButton = (): HTMLElement => screen.getByRole("button", { name: "ตรวจสอบคำขอ" });
+    const fillReason = (): void => { fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), { target: { value: "พักรักษาตัว" } }); };
     const submitButton = (): HTMLElement => screen.getByRole("button", { name: "ยืนยันส่งคำขอลา" });
     const reconnect = async (): Promise<void> => { await act(async () => { window.dispatchEvent(new Event("online")); }); };
 
@@ -93,7 +94,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
 
     async function fillAndReview(date: string): Promise<File> {
         chooseLeaveDate(date);
-        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), { target: { value: "พักรักษาตัว" } });
         const file = new File(["image"], "evidence.png", { type: "image/png" });
         const input = document.querySelector('input[type="file"]');
         if (!input) throw new Error("Missing attachment input");
@@ -182,6 +183,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         publish(unavailable);
         setOpen(true);
         await screen.findByText(/ไม่สามารถโหลดข้อมูลวันหยุดได้/);
+        fillReason();
         expect(blocked("2026-11-06")).toBe(true);
         expect(reviewButton()).toBeDisabled();
         expect(screen.queryByText(/· ลา .* วัน/)).toBeNull();
@@ -203,6 +205,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         const pending = deferred();
         publish(pending.promise);
         mount();
+        fillReason();
         expect(screen.getByText("กำลังโหลดข้อมูลวันหยุด...")).toBeInTheDocument();
         expect(screen.queryByText(/· ลา .* วัน/)).toBeNull();
         expect(screen.queryByText(/กรุณารอข้อมูลวันหยุด/)).toBeNull();
@@ -227,6 +230,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         await ready();
         await act(async () => { first.resolve(calendar("V3", [HOLIDAY])); second.resolve(unavailable); });
         expect(blocked(HOLIDAY)).toBe(false);
+        fillReason();
         expect(reviewButton()).toBeEnabled();
     });
 
@@ -256,7 +260,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         await ready();
         chooseLeaveDate("2026-11-03");
         chooseLeaveDate("2026-11-04");
-        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), { target: { value: "พักรักษาตัว" } });
         fireEvent.click(screen.getByRole("button", { name: "หลายวัน" }));
         fireEvent.click(screen.getByRole("button", { name: "วันเดียว" }));
         chooseLeaveDate(HOLIDAY);
@@ -274,7 +278,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         mount();
         await ready();
         chooseLeaveDate("2026-11-03");
-        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), { target: { value: "พักรักษาตัว" } });
         navigate("เดือนถัดไป");
         navigate("เดือนถัดไป");
         await ready(2570);
@@ -293,7 +297,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         expect(requestedLeaveDates()).toHaveTextContent("· ลา 1 วัน");
         expect(reviewButton()).toBeDisabled();
         await act(async () => pending.resolve(calendar("V4", ["2026-11-03"])));
-        expect(screen.getByLabelText("เหตุผลการลา")).toHaveValue("พักรักษาตัว");
+        expect(screen.getByLabelText(/^เหตุผลการลา/)).toHaveValue("พักรักษาตัว");
         expect(requests()).toHaveLength(3);
     });
 
@@ -319,9 +323,10 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         expect(await screen.findByText(/ตรงกับวันหยุดนักขัตฤกษ์/)).toBeInTheDocument();
         expect(requestedLeaveDates()).toHaveTextContent("พ. 4 พ.ย. 2569");
         expect(screen.queryByText(/· ลา .* วัน/)).toBeNull();
-        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), { target: { value: "พักรักษาตัว" } });
-        fireEvent.click(reviewButton());
-        await act(async () => undefined);
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), { target: { value: "พักรักษาตัว" } });
+        const button = screen.getByRole("button", { name: "เลือกวันลาก่อน" });
+        expect(button).toBeDisabled();
+        await act(async () => { fireEvent.submit(button.closest("form") as HTMLFormElement); });
         expect(screen.queryByRole("group", { name: "ตรวจสอบคำขอลา" })).toBeNull();
         expect(submitRequest).not.toHaveBeenCalled();
     });
@@ -337,7 +342,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         await reconnect();
         expect((await screen.findByText(message)).closest('[role="alert"]')).toHaveFocus();
         expect(screen.queryByRole("group", { name: "ตรวจสอบคำขอลา" })).toBeNull();
-        expect(screen.getByLabelText("เหตุผลการลา")).toHaveValue("พักรักษาตัว");
+        expect(screen.getByLabelText(/^เหตุผลการลา/)).toHaveValue("พักรักษาตัว");
         expect(screen.getByText("evidence.png")).toBeInTheDocument();
         expect(submitRequest).not.toHaveBeenCalled();
     });
@@ -353,7 +358,7 @@ describe.each(["dashboard", "liff"] as const)("%s leave form calendar sessions",
         await waitFor(() => expect(reviewButton()).toBeEnabled());
         expect(blocked(HOLIDAY)).toBe(false);
         expect(submitRequest).toHaveBeenCalledOnce();
-        expect(screen.getByLabelText("เหตุผลการลา")).toHaveValue("พักรักษาตัว");
+        expect(screen.getByLabelText(/^เหตุผลการลา/)).toHaveValue("พักรักษาตัว");
 
         fireEvent.click(reviewButton());
         await screen.findByRole("group", { name: "ตรวจสอบคำขอลา" });
