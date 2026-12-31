@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch, type FieldErrors, type UseFormReturn } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { leaveRequestSchema, type LeaveRequestValues } from "../../../schemas/leave";
+import { LEAVE_VALIDATION_MESSAGES, leaveRequestSchema, type LeaveRequestValues } from "../../../schemas/leave";
 import { submitLeaveRequest } from "../api";
 import { createIdempotencyKey } from "@/lib/client/idempotency-key";
 import { calculateAdditionalOverQuotaDays } from "../../../domain/over-quota";
@@ -19,6 +19,8 @@ import { isValidDateOnly, toDateOnlyString } from "../../../domain/business-date
 import type { HolidayReferenceEvent } from "../../../schemas/holiday-reference";
 import {
     applyLeaveDate,
+    clearRejectedSlot,
+    isTooOldLeaveDate,
     rejectLeaveDate,
     type LeaveDateDraft,
     type LeaveDateRejection,
@@ -61,6 +63,8 @@ interface UseLeaveRequestFormModelResult {
     endDateValue: string;
     draftDates: LeaveDateDraft;
     hasPendingDates: boolean;
+    /** The dates in the request can be named as the way back from a rejected day. */
+    canNameCommittedDates: boolean;
     draftDateWarning: string | null;
     /** Why the dates in the request fail validation, for example after midnight made them too old. */
     requestDateError: string | null;
@@ -149,7 +153,6 @@ const LEAVE_REQUEST_MESSAGES = {
     approverNotConfigured: "ยังไม่ได้ตั้งค่าผู้อนุมัติ",
     overlapConflict: "มีคำขอลาในช่วงวันนี้อยู่แล้ว",
     quotaExceeded: "สิทธิ์ลาคงเหลือไม่เพียงพอ",
-    specialReasonRequired: "กรุณาระบุเหตุผลพิเศษสำหรับการลาเกินโควต้า",
     halfDayMultiDate: "การลาครึ่งวันต้องเลือกวันลาเพียงวันเดียว",
     genericError: "ไม่สามารถส่งคำขอลาได้ กรุณาลองใหม่อีกครั้ง",
 } as const;
@@ -215,6 +218,8 @@ export function useLeaveRequestFormModel({
     const form = useForm<LeaveRequestValues>({
         resolver: zodResolver(leaveRequestSchema),
         defaultValues: createDefaultLeaveRequestValues(),
+        // The review button is disabled for an invalid form, so pressing it can no longer reveal the errors.
+        mode: "onTouched",
     });
     const isFormDirty = form.formState.isDirty;
     const { startDate: startDateError, endDate: endDateError } = form.formState.errors;
@@ -301,8 +306,9 @@ export function useLeaveRequestFormModel({
         form.setValue("endDate", dates.end, options);
         setDraft(null);
         setErrorMsg(null);
-        // Validate after both fields are committed, so old range errors cannot linger.
-        void form.trigger(["startDate", "endDate", "emergencyReason", "specialReason"]);
+        // Validate after both fields are committed, so old range errors cannot linger. The reason
+        // fields wait until the user leaves them.
+        void form.trigger(["startDate", "endDate"]);
     };
     const selectDraftDate = (date: string): void => {
         const { publicDates } = visible;
@@ -312,7 +318,13 @@ export function useLeaveRequestFormModel({
         const rejected = rejectLeaveDate(state, date, publicDates);
         setHoveredDate(null);
         setRejection(rejected);
-        if (rejected) return;
+        if (rejected) {
+            // The rejection is only a message and is cleared by navigation; the draft is what blocks the review.
+            const cleared = clearRejectedSlot(state, rejected);
+            setSlot(cleared.activeSlot);
+            setDraft(cleared.dates);
+            return;
+        }
         const next = applyLeaveDate(state, date);
         setSlot(next.activeSlot);
         if (evaluateLeaveSelection(next.dates.start, next.dates.end, periodValue, publicDates).valid) commitDates(next.dates);
@@ -362,6 +374,15 @@ export function useLeaveRequestFormModel({
     const needsEmergencyReason = isValidDateString(startDateValue)
         ? isPastDate(startDateValue)
         : false;
+
+    // Text in a field that is no longer shown must not block the review without a visible cause. While
+    // the dates or the entitlement are unknown, the review is closed anyway and the text may still be
+    // needed. The review step keeps its payload, so an identical retry stays identical.
+    const { resetField } = form;
+    const dropsEmergencyReason = step === "edit" && !needsEmergencyReason;
+    const dropsSpecialReason = step === "edit" && quota !== undefined && isDateRangeValid && !needsSpecialReason;
+    useEffect(() => { if (dropsEmergencyReason) resetField("emergencyReason"); }, [dropsEmergencyReason, resetField]);
+    useEffect(() => { if (dropsSpecialReason) resetField("specialReason"); }, [dropsSpecialReason, resetField]);
 
     const switchToSingleDay = (): void => {
         if (isSubmitting) return;
@@ -455,7 +476,7 @@ export function useLeaveRequestFormModel({
         if (submitOverQuotaDays > 0 && !data.specialReason?.trim()) {
             form.setError("specialReason", {
                 type: "manual",
-                message: LEAVE_REQUEST_MESSAGES.specialReasonRequired,
+                message: LEAVE_VALIDATION_MESSAGES.specialReasonRequired,
             });
             return false;
         }
@@ -618,6 +639,7 @@ export function useLeaveRequestFormModel({
         endDateValue,
         draftDates,
         hasPendingDates,
+        canNameCommittedDates: isDateRangeValid && !requestDateError && !isTooOldLeaveDate(startDateValue),
         draftDateWarning,
         requestDateError,
         visibleCalendar: visible,

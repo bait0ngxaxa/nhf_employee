@@ -142,7 +142,7 @@ describe("Leave request summary", () => {
             effectiveTotalDays: 10, usedDays: 10, remainingDays: 0,
         }]} />);
         chooseLeaveDate("2031-01-06");
-        fireEvent.change(await screen.findByLabelText("เหตุผลพิเศษ"), { target: { value: "ไม่มีวันลาเหลือแล้ว" } });
+        fireEvent.change(await screen.findByLabelText(/^เหตุผลพิเศษ/), { target: { value: "ไม่มีวันลาเหลือแล้ว" } });
         await reviewSummary();
         const review = screen.getByRole("group", { name: "ตรวจสอบคำขอลา" });
         expect(review).toHaveFocus();
@@ -204,7 +204,7 @@ describe("Leave request summary", () => {
 
 async function reviewSummary(): Promise<string | null> {
     chooseLeaveDate("2031-01-06");
-    fireEvent.change(screen.getByLabelText("เหตุผลการลา"), {
+    fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), {
         target: { value: "พักรักษาตัวตามคำแนะนำแพทย์" },
     });
     expect(screen.queryByRole("region", { name: "สรุปคำขอลา" })).not.toBeInTheDocument();

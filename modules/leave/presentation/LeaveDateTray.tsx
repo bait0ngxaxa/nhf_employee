@@ -9,7 +9,7 @@ import type { LeaveDurationBreakdown } from "../domain/utils";
 import type { HolidayReferenceEvent } from "../schemas/holiday-reference";
 import { LEAVE_VALIDATION_MESSAGES } from "../schemas/leave";
 import type { useLeaveRequestFormModel } from "./dashboard/hooks/useLeaveRequestFormModel";
-import { describeCountedEvent, formatShortThaiDate, formatShortThaiRange, holidayDisplayName, listWeekdayHolidays } from "./holiday-display";
+import { describeCountedEvent, formatCompactThaiRange, formatShortThaiDate, formatShortThaiRange, holidayDisplayName, listWeekdayHolidays } from "./holiday-display";
 import type { LeaveDateRejection, LeaveDateSlot } from "./leave-date-selection";
 import { formatLeaveDays } from "./liff/leave-format";
 
@@ -44,6 +44,7 @@ export function LeaveDateTray({ trayRef, model, events, lastPicked, onPick, onRe
     const [focusRequest, setFocusRequest] = useState(0);
     const handledFocusRequest = useRef(focusRequest);
     const { takeDatesAttention } = model;
+    const namesWayBack = model.dateRejection !== null && model.canNameCommittedDates;
 
     useEffect(() => {
         const needsAttention = takeDatesAttention();
@@ -67,7 +68,7 @@ export function LeaveDateTray({ trayRef, model, events, lastPicked, onPick, onRe
             data-testid="leave-date-tray"
             className="sticky -bottom-5 z-10 flex flex-col gap-2 border-y border-border-subtle bg-surface-raised px-4 py-2.5 @xl:static @xl:col-start-2 @xl:border-y-0"
         >
-            {model.hasPendingDates ? (
+            {model.hasPendingDates && !namesWayBack ? (
                 <Button
                     type="button"
                     variant="ghost"
@@ -102,6 +103,8 @@ export function LeaveDateTray({ trayRef, model, events, lastPicked, onPick, onRe
                         events={events}
                         disabled={model.isSubmitting}
                         onFix={(date) => focusActiveSlotAfter(() => onPick(date))}
+                        wayBack={namesWayBack ? formatCompactThaiRange(model.startDateValue, model.endDateValue) : null}
+                        onRestore={() => focusActiveSlotAfter(onRestore)}
                     />
                 ) : model.previewBreakdown && model.hoverDate ? (
                     <p aria-hidden="true" className="text-sm leading-6 text-action-primary-foreground">
@@ -187,11 +190,14 @@ export function LeavePeriodField({ model }: { model: Model }): ReactElement {
     );
 }
 
-function RejectionNotice({ rejection, events, disabled, onFix }: {
+function RejectionNotice({ rejection, events, disabled, onFix, wayBack, onRestore }: {
     rejection: LeaveDateRejection;
     events: readonly HolidayReferenceEvent[];
     disabled: boolean;
     onFix: (date: string) => void;
+    /** The dates in the request, when they can be used again. */
+    wayBack: string | null;
+    onRestore: () => void;
 }): ReactElement {
     const { date, slot, kind, suggestions } = rejection;
     const onDate = events.filter((event) => event.date === date);
@@ -214,20 +220,32 @@ function RejectionNotice({ rejection, events, disabled, onFix }: {
                     </p>}
                 </div>
             </div>
-            {suggestions.length ? (
-                <div className="flex flex-wrap gap-2">
+            {suggestions.length || wayBack ? (
+                // Narrow padding fits two buttons on one line on the smallest phones.
+                <div className="flex flex-wrap gap-1">
                     {suggestions.map((suggestion) => (
                         <Button
                             key={suggestion}
                             type="button"
                             variant="outline"
-                            className="min-h-11 border-status-warning-border-strong bg-status-warning-surface-strong text-status-warning-strong hover:bg-status-warning-surface hover:text-status-warning-strong"
+                            className="min-h-11 px-2 border-status-warning-border-strong bg-status-warning-surface-strong text-status-warning-strong hover:bg-status-warning-surface hover:text-status-warning-strong"
                             disabled={disabled}
                             onClick={() => onFix(suggestion)}
                         >
                             {FIX_VERBS[slot]} {formatShortThaiDate(suggestion)}
                         </Button>
                     ))}
+                    {wayBack ? (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            className="min-h-11 px-1.5 text-status-warning-strong hover:bg-status-warning-surface-strong hover:text-status-warning-strong"
+                            disabled={disabled}
+                            onClick={onRestore}
+                        >
+                            กลับไปใช้ {wayBack}
+                        </Button>
+                    ) : null}
                 </div>
             ) : null}
         </div>

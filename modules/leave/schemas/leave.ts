@@ -10,21 +10,25 @@ export const LEAVE_VALIDATION_MESSAGES = {
   crossYearRequest: "ไม่สามารถลาข้ามปีได้ กรุณาแยกคำขอเป็นคนละปี",
   rejectReasonRequired: "กรุณาระบุเหตุผลในการไม่อนุมัติ",
   emergencyReasonRequired: "กรุณาระบุเหตุผลในการลาย้อนหลัง",
+  specialReasonRequired: "กรุณาระบุเหตุผลพิเศษสำหรับการลาเกินโควต้า",
   emergencyBackdateTooOld: `สามารถยื่นคำขอลาย้อนหลังได้ไม่เกิน ${EMERGENCY_BACKDATE_LIMIT_DAYS} วัน`,
 } as const;
+
+/** The shortest reason that explains anything; also shown in the labels of the request form. */
+export const LEAVE_REASON_MIN_LENGTH = 5;
 
 const optionalLongTextSchema = (message: string) =>
   z.string()
     .trim()
     .max(1000, "ข้อความต้องไม่เกิน 1000 ตัวอักษร")
     .optional()
-    .refine((value) => !value || value.length >= 5, { message });
+    .refine((value) => !value || value.length >= LEAVE_REASON_MIN_LENGTH, { message });
 
 const leaveDateSchema = z.iso.date({ error: "รูปแบบวันที่ไม่ถูกต้อง" });
 const leaveReasonSchema = z
   .string()
   .trim()
-  .min(5, "กรุณาระบุเหตุผลอย่างน้อย 5 ตัวอักษร")
+  .min(LEAVE_REASON_MIN_LENGTH, `กรุณาระบุเหตุผลอย่างน้อย ${LEAVE_REASON_MIN_LENGTH} ตัวอักษร`)
   .max(1000, "เหตุผลต้องไม่เกิน 1000 ตัวอักษร");
 
 export const leaveRequestSchema = z.object({
@@ -39,7 +43,7 @@ export const leaveRequestSchema = z.object({
   }),
   reason: leaveReasonSchema,
   emergencyReason: optionalLongTextSchema(LEAVE_VALIDATION_MESSAGES.emergencyReasonRequired),
-  specialReason: optionalLongTextSchema("กรุณาระบุเหตุผลพิเศษอย่างน้อย 5 ตัวอักษร"),
+  specialReason: optionalLongTextSchema(`กรุณาระบุเหตุผลพิเศษอย่างน้อย ${LEAVE_REASON_MIN_LENGTH} ตัวอักษร`),
 }).refine((data) => {
     return getLeaveDateRangeIssue(data.startDate, data.endDate) !== "reversed";
 }, {

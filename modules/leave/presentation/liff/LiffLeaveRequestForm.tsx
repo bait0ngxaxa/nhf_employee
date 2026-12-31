@@ -1,11 +1,12 @@
 "use client";
 
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import type { ReactElement } from "react";
 
 import { LeaveDialogFields } from "../dashboard/components/LeaveRequestFormFields";
 import { LeaveRequestReview } from "../dashboard/components/LeaveRequestReview";
 import { LeaveFormError } from "../LeaveFormError";
+import { LeaveRequestSubmitButton } from "../LeaveRequestSubmitButton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Form } from "@/components/ui/form";
@@ -59,7 +60,6 @@ export function LiffLeaveRequestForm({
         },
     });
 
-    const busy = model.isSubmitting || model.isCheckingAttachment;
     const isReview = model.step === "review";
 
     const requestClose = (): void => {
@@ -135,26 +135,16 @@ export function LiffLeaveRequestForm({
                             >
                                 {isReview ? "แก้ไข" : "ยกเลิก"}
                             </Button>
-                            <Button
-                                type="submit"
+                            <LeaveRequestSubmitButton
+                                model={model}
+                                canCreateRequests={canCreateRequests}
+                                submittingLabel="กำลังส่ง…"
                                 className="min-h-12 bg-module-leave-solid text-content-on-brand hover:bg-module-leave-solid-hover"
-                                disabled={busy || !canCreateRequests || !model.calendarReady}
-                                aria-busy={busy}
-                            >
-                                {busy ? (
-                                    <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                                ) : null}
-                                {model.isCheckingAttachment ? "กำลังตรวจสอบไฟล์…" : getSubmitLabel(isReview, model.isSubmitting)}
-                            </Button>
+                            />
                         </div>
                     </form>
                 </Form>
             </SheetContent>
         </Sheet>
     );
-}
-
-function getSubmitLabel(isReview: boolean, isSubmitting: boolean): string {
-    if (!isReview) return "ตรวจสอบคำขอ";
-    return isSubmitting ? "กำลังส่ง…" : "ยืนยันส่งคำขอลา";
 }

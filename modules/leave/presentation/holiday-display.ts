@@ -53,6 +53,13 @@ export function formatShortThaiRange(start: string, end: string): string {
     return start === end ? formatShortThaiDate(start, true) : `${formatShortThaiDate(start)} – ${formatShortThaiDate(end, true)}`;
 }
 
+/** The shortest form, for a button: "พ. 15 ม.ค.", "13–15 ม.ค." or "30 ม.ค. – 3 ก.พ.". */
+export function formatCompactThaiRange(start: string, end: string): string {
+    if (start === end) return formatShortThaiDate(start);
+    const [first, last] = [start, end].map((date) => SHORT_DATE_FORMAT.format(new Date(`${date}T12:00:00+07:00`)));
+    return start.slice(0, 7) === end.slice(0, 7) ? `${Number(start.slice(8))}–${last}` : `${first} – ${last}`;
+}
+
 /** One "date name" label per public holiday that falls on a weekday inside the range. */
 export function listWeekdayHolidays(events: readonly HolidayReferenceEvent[], start: string, end: string): string[] {
     const names = new Map<string, string>();

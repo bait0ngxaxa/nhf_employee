@@ -94,7 +94,7 @@ describe("LeaveRequestForm", () => {
     it.each(["valid", "password"])("blocks review by click and Enter while checking a %s PDF", async (kind) => {
         render(<LeaveRequestForm open onCancel={onCancel} onSuccess={onSuccess} quotas={[createQuota(10, 0)]} />);
         chooseLeaveDate("2031-01-06");
-        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), {
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), {
             target: { value: "พักรักษาตัวตามคำแนะนำแพทย์" },
         });
         const { file, pending } = await pickPendingPdf();
@@ -104,7 +104,7 @@ describe("LeaveRequestForm", () => {
         const form = button.closest("form");
         if (!form) throw new Error("Missing form");
         await act(async () => {
-            fireEvent.keyDown(screen.getByLabelText("เหตุผลการลา"), { key: "Enter" });
+            fireEvent.keyDown(screen.getByLabelText(/^เหตุผลการลา/), { key: "Enter" });
             fireEvent.submit(form);
         });
         expect(screen.queryByRole("group", { name: "ตรวจสอบคำขอลา" })).not.toBeInTheDocument();
@@ -138,6 +138,8 @@ describe("LeaveRequestForm", () => {
         await waitFor(() => expect(destroy).toHaveBeenCalledOnce());
         view.rerender(<LeaveRequestForm {...props} open />);
         await act(async () => pending.resolve());
+        expect(screen.getByRole("button", { name: "ใส่เหตุผลการลา" })).toBeDisabled();
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), { target: { value: "พักรักษาตัว" } });
         expect(screen.getByRole("button", { name: "ตรวจสอบคำขอ" })).toBeEnabled();
         expect(screen.queryByText("pending.pdf")).not.toBeInTheDocument();
     });
@@ -190,7 +192,7 @@ describe("LeaveRequestForm", () => {
 
         chooseLeaveDate("2031-01-06");
 
-        expect(screen.getByLabelText("เหตุผลพิเศษ")).toBeInTheDocument();
+        expect(screen.getByLabelText(/^เหตุผลพิเศษ/)).toBeInTheDocument();
         expect(screen.getAllByText(/คำขอนี้เกินสิทธิ์ 1 วัน/).length).toBeGreaterThan(0);
     });
 
@@ -214,7 +216,7 @@ describe("LeaveRequestForm", () => {
                 "ลาย้อนหลัง: ระบุเหตุผลในการลาย้อนหลัง เพื่อให้ผู้อนุมัติเห็นว่าทำไมจึงยื่นไม่ทัน",
             ),
         ).toBeInTheDocument();
-        expect(screen.getByLabelText("เหตุผลในการลาย้อนหลัง")).toBeInTheDocument();
+        expect(screen.getByLabelText(/^เหตุผลในการลาย้อนหลัง/)).toBeInTheDocument();
         expect(
             screen.getByPlaceholderText("ระบุเหตุผลที่ทำให้ยื่นคำขอลาหลังวันที่ลา"),
         ).toBeInTheDocument();
@@ -233,12 +235,14 @@ describe("LeaveRequestForm", () => {
         expect(screen.queryByRole("region", { name: "สรุปคำขอลา" })).not.toBeInTheDocument();
         expect(screen.getByText("ขั้นตอน 1 จาก 2 · กรอกข้อมูล")).toBeInTheDocument();
 
-        fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบคำขอ" }));
+        const blocked = screen.getByRole("button", { name: "ใส่เหตุผลการลา" });
+        expect(blocked).toBeDisabled();
+        fireEvent.submit(blocked.closest("form") as HTMLFormElement);
         expect(await screen.findByText("กรุณาระบุเหตุผลอย่างน้อย 5 ตัวอักษร")).toBeInTheDocument();
         expect(screen.queryByRole("region", { name: "สรุปคำขอลา" })).not.toBeInTheDocument();
 
         chooseLeaveDate("2031-01-06");
-        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), {
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), {
             target: { value: "พักรักษาตัวตามคำแนะนำแพทย์" },
         });
         fireEvent.click(screen.getByRole("button", { name: "ตรวจสอบคำขอ" }));
@@ -249,14 +253,14 @@ describe("LeaveRequestForm", () => {
         expect(screen.getByRole("region", { name: "สรุปคำขอลา" })).toHaveTextContent("วันลาสุทธิที่ใช้สิทธิ์1 วัน");
         expect(review).toHaveTextContent("พักรักษาตัวตามคำแนะนำแพทย์");
         expect(review).toHaveTextContent("เต็มวัน");
-        expect(screen.getByLabelText("เหตุผลการลา")).not.toBeVisible();
+        expect(screen.getByLabelText(/^เหตุผลการลา/)).not.toBeVisible();
         expect(submitLeaveRequest).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole("button", { name: "แก้ไข" }));
 
         expect(screen.queryByRole("group", { name: "ตรวจสอบคำขอลา" })).not.toBeInTheDocument();
-        expect(screen.getByLabelText("เหตุผลการลา")).toHaveValue("พักรักษาตัวตามคำแนะนำแพทย์");
-        await waitFor(() => expect(screen.getByLabelText("เหตุผลการลา")).toHaveFocus());
+        expect(screen.getByLabelText(/^เหตุผลการลา/)).toHaveValue("พักรักษาตัวตามคำแนะนำแพทย์");
+        await waitFor(() => expect(screen.getByLabelText(/^เหตุผลการลา/)).toHaveFocus());
         expect(submitLeaveRequest).not.toHaveBeenCalled();
     });
 
@@ -269,7 +273,7 @@ describe("LeaveRequestForm", () => {
                 quotas={[createQuota(10, 0)]}
             />,
         );
-        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), {
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), {
             target: { value: "พักรักษาตัวตามคำแนะนำแพทย์" },
         });
 
@@ -303,7 +307,7 @@ describe("LeaveRequestForm", () => {
             { target: { files: [file] } },
         );
         await screen.findByAltText("ตัวอย่างรูปภาพ proof.jpg");
-        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), {
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), {
             target: { value: "พักรักษาตัวตามคำแนะนำแพทย์" },
         });
 
@@ -337,7 +341,7 @@ describe("LeaveRequestForm", () => {
             screen.getByLabelText("เลือกไฟล์รูปภาพประกอบคำขอลา"),
             { target: { files: [file] } },
         );
-        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), {
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), {
             target: { value: "พักรักษาตัวตามคำแนะนำแพทย์" },
         });
 
@@ -367,7 +371,7 @@ describe("LeaveRequestForm", () => {
             { target: { files: [file] } },
         );
         await screen.findByAltText("ตัวอย่างรูปภาพ proof.webp");
-        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), {
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), {
             target: { value: "พักรักษาตัวตามคำแนะนำแพทย์" },
         });
 
@@ -441,7 +445,7 @@ describe("LeaveRequestForm", () => {
                 quotas={[createQuota(10, 0)]}
             />,
         );
-        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), {
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), {
             target: { value: "พักรักษาตัวตามคำแนะนำแพทย์" },
         });
 
@@ -456,7 +460,7 @@ describe("LeaveRequestForm", () => {
         expect(onCancel).not.toHaveBeenCalled();
 
         fireEvent.click(screen.getByRole("button", { name: "แก้ไขต่อ" }));
-        expect(screen.getByLabelText("เหตุผลการลา")).toHaveValue(
+        expect(screen.getByLabelText(/^เหตุผลการลา/)).toHaveValue(
             "พักรักษาตัวตามคำแนะนำแพทย์",
         );
     });
@@ -473,7 +477,7 @@ describe("LeaveRequestForm", () => {
                 quotas={[createQuota(10, 0)]}
             />,
         );
-        fireEvent.change(screen.getByLabelText("เหตุผลการลา"), {
+        fireEvent.change(screen.getByLabelText(/^เหตุผลการลา/), {
             target: { value: "พักรักษาตัวตามคำแนะนำแพทย์" },
         });
         await reviewAndSubmit();

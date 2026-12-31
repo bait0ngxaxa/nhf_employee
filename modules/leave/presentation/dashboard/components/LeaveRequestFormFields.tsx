@@ -15,8 +15,11 @@ import type { useLeaveRequestFormModel } from "../hooks/useLeaveRequestFormModel
 import { LeaveEvidenceUploadField } from "./LeaveEvidenceUploadField";
 import { formatLeaveDays } from "../../liff/leave-format";
 import { LeaveDateCalendar } from "../../LeaveDateCalendar";
+import { LEAVE_REASON_MIN_LENGTH, LEAVE_VALIDATION_MESSAGES } from "../../../schemas/leave";
 
 type LeaveRequestFormModel = ReturnType<typeof useLeaveRequestFormModel>;
+
+const REASON_HINT = `(อย่างน้อย ${LEAVE_REASON_MIN_LENGTH} ตัวอักษร)`;
 
 export function LeaveDialogFields({ model }: { model: LeaveRequestFormModel }): ReactElement {
     return (
@@ -81,7 +84,7 @@ function LeaveReasonField({ model }: { model: LeaveRequestFormModel }) {
             name="reason"
             render={({ field }) => (
                 <FormItem>
-                    <FormLabel>เหตุผลการลา</FormLabel>
+                    <FormLabel>เหตุผลการลา {REASON_HINT}</FormLabel>
                     <FormControl>
                         <Textarea
                             placeholder="ระบุเหตุผลการลาของคุณ"
@@ -106,7 +109,7 @@ function EmergencyReasonField({ model }: { model: LeaveRequestFormModel }) {
             name="emergencyReason"
             render={({ field }) => (
                 <FormItem>
-                    <FormLabel>เหตุผลในการลาย้อนหลัง</FormLabel>
+                    <FormLabel>เหตุผลในการลาย้อนหลัง {REASON_HINT}</FormLabel>
                     <FormControl>
                         <Textarea
                             placeholder="ระบุเหตุผลที่ทำให้ยื่นคำขอลาหลังวันที่ลา"
@@ -133,12 +136,15 @@ function SpecialReasonField({ model }: { model: LeaveRequestFormModel }) {
         <FormField
             control={model.form.control}
             name="specialReason"
-            render={({ field }) => (
-                <FormItem>
-                    <FormLabel>เหตุผลพิเศษ</FormLabel>
+            render={({ field, fieldState }) => {
+                // The schema cannot know the entitlement, so it accepts an empty special reason.
+                const isMissing = fieldState.isTouched && !field.value?.trim();
+                return <FormItem>
+                    <FormLabel>เหตุผลพิเศษ {REASON_HINT}</FormLabel>
                     <FormControl>
                         <Textarea
                             placeholder="ระบุเหตุผลที่ควรอนุมัติให้เกินโควต้า"
+                            aria-invalid={isMissing || fieldState.invalid}
                             className="min-h-24 resize-none"
                             rows={4}
                             maxLength={1000}
@@ -150,9 +156,9 @@ function SpecialReasonField({ model }: { model: LeaveRequestFormModel }) {
                     <FormDescription>
                         คำขอนี้เกินสิทธิ์ {model.overQuotaDays === null ? "ยังคำนวณไม่ได้" : formatLeaveDays(model.overQuotaDays)} วัน กรุณาระบุเหตุผลประกอบ
                     </FormDescription>
-                    <FormMessage />
-                </FormItem>
-            )}
+                    <FormMessage>{isMissing ? LEAVE_VALIDATION_MESSAGES.specialReasonRequired : null}</FormMessage>
+                </FormItem>;
+            }}
         />
     );
 }

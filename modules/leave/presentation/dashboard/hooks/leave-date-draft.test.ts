@@ -91,12 +91,21 @@ describe("date drafts in the authoritative form model", () => {
     it.each([
         ["2026-11-07", "weekend", "2026-11-09", "2026-11-06"],
         ["2026-11-12", "public-holiday", "2026-11-13", "2026-11-11"],
-    ] as const)("rejects %s (%s) as any boundary without changing the draft or the request", (date, kind, next, previous) => {
+    ] as const)("rejects %s (%s) as any boundary, keeping the request but leaving the dates pending", (date, kind, next, previous) => {
         const { result } = setup();
         const committed = result.current.form.getValues();
         act(() => result.current.selectDraftDate(date));
         expect(result.current.dateRejection).toEqual({ date, slot: "single", kind, suggestions: [next] });
-        expect(result.current.hasPendingDates).toBe(false);
+        expect(result.current.draftDates).toEqual({ start: "", end: "" });
+        expect(result.current.hasPendingDates).toBe(true);
+        expect(result.current.isDirty).toBe(true);
+        expect(result.current.form.getValues()).toMatchObject({ startDate: committed.startDate, endDate: committed.endDate });
+        act(() => result.current.goToReview(result.current.form.getValues()));
+        expect(result.current.step).toBe("edit");
+        // The message goes with navigation; the pending dates do not.
+        act(() => result.current.setCalendarYear(2026));
+        expect(result.current.dateRejection).toBeNull();
+        expect(result.current.hasPendingDates).toBe(true);
         act(() => result.current.switchToMultiDay());
         expect(result.current.dateRejection).toBeNull();
         act(() => result.current.selectDraftDate(date));
@@ -110,6 +119,32 @@ describe("date drafts in the authoritative form model", () => {
         expect(result.current.form.getValues()).toMatchObject({ startDate: committed.startDate, endDate: committed.endDate });
         act(() => result.current.setActiveSlot("start"));
         expect(result.current.dateRejection).toBeNull();
+        expect(result.current.hasPendingDates).toBe(true);
+    });
+
+    it("keeps the other boundary of a range and restores the request", () => {
+        const { result } = setup();
+        const pick = (date: string) => act(() => result.current.selectDraftDate(date));
+        act(() => result.current.switchToMultiDay());
+        pick("2026-11-10");
+        pick("2026-11-13");
+        const committed = { start: "2026-11-10", end: "2026-11-13" };
+        const state = () => [result.current.draftDates.start, result.current.draftDates.end, result.current.activeSlot];
+        pick("2026-11-14");
+        expect(state()).toEqual(["2026-11-10", "", "end"]);
+        act(() => result.current.restoreCommittedDates());
+        expect(result.current.draftDates).toEqual(committed);
+        act(() => result.current.setActiveSlot("start"));
+        pick("2026-11-12");
+        expect(state()).toEqual(["", "2026-11-13", "start"]);
+        act(() => result.current.restoreCommittedDates());
+        act(() => result.current.setActiveSlot("end"));
+        pick("2026-11-07");
+        expect(state()).toEqual(["", "", "start"]);
+        expect(result.current.form.getValues()).toMatchObject({ startDate: committed.start, endDate: committed.end });
+        act(() => result.current.restoreCommittedDates());
+        expect(result.current.hasPendingDates).toBe(false);
+        expect(result.current.draftDates).toEqual(committed);
     });
 
     it("edits one boundary at a time", () => {
