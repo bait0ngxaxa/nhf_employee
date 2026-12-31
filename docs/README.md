@@ -28,6 +28,7 @@
 
 - [การแจ้งเตือน](./integrations/notifications.md): อ่านเมื่อเพิ่มเหตุการณ์ ช่องทาง หรือ template
 - [การแจ้งเตือนของระบบลา](./features/leave-notifications.md): อ่านเมื่อแก้ผู้รับหรือเหตุการณ์ของการลา
+- [หน้าวันลาของพนักงาน](./features/leave-pages.md): อ่านเมื่อแก้หน้าวันลาของฉันบน Dashboard หรือ LIFF
 - [ปฏิทินวันหยุดและวันลาสุทธิ](./features/leave-holiday-reference.md): อ่านเมื่อแก้การนับวันลาหรือการซิงก์วันหยุด
 - [ยอดลาสะสมเดิม](./features/leave-carry-credit.md): อ่านเมื่อแก้ยอดยกมา
 - [รายงานการลา](./features/leave-reports.md): อ่านเมื่อแก้ตัวชี้วัด ขอบเขต หรือ Excel การลา
