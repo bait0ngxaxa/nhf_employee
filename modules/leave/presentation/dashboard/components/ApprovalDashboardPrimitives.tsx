@@ -13,11 +13,14 @@ import { cn } from "@/lib/ui/utils";
  */
 export function ApprovalPaginatedSection({
     metadata,
+    isFailed = false,
     onPageChange,
     className,
     children,
 }: {
     metadata?: LeaveApprovalPaginationMetadata;
+    /** `children` show an error. The pagination then stays only as the way back to an earlier page. */
+    isFailed?: boolean;
     onPageChange: (page: number) => void;
     className?: string;
     children: ReactNode;
@@ -31,7 +34,9 @@ export function ApprovalPaginatedSection({
     return (
         <div ref={anchorRef} className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, className)}>
             {children}
-            <ApprovalPagination metadata={metadata} onPageChange={goToPage} />
+            {isFailed && metadata?.currentPage === 1 ? null : (
+                <ApprovalPagination metadata={metadata} onPageChange={goToPage} />
+            )}
         </div>
     );
 }
@@ -70,12 +75,11 @@ export function ApprovalSectionHeader({
     title: string;
     description: string;
     count: number;
-    tone: "attention" | "info" | "neutral";
+    tone: "attention" | "info";
 }): ReactElement {
     const toneClassName = {
         attention: "border-module-leave-badge-border bg-module-leave-badge-surface text-module-leave-badge-foreground",
         info: "border-status-info-border-subtle bg-status-info-surface text-status-info-strong",
-        neutral: "border-border-subtle bg-surface-subtle text-content-body",
     }[tone];
 
     return (

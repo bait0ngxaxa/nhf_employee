@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
     useLeaveApprovals,
+    type LeaveApprovalGroup,
     type LeaveApprovalPaginationMetadata,
     type PendingLeave,
 } from "./useLeaveApprovals";
@@ -36,6 +37,11 @@ export interface UseManagerApprovalModelResult {
     };
     isLoading: boolean;
     isRefreshing: boolean;
+    /** The first load failed: nothing is known about any group. */
+    isFailed: boolean;
+    /** Groups whose own page or filter could not be loaded. */
+    failedGroups: Record<LeaveApprovalGroup, boolean>;
+    retry: () => void;
     isProcessing: boolean;
     setPendingPage: (page: number) => void;
     setNotTakenPage: (page: number) => void;
@@ -106,7 +112,7 @@ export function useManagerApprovalModel({
         || historyStatus
         || historyYear,
     );
-    const { pending, notTakenPending, history, cancellationPending, metadata, isLoading, isRefreshing, mutate } = useLeaveApprovals({
+    const { pending, notTakenPending, history, cancellationPending, metadata, isLoading, isRefreshing, isFailed, failedGroups, mutate } = useLeaveApprovals({
         pendingPage,
         notTakenPage,
         historyPage,
@@ -166,7 +172,7 @@ export function useManagerApprovalModel({
             if (action === "APPROVE") {
                 toast.success("อนุมัติคำขอลาเรียบร้อยแล้ว");
             } else {
-                toast.success("ปฏิเสธคำขอลาเรียบร้อยแล้ว");
+                toast.success("ไม่อนุมัติคำขอลาเรียบร้อยแล้ว");
             }
             return true;
         } catch (error: unknown) {
@@ -268,6 +274,9 @@ export function useManagerApprovalModel({
         metadata,
         isLoading,
         isRefreshing,
+        isFailed,
+        failedGroups,
+        retry: () => void mutate(),
         isProcessing,
         setPendingPage,
         setNotTakenPage,
@@ -290,8 +299,4 @@ export function useManagerApprovalModel({
         rejectCancellation,
         rejectLeave,
     };
-}
-
-export function hasApprovalWarnings(leave: PendingLeave): boolean {
-    return Boolean(leave.emergencyReason || leave.specialReason || leave.overQuotaDays > 0);
 }

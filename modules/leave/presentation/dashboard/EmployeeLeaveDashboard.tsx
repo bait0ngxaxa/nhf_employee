@@ -3,6 +3,7 @@
 import { Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { ErrorState } from "@/components/ui/state";
 import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { cn } from "@/lib/ui/utils";
@@ -19,6 +20,7 @@ import { EmployeeLeaveHistoryList } from "./components/EmployeeLeaveHistoryList"
 import { LeaveHistoryFilters } from "./components/LeaveHistoryFilters";
 import { CancelLeaveDialog } from "./components/CancelLeaveDialog";
 import { NotTakenRequestDialog } from "./components/NotTakenRequestDialog";
+import { LeaveListError } from "./components/LeaveListError";
 import { EmployeeLeaveDashboardSkeleton } from "./LeaveSkeletons";
 import type { LeavePresentationCapabilities } from "../../application/types";
 import type { LeaveRequest } from "./hooks/useLeaveProfile";
@@ -50,6 +52,15 @@ export function EmployeeLeaveDashboard({
             >
                 บัญชีนี้เปิดข้อมูลวันลาของตนเองไม่ได้
             </div>
+        );
+    }
+
+    if (model.isFailed && !model.hasAnswer) {
+        return (
+            <ErrorState
+                title="โหลดข้อมูลวันลาไม่สำเร็จ"
+                action={{ label: "ลองใหม่", onClick: model.retry }}
+            />
         );
     }
 
@@ -161,20 +172,29 @@ function LeaveHistoryActionCapabilitySurface({
         dialogs: ReactNode,
     ): ReactNode => (
         <>
-            <EmployeeLeaveHistoryList
-                history={model.history}
-                metadata={model.metadata}
-                isFiltered={model.hasHistoryFilters}
-                isRefreshing={model.isRefreshing}
-                isSubmitting={model.isSubmitting}
-                onCancelRequest={onCancelRequest}
-                onNotTakenRequest={onNotTakenRequest}
-                onPageChange={onPageChange}
-                canAmendOwnRequests={model.canCreateOwnRequests}
-                onAmendSuccess={model.onRequestSuccess}
-                canCancelOwnRequests={model.canCancelOwnRequests}
-                canRequestOwnNotTaken={model.canRequestOwnNotTaken}
-            />
+            {model.isFailed ? (
+                <LeaveListError
+                    title="โหลดประวัติการลาไม่สำเร็จ"
+                    metadata={model.metadata}
+                    onRetry={model.retry}
+                    onPageChange={onPageChange}
+                />
+            ) : (
+                <EmployeeLeaveHistoryList
+                    history={model.history}
+                    metadata={model.metadata}
+                    isFiltered={model.hasHistoryFilters}
+                    isRefreshing={model.isRefreshing}
+                    isSubmitting={model.isSubmitting}
+                    onCancelRequest={onCancelRequest}
+                    onNotTakenRequest={onNotTakenRequest}
+                    onPageChange={onPageChange}
+                    canAmendOwnRequests={model.canCreateOwnRequests}
+                    onAmendSuccess={model.onRequestSuccess}
+                    canCancelOwnRequests={model.canCancelOwnRequests}
+                    canRequestOwnNotTaken={model.canRequestOwnNotTaken}
+                />
+            )}
             {dialogs}
         </>
     );

@@ -62,6 +62,10 @@ function choose(select: string, option: string): void {
     fireEvent.click(screen.getByRole("option", { name: option }));
 }
 
+function openView(name: string | RegExp): void {
+    fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0, ctrlKey: false });
+}
+
 function getSearch(): HTMLElement {
     return screen.getByRole("searchbox", { name: "ค้นหาชื่อพนักงานในประวัติการพิจารณา" });
 }
@@ -99,15 +103,17 @@ describe("ManagerApprovalDashboard while another filter or page loads", () => {
         const view = render(ui());
         expect(screen.getByRole("status", { name: "กำลังโหลดรายการอนุมัติการลา" })).toBeInTheDocument();
         await answers[0](answerOf(decided));
+        openView("ประวัติการพิจารณา");
         fireEvent.click(screen.getByRole("button", { name: "ค้นหาและกรอง" }));
         return { rerender: (capabilities: LeavePresentationCapabilities) => view.rerender(ui(capabilities)) };
     }
 
     function expectOnlyHistoryBusy(): void {
         expect(isBusy("ผลเดิม ใจดี")).toBe(true);
+        expect(screen.getByRole("button", { name: "ค้นหาและกรอง", hidden: true })).toHaveAttribute("aria-expanded", "true");
+        openView(/^รอพิจารณา/);
         expect(isBusy("รอพิจารณา ใจดี")).toBe(false);
         expect(screen.getByRole("button", { name: "อนุมัติ" })).toBeEnabled();
-        expect(screen.getByRole("button", { name: "ค้นหาและกรอง" })).toHaveAttribute("aria-expanded", "true");
     }
 
     it.each([
@@ -120,6 +126,7 @@ describe("ManagerApprovalDashboard while another filter or page loads", () => {
 
         expect(vi.mocked(apiGet).mock.lastCall?.[0]).toContain(parameter);
         expectOnlyHistoryBusy();
+        openView("ประวัติการพิจารณา");
         await answers[1](answerOf(["ผลใหม่"]));
         expect(isBusy("ผลใหม่ ใจดี")).toBe(false);
         expect(screen.queryByText("ผลเดิม ใจดี")).not.toBeInTheDocument();
@@ -134,7 +141,7 @@ describe("ManagerApprovalDashboard while another filter or page loads", () => {
         fireEvent.change(search, { target: { value: "สมชาย" } });
         await waitFor(() => expect(answers).toHaveLength(2));
 
-        expectOnlyHistoryBusy();
+        expect(isBusy("ผลเดิม ใจดี")).toBe(true);
         expect(search).toHaveFocus();
         await answers[1](answerOf(["ผลใหม่"]));
         expect(screen.getByText("ผลใหม่ ใจดี")).toBeInTheDocument();
@@ -154,9 +161,24 @@ describe("ManagerApprovalDashboard while another filter or page loads", () => {
         expect(screen.getByText("ไม่พบประวัติการพิจารณาตามตัวกรองที่เลือก")).toBeInTheDocument();
     });
 
+    it("keeps the filters of the history over a look at the waiting requests", async () => {
+        await openPage();
+        choose("ประเภทการลา", "ลาป่วย");
+        await answers[1](answerOf(["ผลใหม่"]));
+
+        openView(/^รอพิจารณา/);
+        expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+        openView("ประวัติการพิจารณา");
+
+        expect(screen.getByRole("combobox", { name: "ประเภทการลา" })).toHaveTextContent("ลาป่วย");
+        expect(screen.getByText("ผลใหม่ ใจดี")).toBeVisible();
+        expect(answers).toHaveLength(2);
+    });
+
     it("changes the page of a waiting group in place and scrolls that group", async () => {
         await openPage();
-        const anchor = screen.getByRole("heading", { name: "รายการรอพิจารณา" }).closest(".scroll-mt-4");
+        openView(/^รอพิจารณา/);
+        const anchor = screen.getByRole("heading", { name: /^คำขอลา/ }).closest(".scroll-mt-4");
 
         fireEvent.click(screen.getByRole("button", { name: "ไปยังหน้าถัดไป" }));
 

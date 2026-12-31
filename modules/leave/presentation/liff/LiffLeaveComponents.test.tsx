@@ -327,7 +327,7 @@ describe("LIFF Leave mobile components", () => {
             />,
         );
 
-        expect(screen.getByRole("heading", { name: "ไม่มีรายการรอพิจารณา" }))
+        expect(screen.getByRole("heading", { name: "พิจารณาครบแล้ว" }))
             .toBeInTheDocument();
     });
 
@@ -348,9 +348,9 @@ describe("LIFF Leave mobile components", () => {
             />,
         );
 
-        const confirm = screen.getByRole("button", { name: "ยืนยันไม่อนุมัติ" });
+        const confirm = screen.getByRole("button", { name: "ไม่อนุมัติ" });
         expect(confirm).toBeDisabled();
-        fireEvent.change(screen.getByPlaceholderText("ระบุเหตุผลให้พนักงานทราบ"), {
+        fireEvent.change(screen.getByPlaceholderText("พนักงานจะเห็นข้อความนี้"), {
             target: { value: "ไม่" },
         });
         fireEvent.click(confirm);
@@ -370,7 +370,7 @@ describe("LIFF Leave mobile components", () => {
                 onConfirm={onConfirm}
             />,
         );
-        expect(screen.getByPlaceholderText("ระบุเหตุผลให้พนักงานทราบ"))
+        expect(screen.getByPlaceholderText("พนักงานจะเห็นข้อความนี้"))
             .toHaveValue("ไม่");
         expect(screen.getByRole("button", { name: "กำลังดำเนินการ…" })).toBeDisabled();
     });
@@ -392,7 +392,7 @@ describe("LIFF Leave mobile components", () => {
             />,
         );
 
-        fireEvent.change(screen.getByPlaceholderText("ระบุเหตุผลให้พนักงานทราบ"), {
+        fireEvent.change(screen.getByPlaceholderText("พนักงานจะเห็นข้อความนี้"), {
             target: { value: "เหตุผลเดิม" },
         });
 
@@ -592,9 +592,9 @@ describe("LIFF Leave mobile components", () => {
             />,
         );
 
-        expect(screen.getByRole("button", { name: "ยืนยันยกเลิกและคืนโควต้า" }))
+        expect(screen.getByRole("button", { name: "ยืนยันยกเลิก" }))
             .toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "ไม่ยืนยันการยกเลิก" }))
+        expect(screen.getByRole("button", { name: "คงวันลาเดิม" }))
             .toBeInTheDocument();
         expect(LIFF_CAPABILITIES.canDecideAssignedCancellations).toBe(false);
     });
@@ -622,7 +622,7 @@ describe("LIFF Leave mobile components", () => {
 });
 
 
-it("explains consistent stored duration in approval cards and direct detail", () => {
+it("explains the stored duration in the detail, not on the card", () => {
     const item = {
         ...HISTORY_ITEM,
         startDate: "2030-05-09T00:00:00.000Z",
@@ -639,7 +639,7 @@ it("explains consistent stored duration in approval cards and direct detail", ()
         hasActionableWork: true,
     };
     const view = render(<LiffLeaveApprovals approvals={approvals} isLoading={false} onOpenDetail={vi.fn()} onAction={onAction} onPageChange={vi.fn()} />);
-    expect(screen.getByText(/จำนวนวันลาสุทธิตามปฏิทิน/)).toBeInTheDocument();
+    expect(screen.queryByText(/จำนวนวันลาสุทธิตามปฏิทิน/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "อนุมัติ" }));
     expect(onAction).toHaveBeenCalledWith("APPROVE", item);
     view.unmount();
@@ -652,7 +652,7 @@ it("explains consistent stored duration in approval cards and direct detail", ()
 });
 
 describe("vacation approval notice", () => {
-    const SPECIAL_REASON_SENTENCE = /คำขอนี้มีเหตุผลฉุกเฉิน เหตุผลพิเศษ หรือวันลาเกินสิทธิ์/;
+    const OVER_WARNING = "เกินสิทธิ์ 2 วัน เหตุผลพิเศษ: ดูแลแม่";
     const VACATION_ITEM: LiffLeaveApprovalsResponse["pending"][number] = {
         ...HISTORY_ITEM,
         leaveType: "VACATION",
@@ -686,7 +686,7 @@ describe("vacation approval notice", () => {
         />,
     );
     const renderDecision = (
-        intent: Pick<LiffLeaveMutationIntent, "action" | "leaveType" | "hasWarnings">,
+        intent: Pick<LiffLeaveMutationIntent, "action" | "warnings">,
     ) => render(
         <LiffLeaveDecisionSheet
             intent={{ requestId: "leave_1", title: "คำขอลา", summary: "1 ก.ย. 2569", ...intent }}
@@ -705,7 +705,7 @@ describe("vacation approval notice", () => {
 
         renderCard("pending", { ...VACATION_ITEM, overQuotaDays: 2 });
         expect(screen.getByText(VACATION_APPROVAL_NOTICE)).toBeInTheDocument();
-        expect(screen.getByText("มีเงื่อนไขพิเศษและเกินสิทธิ์ 2 วัน")).toBeInTheDocument();
+        expect(screen.getByText("เกินสิทธิ์ 2 วัน")).toBeInTheDocument();
     });
 
     it.each([
@@ -713,7 +713,7 @@ describe("vacation approval notice", () => {
         ["cancellationPending", "CANCELLATION_REQUESTED"],
     ] as const)("stays hidden on a vacation card in %s", (category, status) => {
         renderCard(category, { ...VACATION_ITEM, status });
-        expect(screen.getByRole("heading", { name: "พนักงาน ทดสอบ" })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "พนักงาน ทดสอบ ดูรายละเอียด" })).toBeInTheDocument();
         expect(screen.queryByText(VACATION_APPROVAL_NOTICE)).not.toBeInTheDocument();
     });
 
@@ -733,19 +733,19 @@ describe("vacation approval notice", () => {
     });
 
     it("shows alone when approving plain vacation leave", () => {
-        renderDecision({ action: "APPROVE", leaveType: "VACATION", hasWarnings: false });
+        renderDecision({ action: "APPROVE", warnings: [VACATION_APPROVAL_NOTICE] });
         expect(screen.getByText(VACATION_APPROVAL_NOTICE)).toBeInTheDocument();
-        expect(screen.queryByText(SPECIAL_REASON_SENTENCE)).not.toBeInTheDocument();
+        expect(screen.queryByText(OVER_WARNING)).not.toBeInTheDocument();
     });
 
     it("shows with the special-condition warning when approving over-quota vacation leave", () => {
-        renderDecision({ action: "APPROVE", leaveType: "VACATION", hasWarnings: true });
+        renderDecision({ action: "APPROVE", warnings: [OVER_WARNING, VACATION_APPROVAL_NOTICE] });
         expect(screen.getByText(VACATION_APPROVAL_NOTICE)).toBeInTheDocument();
-        expect(screen.getByText(SPECIAL_REASON_SENTENCE)).toBeInTheDocument();
+        expect(screen.getByText(OVER_WARNING)).toBeInTheDocument();
     });
 
     it.each(["REJECT", "CONFIRM_NOT_TAKEN", "CONFIRM_CANCELLATION", "CANCEL"] as const)("stays hidden for the %s decision", (action) => {
-        renderDecision({ action, leaveType: "VACATION" });
+        renderDecision({ action, warnings: [VACATION_APPROVAL_NOTICE] });
         expect(screen.getByRole("dialog")).toBeInTheDocument();
         expect(screen.queryByText(VACATION_APPROVAL_NOTICE)).not.toBeInTheDocument();
     });
@@ -758,9 +758,174 @@ describe("vacation approval notice", () => {
         const detail = renderDetail({ leaveType });
         expect(screen.queryByText(VACATION_APPROVAL_NOTICE)).not.toBeInTheDocument();
         detail.unmount();
+    });
+});
 
-        renderDecision({ action: "APPROVE", leaveType });
-        expect(screen.queryByText(VACATION_APPROVAL_NOTICE)).not.toBeInTheDocument();
+it.each([
+    ["pending", {}, "พักรักษาตัวตามคำแนะนำแพทย์"],
+    ["cancellationPending", { cancellationReason: "เลื่อนการเดินทาง" }, "เหตุผลที่ขอยกเลิก: เลื่อนการเดินทาง"],
+    ["cancellationPending", { cancellationReason: null }, "ไม่ได้ระบุเหตุผลที่ขอยกเลิก"],
+    ["notTakenPending", { notTakenReason: "มาทำงานตามปกติ" }, "มาทำงานตามปกติ"],
+] as const)("shows the approver the reason of the request that waits in %s: %o", (category, request, expected) => {
+    const item = {
+        ...HISTORY_ITEM,
+        ...request,
+        employee: { firstName: "พนักงาน", lastName: "ทดสอบ", nickname: null, position: "เจ้าหน้าที่", dept: null },
+        availableActions: [],
+    };
+    render(
+        <LiffLeaveApprovals
+            approvals={{
+                ...EMPTY_APPROVALS,
+                [category]: [item],
+                metadata: {
+                    ...EMPTY_APPROVALS.metadata,
+                    [category]: { currentPage: 1, totalPages: 1, totalItems: 1, itemsPerPage: 10 },
+                },
+                hasActionableWork: true,
+            }}
+            isLoading={false}
+            onOpenDetail={vi.fn()}
+            onAction={vi.fn()}
+            onPageChange={vi.fn()}
+        />,
+    );
+
+    expect(screen.getByText(expected)).toBeInTheDocument();
+    if (category !== "pending") expect(screen.queryByText(HISTORY_ITEM.reason)).not.toBeInTheDocument();
+});
+
+describe("LIFF approval card", () => {
+    const ITEM: LiffLeaveApprovalsResponse["pending"][number] = {
+        ...HISTORY_ITEM,
+        employee: { firstName: "มาลี", lastName: "ศรีสุข", nickname: "ลี", position: "เจ้าหน้าที่", dept: { name: "การเงิน" } },
+        availableActions: ["APPROVE", "REJECT"],
+    };
+    const renderCards = (
+        items: Partial<Pick<LiffLeaveApprovalsResponse, "pending" | "cancellationPending" | "notTakenPending">>,
+        props: Partial<ComponentProps<typeof LiffLeaveApprovals>> = {},
+    ) => render(
+        <LiffLeaveApprovals
+            approvals={{
+                ...EMPTY_APPROVALS,
+                ...items,
+                metadata: {
+                    ...EMPTY_APPROVALS.metadata,
+                    ...Object.fromEntries(Object.entries(items).map(([group, list]) => [
+                        group, { currentPage: 1, totalPages: 1, totalItems: list.length, itemsPerPage: 10 },
+                    ])),
+                },
+            }}
+            isLoading={false}
+            onOpenDetail={vi.fn()}
+            onAction={vi.fn()}
+            onPageChange={vi.fn()}
+            {...props}
+        />,
+    );
+
+    it("opens the detail from one named button and never from a decision", () => {
+        const onOpenDetail = vi.fn();
+        const onAction = vi.fn();
+        renderCards({ pending: [{ ...ITEM, attachments: [{
+            id: "a", contentType: "image/webp", sizeBytes: 1, width: 1, height: 1, viewUrl: "/a",
+        }] }] }, { onOpenDetail, onAction });
+
+        expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
+            "มาลี ศรีสุข (ลี) ดูรายละเอียด", "ไม่อนุมัติ", "อนุมัติ",
+        ]);
+        expect(screen.getByText("ลาป่วย 1 วัน")).toBeInTheDocument();
+        expect(screen.getByText("อ. 1 ก.ย. 2569")).toBeInTheDocument();
+        expect(screen.getByText("แนบ 1 ไฟล์ แตะเพื่อเปิดดู")).toBeInTheDocument();
+        expect(screen.queryByText(/เจ้าหน้าที่/)).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "ไม่อนุมัติ" }));
+        fireEvent.click(screen.getByRole("button", { name: "อนุมัติ" }));
+        expect(onAction.mock.calls.map(([action]) => action)).toEqual(["REJECT", "APPROVE"]);
+        expect(onOpenDetail).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByRole("button", { name: /^มาลี/ }));
+        expect(onOpenDetail).toHaveBeenCalledExactlyOnceWith("leave_1");
+        expect(onAction).toHaveBeenCalledTimes(2);
+    });
+
+    it("marks the tapped card as busy and ignores a second tap", () => {
+        const onOpenDetail = vi.fn();
+        renderCards({ pending: [ITEM, { ...ITEM, id: "leave_2" }] }, { onOpenDetail, openingRequestId: "leave_1" });
+        const [opening, other] = screen.getAllByRole("button", { name: /^มาลี/ });
+
+        expect(opening).toHaveAttribute("aria-busy", "true");
+        expect(other).toHaveAttribute("aria-busy", "false");
+        expect(screen.getByRole("status")).toHaveTextContent("กำลังเปิดรายละเอียดคำขอลา");
+        fireEvent.click(opening);
+        expect(onOpenDetail).not.toHaveBeenCalled();
+    });
+
+    it("uses the same words and order for every kind", () => {
+        renderCards({
+            notTakenPending: [{ ...ITEM, id: "n", availableActions: ["CONFIRM_NOT_TAKEN"] }],
+            cancellationPending: [{
+                ...ITEM, id: "c", startDate: "2099-01-05", endDate: "2099-01-05",
+                availableActions: ["CONFIRM_CANCELLATION", "REJECT_CANCELLATION"],
+            }],
+            pending: [ITEM],
+        });
+        expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual([
+            "คำขอลา 1", "ขอยกเลิกวันลาที่อนุมัติแล้ว 1", "แจ้งว่าไม่ได้ใช้วันลา 1",
+        ]);
+        const decisions = screen.getAllByRole("button").map((button) => button.textContent)
+            .filter((text) => !text?.startsWith("มาลี"));
+        expect(decisions).toEqual(["ไม่อนุมัติ", "อนุมัติ", "คงวันลาเดิม", "ยืนยันยกเลิก", "ยืนยันคืนวันลา"]);
+        expect(screen.getAllByText("ถ้ายืนยัน ระบบจะคืนวันลา 1 วันให้พนักงาน")).toHaveLength(2);
+    });
+
+    it("never cuts a warning short and hides decisions that are not allowed", () => {
+        const reason = "ก".repeat(1000);
+        renderCards({ pending: [{ ...ITEM, emergencyReason: reason }] }, { canUseAction: () => false });
+        expect(screen.getByText(`ลาย้อนหลัง: ${reason}`).className).not.toMatch(/truncate|line-clamp/);
+        expect(screen.getAllByRole("button")).toHaveLength(1);
+    });
+
+    it("does not say that all is decided before the first answer", () => {
+        renderCards({}, { isLoading: true });
+        expect(screen.queryByText("พิจารณาครบแล้ว")).not.toBeInTheDocument();
+        expect(screen.getByRole("status", { name: "กำลังโหลดรายการรอพิจารณา…" })).toBeInTheDocument();
+    });
+
+    it("shows the position in the detail", () => {
+        render(
+            <LiffLeaveRequestDetail
+                detail={{ ...HISTORY_ITEM, employee: ITEM.employee, viewerRole: "APPROVER", availableActions: [] }}
+                onOpenChange={vi.fn()}
+                onAction={vi.fn()}
+            />,
+        );
+        expect(screen.getByText("เจ้าหน้าที่ · การเงิน")).toBeInTheDocument();
+    });
+
+    it.each([
+        ["APPROVE", "อนุมัติคำขอนี้?", "อนุมัติ"],
+        ["REJECT", "ไม่อนุมัติคำขอนี้?", "ไม่อนุมัติ"],
+        ["CONFIRM_CANCELLATION", "ยืนยันยกเลิกวันลา?", "ยืนยันยกเลิก"],
+        ["REJECT_CANCELLATION", "คงวันลาเดิมไว้?", "คงวันลาเดิม"],
+        ["CONFIRM_NOT_TAKEN", "ยืนยันว่าไม่ได้ใช้วันลา?", "ยืนยันคืนวันลา"],
+    ] as const)("confirms %s in the words of the Dashboard", (action, question, label) => {
+        render(
+            <LiffLeaveDecisionSheet
+                intent={{
+                    requestId: "leave_1", action, title: "ลาป่วย 1 วัน", summary: "อ. 1 ก.ย. 2569",
+                    employeeName: "มาลี ศรีสุข (ลี)", effect: "ผลของการตัดสินใจ",
+                }}
+                busy={false}
+                error={null}
+                onOpenChange={vi.fn()}
+                onConfirm={vi.fn()}
+            />,
+        );
+        expect(screen.getByRole("heading", { name: question })).toBeInTheDocument();
+        expect(screen.getByText("มาลี ศรีสุข (ลี)")).toBeInTheDocument();
+        expect(screen.getByText("ผลของการตัดสินใจ")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     });
 });
 
@@ -805,7 +970,7 @@ describe("LIFF Leave pagination scroll", () => {
     }
 
     function sectionOf(title: string): HTMLElement {
-        const section = screen.getByRole("heading", { name: title }).closest("section");
+        const section = screen.getByRole("heading", { level: 2, name: new RegExp(`^${title}`) }).closest("section");
         if (!section) throw new Error(`missing section for ${title}`);
         return section;
     }
@@ -847,10 +1012,10 @@ describe("LIFF Leave pagination scroll", () => {
                 onPageChange={onPageChange}
             />,
         );
-        const notTaken = sectionOf("รอยืนยันไม่ได้ใช้วันลา");
+        const notTaken = sectionOf("แจ้งว่าไม่ได้ใช้วันลา");
         expect(notTaken).toHaveClass(LIFF_SCROLL_ANCHOR_CLASS);
 
-        fireEvent.click(within(notTaken).getByRole("button", { name: "หน้าก่อนหน้าของรอยืนยันไม่ได้ใช้วันลา" }));
+        fireEvent.click(within(notTaken).getByRole("button", { name: "หน้าก่อนหน้าของแจ้งว่าไม่ได้ใช้วันลา" }));
 
         expect(onPageChange).toHaveBeenCalledTimes(1);
         expect(onPageChange).toHaveBeenCalledWith("notTakenPending", 1);
@@ -869,7 +1034,7 @@ describe("LIFF Leave pagination scroll", () => {
                 onPageChange={onPageChange}
             />,
         );
-        expect(screen.queryByRole("heading", { name: "รอยืนยันยกเลิกวันลา" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("heading", { name: /^ขอยกเลิกวันลาที่อนุมัติแล้ว/ })).not.toBeInTheDocument();
 
         view.rerender(
             <LiffLeaveApprovals
@@ -880,10 +1045,10 @@ describe("LIFF Leave pagination scroll", () => {
                 onPageChange={onPageChange}
             />,
         );
-        const cancellation = sectionOf("รอยืนยันยกเลิกวันลา");
+        const cancellation = sectionOf("ขอยกเลิกวันลาที่อนุมัติแล้ว");
         expect(scrollIntoView).not.toHaveBeenCalled();
 
-        fireEvent.click(within(cancellation).getByRole("button", { name: "หน้าถัดไปของรอยืนยันยกเลิกวันลา" }));
+        fireEvent.click(within(cancellation).getByRole("button", { name: "หน้าถัดไปของขอยกเลิกวันลาที่อนุมัติแล้ว" }));
 
         expect(onPageChange).toHaveBeenCalledWith("cancellationPending", 2);
         expect(scrollIntoView.mock.contexts[0]).toBe(cancellation);

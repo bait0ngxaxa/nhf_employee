@@ -1,20 +1,15 @@
-import { CheckCircle2, RotateCcw } from "lucide-react";
 import type { ReactElement } from "react";
 
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import type { PendingLeave } from "../hooks/useLeaveApprovals";
-import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
-import { getEmployeeDisplayName } from "@/modules/employee/client";
-import { LEAVE_THEME_BUTTON_CLASS } from "../leaveTheme";
-import { LeaveAttachmentViewerButton } from "./LeaveAttachmentViewerButton";
 import { isBeforeLeaveStart } from "../../../domain/utils";
+import type { PendingLeave } from "../hooks/useLeaveApprovals";
+import { ApprovalRequestCard, ApprovalRequestCards } from "./ApprovalRequestCard";
 
 interface CancellationPendingListProps {
     items: PendingLeave[];
     isProcessing: boolean;
-    onConfirm: (leaveId: string) => Promise<boolean>;
-    onReject: (leaveId: string) => Promise<boolean>;
+    onConfirm: (leave: PendingLeave) => void;
+    onReject: (leave: PendingLeave) => void;
     canDecideAssignedCancellations: boolean;
 }
 
@@ -39,118 +34,22 @@ export function CancellationPendingList({
     }
 
     return (
-        <div className="space-y-3">
+        <ApprovalRequestCards>
             {items.map((leave) => (
-                <CancellationPendingItem
+                <ApprovalRequestCard
                     key={leave.id}
+                    kind="CANCELLATION"
                     leave={leave}
-                    isProcessing={isProcessing}
-                    onConfirm={onConfirm}
-                    onReject={onReject}
-                    canDecideAssignedCancellations={canDecideAssignedCancellations}
+                    actions={canDecideAssignedCancellations ? [
+                        { action: "REJECT_CANCELLATION", disabled: isProcessing, onClick: () => onReject(leave) },
+                        {
+                            action: "CONFIRM_CANCELLATION",
+                            disabled: isProcessing || !isBeforeLeaveStart(leave.startDate),
+                            onClick: () => onConfirm(leave),
+                        },
+                    ] : []}
                 />
             ))}
-        </div>
+        </ApprovalRequestCards>
     );
-}
-
-function CancellationPendingItem({
-    leave,
-    isProcessing,
-    onConfirm,
-    onReject,
-    canDecideAssignedCancellations,
-}: {
-    leave: PendingLeave;
-    isProcessing: boolean;
-    onConfirm: (leaveId: string) => Promise<boolean>;
-    onReject: (leaveId: string) => Promise<boolean>;
-    canDecideAssignedCancellations: boolean;
-}) {
-    const canConfirm = isBeforeLeaveStart(leave.startDate);
-
-    return (
-        <Card className="border-status-warning-border bg-status-warning-surface p-5 shadow-sm">
-            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                <div className="min-w-0">
-                    <p className="break-words text-base/6 font-semibold text-content-heading">
-                        {getEmployeeDisplayName(leave.employee)}
-                        <span className="ml-2 font-normal text-content-secondary">
-                            ขอยกเลิกวันลาที่อนุมัติแล้ว
-                        </span>
-                    </p>
-                    <div className="mt-3 grid gap-3 border-t border-status-warning-border pt-3 sm:grid-cols-2">
-                        <div className="min-w-0 space-y-1">
-                            <p className="text-xs/5 font-semibold text-status-warning-strong">วันที่ลา</p>
-                            <p className="break-words text-sm/6 font-medium text-content-secondary">
-                                {formatLeaveDateRange(leave.startDate, leave.endDate)}
-                            </p>
-                            <p className="text-xs/5 font-medium text-status-warning-strong">
-                                ({leave.durationDays} วัน)
-                            </p>
-                        </div>
-                        <div className="min-w-0 space-y-1">
-                            <p className="text-xs/5 font-semibold text-status-warning-strong">
-                                ส่งคำขอยกเลิกเมื่อ
-                            </p>
-                            <p className="break-words text-sm/6 font-medium text-content-secondary">
-                                {leave.cancellationRequestedAt
-                                    ? formatThaiDateTimeWithTimeWord(leave.cancellationRequestedAt)
-                                    : "-"}
-                            </p>
-                        </div>
-                    </div>
-                    {leave.cancellationReason ? (
-                        <p className="mt-2 max-w-[75ch] break-words rounded-md border border-status-warning-border bg-surface-raised p-2 text-sm/6 text-status-warning-emphasis">
-                            เหตุผล: {leave.cancellationReason}
-                        </p>
-                    ) : null}
-                    {!canConfirm ? (
-                        <p className="mt-2 text-sm/6 font-medium text-status-warning-emphasis">
-                            วันลาเริ่มแล้ว ไม่สามารถยืนยันการยกเลิกและคืนโควต้าได้
-                        </p>
-                    ) : null}
-                </div>
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap md:shrink-0 md:justify-end">
-                    <LeaveAttachmentViewerButton attachments={leave.attachments} />
-                    {canDecideAssignedCancellations ? (
-                        <>
-                            <Button
-                                disabled={isProcessing || !canConfirm}
-                                className={LEAVE_THEME_BUTTON_CLASS}
-                                onClick={() => onConfirm(leave.id)}
-                            >
-                                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                                ยืนยันยกเลิกและคืนโควต้า
-                            </Button>
-                            <Button
-                                type="button"
-                                variant="outline"
-                                disabled={isProcessing}
-                                onClick={() => onReject(leave.id)}
-                            >
-                                <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                                ปิดคำขอยกเลิก
-                            </Button>
-                        </>
-                    ) : null}
-                </div>
-            </div>
-        </Card>
-    );
-}
-
-function formatLeaveDateRange(startDate: string, endDate: string): string {
-    const formatter = new Intl.DateTimeFormat("th-TH", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-    });
-    const start = formatter.format(new Date(startDate));
-
-    if (startDate === endDate) {
-        return start;
-    }
-
-    return `${start} - ${formatter.format(new Date(endDate))}`;
 }

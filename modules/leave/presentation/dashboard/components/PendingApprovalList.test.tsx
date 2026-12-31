@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { VACATION_APPROVAL_NOTICE } from "../../../domain/vacation-approval-notice";
-import { ApprovalConfirmDialog } from "./ApprovalConfirmDialog";
+import { ApprovalDecisionDialog } from "./ApprovalDecisionDialog";
 import { PendingApprovalList } from "./PendingApprovalList";
 import type { PendingLeave } from "../hooks/useLeaveApprovals";
 
@@ -16,23 +16,42 @@ const leave: PendingLeave = {
     employee: { firstName: "ทดสอบ", lastName: "พนักงาน", nickname: null, position: "เจ้าหน้าที่", departmentId: 1, dept: null },
 };
 
-it("shows the explanation before approval without altering stored duration or warnings", () => {
-    const onApprove = vi.fn(async () => undefined);
-    const onOpenReject = vi.fn();
-    const renderList = (item: PendingLeave) => <PendingApprovalList pending={[item]} isProcessing={false} onApprove={onApprove} onOpenReject={onOpenReject} canApproveAssignedRequests />;
-    const { rerender } = render(renderList(leave));
-    expect(screen.getByText(/จำนวนวันลาสุทธิตามปฏิทิน/)).toBeInTheDocument();
-    expect(screen.getByText(/เกินสิทธิ์ 1 วัน/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "อนุมัติ" }));
-    fireEvent.click(screen.getByRole("button", { name: "ไม่อนุมัติ" }));
-    expect(onApprove).toHaveBeenCalledWith(leave);
-    expect(onOpenReject).toHaveBeenCalledWith(leave);
-    rerender(renderList({ ...leave, durationDays: 4 }));
-    expect(screen.getByText(/เต็มวัน \(4 วัน\)/)).toBeInTheDocument();
-    expect(screen.queryByText(/จำนวนวันตามปฏิทิน/)).not.toBeInTheDocument();
-    rerender(renderList({ ...leave, endDate: leave.startDate, period: "MORNING", durationDays: 0.5 }));
-    expect(screen.getByText(/เช้า \(0.5 วัน\)/)).toBeInTheDocument();
-    expect(screen.queryByText(/จำนวนวันตามปฏิทิน/)).not.toBeInTheDocument();
+describe("PendingApprovalList", () => {
+    const renderCard = (item: PendingLeave, handlers = { onApprove: vi.fn(), onOpenReject: vi.fn() }) => render(
+        <PendingApprovalList pending={[item]} isProcessing={false} {...handlers} canApproveAssignedRequests />,
+    );
+
+    it("passes the request to the decision, with the refusal before the confirmation", () => {
+        const handlers = { onApprove: vi.fn(), onOpenReject: vi.fn() };
+        renderCard(leave, handlers);
+        expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["ไม่อนุมัติ", "อนุมัติ"]);
+        fireEvent.click(screen.getByRole("button", { name: "อนุมัติ" }));
+        fireEvent.click(screen.getByRole("button", { name: "ไม่อนุมัติ" }));
+        expect(handlers.onApprove).toHaveBeenCalledExactlyOnceWith(leave);
+        expect(handlers.onOpenReject).toHaveBeenCalledExactlyOnceWith(leave);
+    });
+
+    it("shows the stored duration and the reason, without the labels that repeat them", () => {
+        const view = renderCard({ ...leave, durationDays: 4 });
+        expect(screen.getByText("ลาป่วย 4 วัน")).toBeInTheDocument();
+        expect(screen.getByText("พฤ. 9 พ.ค. – จ. 13 พ.ค. 2573")).toBeInTheDocument();
+        expect(screen.getByText("พักรักษาตัว")).toBeInTheDocument();
+        for (const label of ["ประเภทการลา", "วันที่ลา", "สถานะคำขอ", "ส่งคำขอเมื่อ"]) {
+            expect(screen.queryByText(label)).not.toBeInTheDocument();
+        }
+        view.unmount();
+
+        renderCard({ ...leave, endDate: leave.startDate, period: "MORNING", durationDays: 0.5 });
+        expect(screen.getByText("ลาป่วย ครึ่งวันเช้า")).toBeInTheDocument();
+    });
+
+    it("never cuts a warning short", () => {
+        const reason = "ก".repeat(1000);
+        renderCard({ ...leave, emergencyReason: reason, specialReason: reason });
+        for (const text of [`ลาย้อนหลัง: ${reason}`, `เกินสิทธิ์ 1 วัน เหตุผลพิเศษ: ${reason}`]) {
+            expect(screen.getByText(text).className).not.toMatch(/truncate|line-clamp/);
+        }
+    });
 });
 
 describe("vacation approval notice", () => {
@@ -40,7 +59,7 @@ describe("vacation approval notice", () => {
         <PendingApprovalList pending={[item]} isProcessing={false} onApprove={vi.fn()} onOpenReject={vi.fn()} canApproveAssignedRequests />,
     );
     const renderDialog = (item: PendingLeave) => render(
-        <ApprovalConfirmDialog leave={item} isProcessing={false} onOpenChange={vi.fn()} onConfirm={vi.fn()} />,
+        <ApprovalDecisionDialog action="APPROVE" leave={item} isProcessing={false} onClose={vi.fn()} onConfirm={vi.fn()} />,
     );
 
     it("shows on a plain vacation card without an over-quota flag", () => {
@@ -53,12 +72,12 @@ describe("vacation approval notice", () => {
         const item: PendingLeave = { ...leave, leaveType: "VACATION" };
         const list = renderList(item);
         expect(screen.getByText(VACATION_APPROVAL_NOTICE)).toBeInTheDocument();
-        expect(screen.getByText("เกินสิทธิ์ 1 วัน")).toBeInTheDocument();
+        expect(screen.getByText("เกินสิทธิ์ 1 วัน เหตุผลพิเศษ: เหตุผลพิเศษ")).toBeInTheDocument();
         list.unmount();
 
         renderDialog(item);
         expect(screen.getByText(VACATION_APPROVAL_NOTICE)).toBeInTheDocument();
-        expect(screen.getByText("เกินสิทธิ์:")).toBeInTheDocument();
+        expect(screen.getByText("เกินสิทธิ์ 1 วัน เหตุผลพิเศษ: เหตุผลพิเศษ")).toBeInTheDocument();
     });
 
     it.each(["SICK", "PERSONAL"] as const)("stays hidden for %s", (leaveType) => {

@@ -27,10 +27,9 @@ export function AdminLeaveRecoveryDashboard(): ReactElement {
     const openRecoveryDialog = (
         decision: AdminRecoveryDecision,
         leaveId: string,
-    ): Promise<boolean> => {
+    ): void => {
         setRecoveryAction({ decision, leaveId });
         setRecoveryReason("");
-        return Promise.resolve(true);
     };
 
     const closeRecoveryDialog = (): void => {
@@ -102,7 +101,7 @@ export function AdminLeaveRecoveryDashboard(): ReactElement {
                 <NotTakenPendingList
                     items={model.notTakenPending}
                     isProcessing={model.isProcessing}
-                    onConfirm={(leaveId) => openRecoveryDialog("NOT_TAKEN", leaveId)}
+                    onConfirm={({ id }) => openRecoveryDialog("NOT_TAKEN", id)}
                     canConfirmAssignedNotTaken
                 />
             </ApprovalPaginatedSection>
@@ -122,10 +121,8 @@ export function AdminLeaveRecoveryDashboard(): ReactElement {
                 <CancellationPendingList
                     items={model.cancellationPending}
                     isProcessing={model.isProcessing}
-                    onConfirm={(leaveId) =>
-                        openRecoveryDialog("CONFIRM_CANCELLATION", leaveId)}
-                    onReject={(leaveId) =>
-                        openRecoveryDialog("REJECT_CANCELLATION", leaveId)}
+                    onConfirm={({ id }) => openRecoveryDialog("CONFIRM_CANCELLATION", id)}
+                    onReject={({ id }) => openRecoveryDialog("REJECT_CANCELLATION", id)}
                     canDecideAssignedCancellations
                 />
             </ApprovalPaginatedSection>

@@ -7,40 +7,15 @@ import { getEmployeeDisplayName } from "@/modules/employee/client";
 import { LeaveAttachmentViewerButton } from "./LeaveAttachmentViewerButton";
 import { cn } from "@/lib/ui/utils";
 import { LeaveHistoryRowsSkeleton } from "../LeaveSkeletons";
-import { LeaveStatusBadge } from "./LeaveStatusBadge";
+import { LeaveStoredDurationExplanation } from "../../LeaveStoredDurationExplanation";
+import { formatLeaveRowDates, formatLeaveTitle } from "../../leave-request-row";
+import { LeaveFact, LeaveHistoryRow, LeaveNote } from "./LeaveHistoryRow";
 
 interface ApprovalHistoryListProps {
     history: PendingLeave[];
     isFiltered?: boolean;
     /** The previous result is still shown while the next one loads. */
     isRefreshing?: boolean;
-}
-
-const leaveShortLabel = (leaveType: PendingLeave["leaveType"]): string => {
-    if (leaveType === "SICK") return "ป่วย";
-    if (leaveType === "PERSONAL") return "กิจ";
-    return "พักร้อน";
-};
-
-const periodLabel = (period: PendingLeave["period"]): string => {
-    if (period === "FULL_DAY") return "เต็มวัน";
-    if (period === "MORNING") return "ช่วงเช้า";
-    return "ช่วงบ่าย";
-};
-
-function formatLeaveDateRange(startDate: string, endDate: string): string {
-    const formatter = new Intl.DateTimeFormat("th-TH", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-    });
-    const start = formatter.format(new Date(startDate));
-
-    if (startDate === endDate) {
-        return start;
-    }
-
-    return `${start} - ${formatter.format(new Date(endDate))}`;
 }
 
 export function ApprovalHistoryList({
@@ -83,70 +58,55 @@ export function ApprovalHistoryList({
     }
 
     return (
-        <div
-            aria-busy={isRefreshing}
-            className={cn("space-y-3 transition-opacity", isRefreshing && "opacity-60")}
-        >
-            {history.map((leave) => (
-                <Card
-                    key={leave.id}
-                    className="border-border-subtle p-4 shadow-sm"
-                >
-                    <div className="space-y-4">
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                            <div className="min-w-0">
-                                <p className="break-words text-sm font-medium text-content-heading">
-                                    {getEmployeeDisplayName(leave.employee)}
-                                </p>
-                                <p className="mt-1 break-words text-sm text-content-secondary">
-                                    ยื่นคำขอลา{leaveShortLabel(leave.leaveType)}
-                                </p>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-2 sm:justify-end">
-                                <span className="text-xs/5 font-semibold text-content-muted">
-                                    สถานะคำขอ
-                                </span>
-                                <LeaveStatusBadge status={leave.status} />
-                            </div>
-                        </div>
-
-                        <div className="grid gap-4 border-t border-border-subtle pt-4 sm:grid-cols-2">
-                            <div className="min-w-0 space-y-1">
-                                <p className="text-xs/5 font-semibold text-content-muted">
-                                    วันที่ลา
-                                </p>
-                                <p className="break-words text-sm/6 font-medium text-content-secondary">
-                                    {formatLeaveDateRange(leave.startDate, leave.endDate)}
-                                </p>
-                                <p className="text-xs/5 font-medium text-content-muted">
-                                    {periodLabel(leave.period)} ({leave.durationDays} วัน)
-                                </p>
-                            </div>
-                            <div className="min-w-0 space-y-1 sm:text-right">
-                                <p className="text-xs/5 font-semibold text-content-muted">
-                                    ส่งคำขอเมื่อ
-                                </p>
-                                <p className="break-words text-sm/6 font-medium text-content-secondary">
-                                    {formatThaiDateTimeWithTimeWord(leave.createdAt)}
-                                </p>
-                            </div>
-                        </div>
-
-                        {leave.status === "NOT_TAKEN" && leave.notTakenReason ? (
-                            <p className="break-words rounded-md border border-status-info-border bg-status-info-surface p-2 text-sm leading-6 text-status-info-emphasis">
-                                ไม่ได้ใช้วันลา: {leave.notTakenReason}
-                            </p>
-                        ) : null}
-
-                        {leave.attachments.length > 0 ? (
-                            <div className="flex flex-col gap-2 border-t border-border-subtle pt-4 sm:flex-row sm:items-center sm:justify-between">
-                                <p className="text-xs/5 font-semibold text-content-muted">เอกสารแนบ</p>
-                                <LeaveAttachmentViewerButton attachments={leave.attachments} />
-                            </div>
-                        ) : null}
-                    </div>
-                </Card>
-            ))}
+        <div className="@container">
+            <ul
+                aria-busy={isRefreshing}
+                className={cn(
+                    "divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-surface-raised transition-opacity",
+                    isRefreshing && "opacity-60",
+                )}
+            >
+                {history.map((leave) => (
+                    <ApprovalHistoryItem key={leave.id} leave={leave} />
+                ))}
+            </ul>
         </div>
+    );
+}
+
+function ApprovalHistoryItem({ leave }: { leave: PendingLeave }): ReactElement {
+    return (
+        <LeaveHistoryRow
+            status={leave.status}
+            statusClassName="@2xl:w-40 @2xl:justify-end"
+            summary={(
+                <span className="grid min-w-0 @2xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)] @2xl:gap-x-4">
+                    <span className="font-semibold text-content-heading [overflow-wrap:anywhere]">
+                        {getEmployeeDisplayName(leave.employee)}
+                    </span>{" "}
+                    <span className="font-normal text-content-body">{formatLeaveTitle(leave)}</span>{" "}
+                    <span className="font-normal tabular-nums text-content-secondary">{formatLeaveRowDates(leave)}</span>
+                </span>
+            )}
+        >
+            <dl className="grid gap-4 @2xl:grid-cols-2">
+                <LeaveFact label="เหตุผล" value={leave.reason} />
+                <LeaveFact label="ส่งคำขอเมื่อ" value={formatThaiDateTimeWithTimeWord(leave.createdAt)} />
+            </dl>
+            <LeaveStoredDurationExplanation {...leave} />
+            <div className="space-y-2 empty:hidden">
+                {leave.emergencyReason ? (
+                    <LeaveNote label="เหตุผลในการลาย้อนหลัง" text={leave.emergencyReason} />
+                ) : null}
+                {leave.specialReason ? <LeaveNote label="เหตุผลพิเศษ" text={leave.specialReason} /> : null}
+                {leave.cancellationReason ? (
+                    <LeaveNote label="เหตุผลที่ขอยกเลิก" text={leave.cancellationReason} />
+                ) : null}
+                {leave.notTakenReason ? (
+                    <LeaveNote label="เหตุผลที่ไม่ได้ใช้วันลา" text={leave.notTakenReason} />
+                ) : null}
+            </div>
+            <LeaveAttachmentViewerButton attachments={leave.attachments} className="sm:h-11 sm:min-h-11" />
+        </LeaveHistoryRow>
     );
 }

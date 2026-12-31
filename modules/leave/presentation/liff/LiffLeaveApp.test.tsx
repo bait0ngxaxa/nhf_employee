@@ -118,11 +118,16 @@ vi.mock("./LiffLeaveHistory", () => ({
         </section>
     ),
 }));
-vi.mock("./LiffLeaveApprovals", () => ({
+vi.mock("./LiffLeaveApprovals", async (importOriginal) => ({
+    ...await importOriginal<typeof LiffLeaveApprovalsModule>(),
     LiffLeaveApprovals: ({
         approvals,
+        openingRequestId,
+        onOpenDetail,
         onPageChange,
     }: {
+        openingRequestId: string | null;
+        onOpenDetail: (requestId: string) => void;
         approvals: {
             metadata: { pending: { currentPage: number } };
         };
@@ -132,7 +137,10 @@ vi.mock("./LiffLeaveApprovals", () => ({
         ) => void;
     }) => (
         <section>
-            ไม่มีรายการรอพิจารณา
+            <output data-testid="approval-opening">{openingRequestId ?? "none"}</output>
+            <button type="button" data-testid="approval-detail-a" onClick={() => onOpenDetail("leave-a")}>
+                approval-detail-a
+            </button>
             <span data-testid="approval-current-page">
                 {approvals.metadata.pending.currentPage}
             </span>
@@ -206,7 +214,7 @@ vi.mock("./LiffLeaveDecisionSheet", () => ({
         onOpenChange,
         error,
     }: {
-        intent: { action: string; leaveType?: string; hasWarnings?: boolean } | null;
+        intent: LiffLeaveMutationIntent | null;
         onConfirm: (reason: string | undefined) => void | Promise<void>;
         onOpenChange: (open: boolean) => void;
         error: string | null;
@@ -215,7 +223,7 @@ vi.mock("./LiffLeaveDecisionSheet", () => ({
             <div>
                 {error ? <div role="alert">{error}</div> : null}
                 <output data-testid="decision-intent">
-                    {`${intent.action} ${intent.leaveType} ${intent.hasWarnings}`}
+                    {[intent.action, intent.employeeName, intent.title, intent.summary, ...(intent.warnings ?? [])].join(" | ")}
                 </output>
                 <button type="button" onClick={() => void onConfirm(undefined)}>
                     ยืนยันการทดสอบ
@@ -228,6 +236,9 @@ vi.mock("./LiffLeaveDecisionSheet", () => ({
         : null,
 }));
 
+import { VACATION_APPROVAL_NOTICE } from "../../domain/vacation-approval-notice";
+import type * as LiffLeaveApprovalsModule from "./LiffLeaveApprovals";
+import type { LiffLeaveMutationIntent } from "./LiffLeaveDecisionSheet";
 import { LiffLeaveApp } from "./LiffLeaveApp";
 import { LiffApiError } from "@/modules/line/client";
 
@@ -654,19 +665,22 @@ describe("LIFF Leave app orchestration", () => {
         expect(screen.queryByTestId("detail-approve")).not.toBeInTheDocument();
     });
 
-    it("passes the leave type to the decision without flagging plain vacation as special", async () => {
+    it("tells the decision whose leave it is and every warning, and flags plain vacation only as vacation", async () => {
         mocks.search = "requestId=leave-1&action=approve";
         mocks.fetchHome.mockResolvedValueOnce(leaveHome("หัวหน้า ทดสอบ", LEAVE_CAPABILITIES, true));
         mocks.fetchRequest.mockResolvedValueOnce({
             id: "leave-1", viewerRole: "APPROVER", availableActions: ["APPROVE"],
             leaveType: "VACATION", startDate: "2031-01-01", endDate: "2031-01-01",
-            overQuotaDays: 0, emergencyReason: null, specialReason: null,
+            period: "FULL_DAY", durationDays: 1, overQuotaDays: 0, emergencyReason: null, specialReason: null,
+            employee: { firstName: "มาลี", lastName: "ศรีสุข", nickname: "ลี", position: "เจ้าหน้าที่", dept: null },
         });
 
         render(<LiffLeaveApp />);
         fireEvent.click(await screen.findByTestId("detail-approve"));
 
-        expect(screen.getByTestId("decision-intent")).toHaveTextContent("APPROVE VACATION false");
+        expect(screen.getByTestId("decision-intent")).toHaveTextContent(
+            `APPROVE | มาลี ศรีสุข (ลี) | ลาพักร้อน 1 วัน | พ. 1 ม.ค. 2574 | ${VACATION_APPROVAL_NOTICE}`,
+        );
     });
 
     it("shows the approval denial inside the pending action", async () => {
@@ -845,6 +859,30 @@ describe("LIFF Leave app orchestration", () => {
 
         expect(screen.getByText("ไม่พบคำขอลาที่เปิดดูได้")).toBeInTheDocument();
         expect(screen.getByTestId("history-opening")).toHaveTextContent("none");
+    });
+
+    it("counts every waiting request in the tab and marks the card that is opening", async () => {
+        const detail = deferred<unknown>();
+        mocks.fetchRequest.mockReturnValueOnce(detail.promise);
+        mocks.fetchHome.mockResolvedValueOnce(leaveHome("หัวหน้า ทดสอบ", LEAVE_CAPABILITIES, true));
+        const page = { currentPage: 1, totalPages: 2, itemsPerPage: 10 };
+        mocks.fetchApprovals.mockResolvedValueOnce({
+            ...approvals(true),
+            metadata: {
+                pending: { ...page, totalItems: 14 },
+                notTakenPending: { ...page, totalItems: 1 },
+                cancellationPending: { ...page, totalItems: 2 },
+            },
+        });
+
+        render(<LiffLeaveApp />);
+        fireEvent.mouseDown(await screen.findByRole("tab", { name: "รอพิจารณา 17" }), { button: 0, ctrlKey: false });
+        expect(await screen.findByRole("heading", { level: 1, name: "คำขอที่รอคุณพิจารณา" })).toBeInTheDocument();
+
+        fireEvent.click(screen.getByTestId("approval-detail-a"));
+        expect(screen.getByTestId("approval-opening")).toHaveTextContent("leave-a");
+        await act(async () => detail.reject(new LiffApiError("missing", 404)));
+        expect(screen.getByTestId("approval-opening")).toHaveTextContent("none");
     });
 
     it("keeps the current approver page when an older page response arrives late", async () => {

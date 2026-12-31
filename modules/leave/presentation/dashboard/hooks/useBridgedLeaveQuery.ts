@@ -2,7 +2,7 @@ import useSWR from "swr";
 
 import { apiGet } from "@/lib/client/api-client";
 
-interface LoadedAnswer<T> {
+export interface LoadedAnswer<T> {
     /** Tells the answer of the current request from the one kept from the previous page or filter. */
     url: string;
     data: T;
@@ -10,11 +10,18 @@ interface LoadedAnswer<T> {
 
 export interface BridgedLeaveQuery<T> {
     data: T | undefined;
+    /**
+     * The newest answer, also after the current request failed. Only for what the
+     * changed filter or page does not touch; it is not the result of that filter.
+     */
+    last: LoadedAnswer<T> | undefined;
     error: unknown;
     /** The first load: there is nothing to show yet. */
     isLoading: boolean;
     /** Another page or filter is loading and the previous answer is still shown. */
     isRefreshing: boolean;
+    /** The current request failed and has no answer. A failed refresh of a shown list does not count. */
+    isFailed: boolean;
     mutate: () => Promise<unknown>;
 }
 
@@ -40,15 +47,16 @@ export function useBridgedLeaveQuery<T>(url: string | null): BridgedLeaveQuery<T
         },
     );
     // The previous answer bridges a load only. After a failure it would pass for the new filter's result.
-    const data = loaded && url !== null && (loaded.url === url || isLoading)
-        ? loaded.data
-        : undefined;
+    const last = url === null ? undefined : loaded;
+    const data = last && (last.url === url || isLoading) ? last.data : undefined;
 
     return {
         data,
+        last,
         error,
         isLoading: isLoading && data === undefined,
         isRefreshing: isLoading && data !== undefined,
+        isFailed: url !== null && !isLoading && error !== undefined && data === undefined,
         mutate: () => mutate(),
     };
 }
