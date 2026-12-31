@@ -5,13 +5,14 @@ import { Card } from "@/components/ui/card";
 import type { PendingLeave } from "../hooks/useLeaveApprovals";
 import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
 import { getEmployeeDisplayName } from "@/modules/employee/client";
+import { APPROVER_ACTION_COPY } from "../../approval-request";
 import { LEAVE_THEME_BUTTON_CLASS } from "../leaveTheme";
 import { LeaveAttachmentViewerButton } from "./LeaveAttachmentViewerButton";
 
 interface NotTakenPendingListProps {
     items: PendingLeave[];
     isProcessing: boolean;
-    onConfirm: (leaveId: string) => Promise<boolean>;
+    onConfirm: (leave: PendingLeave) => void;
     canConfirmAssignedNotTaken: boolean;
 }
 
@@ -79,10 +80,10 @@ export function NotTakenPendingList({
                                 <Button
                                     disabled={isProcessing}
                                     className={LEAVE_THEME_BUTTON_CLASS}
-                                    onClick={() => onConfirm(leave.id)}
+                                    onClick={() => onConfirm(leave)}
                                 >
                                     <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                                    ยืนยันคืนโควต้า
+                                    {APPROVER_ACTION_COPY.CONFIRM_NOT_TAKEN.label}
                                 </Button>
                             ) : null}
                         </div>

@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import type { PendingLeave } from "../hooks/useLeaveApprovals";
 import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
 import { getEmployeeDisplayName } from "@/modules/employee/client";
+import { APPROVER_ACTION_COPY } from "../../approval-request";
 import { LEAVE_THEME_BUTTON_CLASS } from "../leaveTheme";
 import { LeaveAttachmentViewerButton } from "./LeaveAttachmentViewerButton";
 import { isBeforeLeaveStart } from "../../../domain/utils";
@@ -13,8 +14,8 @@ import { isBeforeLeaveStart } from "../../../domain/utils";
 interface CancellationPendingListProps {
     items: PendingLeave[];
     isProcessing: boolean;
-    onConfirm: (leaveId: string) => Promise<boolean>;
-    onReject: (leaveId: string) => Promise<boolean>;
+    onConfirm: (leave: PendingLeave) => void;
+    onReject: (leave: PendingLeave) => void;
     canDecideAssignedCancellations: boolean;
 }
 
@@ -63,8 +64,8 @@ function CancellationPendingItem({
 }: {
     leave: PendingLeave;
     isProcessing: boolean;
-    onConfirm: (leaveId: string) => Promise<boolean>;
-    onReject: (leaveId: string) => Promise<boolean>;
+    onConfirm: (leave: PendingLeave) => void;
+    onReject: (leave: PendingLeave) => void;
     canDecideAssignedCancellations: boolean;
 }) {
     const canConfirm = isBeforeLeaveStart(leave.startDate);
@@ -118,19 +119,19 @@ function CancellationPendingItem({
                             <Button
                                 disabled={isProcessing || !canConfirm}
                                 className={LEAVE_THEME_BUTTON_CLASS}
-                                onClick={() => onConfirm(leave.id)}
+                                onClick={() => onConfirm(leave)}
                             >
                                 <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                                ยืนยันยกเลิกและคืนโควต้า
+                                {APPROVER_ACTION_COPY.CONFIRM_CANCELLATION.label}
                             </Button>
                             <Button
                                 type="button"
                                 variant="outline"
                                 disabled={isProcessing}
-                                onClick={() => onReject(leave.id)}
+                                onClick={() => onReject(leave)}
                             >
                                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                                ปิดคำขอยกเลิก
+                                {APPROVER_ACTION_COPY.REJECT_CANCELLATION.label}
                             </Button>
                         </>
                     ) : null}

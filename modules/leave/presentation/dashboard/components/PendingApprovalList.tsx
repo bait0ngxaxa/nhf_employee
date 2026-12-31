@@ -21,7 +21,7 @@ import { LeaveAttachmentViewerButton } from "./LeaveAttachmentViewerButton";
 interface PendingApprovalListProps {
     pending: PendingLeave[];
     isProcessing: boolean;
-    onApprove: (leave: PendingLeave) => Promise<void>;
+    onApprove: (leave: PendingLeave) => void;
     onOpenReject: (leave: PendingLeave) => void;
     canApproveAssignedRequests: boolean;
 }
@@ -80,7 +80,7 @@ function PendingApprovalCard({
 }: {
     leave: PendingLeave;
     isProcessing: boolean;
-    onApprove: (leave: PendingLeave) => Promise<void>;
+    onApprove: (leave: PendingLeave) => void;
     onOpenReject: (leave: PendingLeave) => void;
     canApproveAssignedRequests: boolean;
 }) {

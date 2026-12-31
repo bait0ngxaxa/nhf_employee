@@ -214,7 +214,7 @@ describe("leave attachment list controls", () => {
             name: "ไฟล์แนบ 2 ไฟล์",
         });
         const confirmButton = screen.getByRole("button", {
-            name: "ยืนยันคืนโควต้า",
+            name: "ยืนยันคืนวันลา",
         });
         expect(
             evidenceButton.compareDocumentPosition(confirmButton)

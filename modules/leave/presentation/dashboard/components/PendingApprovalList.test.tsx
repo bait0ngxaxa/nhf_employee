@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { VACATION_APPROVAL_NOTICE } from "../../../domain/vacation-approval-notice";
-import { ApprovalConfirmDialog } from "./ApprovalConfirmDialog";
+import { ApprovalDecisionDialog } from "./ApprovalDecisionDialog";
 import { PendingApprovalList } from "./PendingApprovalList";
 import type { PendingLeave } from "../hooks/useLeaveApprovals";
 
@@ -40,7 +40,7 @@ describe("vacation approval notice", () => {
         <PendingApprovalList pending={[item]} isProcessing={false} onApprove={vi.fn()} onOpenReject={vi.fn()} canApproveAssignedRequests />,
     );
     const renderDialog = (item: PendingLeave) => render(
-        <ApprovalConfirmDialog leave={item} isProcessing={false} onOpenChange={vi.fn()} onConfirm={vi.fn()} />,
+        <ApprovalDecisionDialog action="APPROVE" leave={item} isProcessing={false} onClose={vi.fn()} onConfirm={vi.fn()} />,
     );
 
     it("shows on a plain vacation card without an over-quota flag", () => {
@@ -58,7 +58,7 @@ describe("vacation approval notice", () => {
 
         renderDialog(item);
         expect(screen.getByText(VACATION_APPROVAL_NOTICE)).toBeInTheDocument();
-        expect(screen.getByText("เกินสิทธิ์:")).toBeInTheDocument();
+        expect(screen.getByText("เกินสิทธิ์ 1 วัน เหตุผลพิเศษ: เหตุผลพิเศษ")).toBeInTheDocument();
     });
 
     it.each(["SICK", "PERSONAL"] as const)("stays hidden for %s", (leaveType) => {

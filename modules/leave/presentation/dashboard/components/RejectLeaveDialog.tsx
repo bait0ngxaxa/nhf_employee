@@ -32,12 +32,12 @@ export function RejectLeaveDialog({
     onConfirmReject,
 }: RejectLeaveDialogProps) {
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
+        <Dialog open={open} onOpenChange={(nextOpen) => { if (!isProcessing) onOpenChange(nextOpen); }}>
             <DialogContent scrollMode="content">
                 <DialogHeader>
                     <DialogTitle>เหตุผลที่ไม่อนุมัติ</DialogTitle>
                     <DialogDescription>
-                        กรุณาระบุเหตุผลที่ปฏิเสธการลาของ{" "}
+                        กรุณาระบุเหตุผลที่ไม่อนุมัติการลาของ{" "}
                         {selectedLeave
                             ? getEmployeeDisplayName(selectedLeave.employee)
                             : "พนักงาน"}
@@ -64,7 +64,7 @@ export function RejectLeaveDialog({
                         disabled={!rejectReason.trim() || isProcessing}
                     >
                         {isProcessing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-                        ยืนยันการปฏิเสธ
+                        ไม่อนุมัติ
                     </Button>
                 </DialogFooter>
             </DialogContent>

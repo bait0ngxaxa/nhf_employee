@@ -172,7 +172,7 @@ export function useManagerApprovalModel({
             if (action === "APPROVE") {
                 toast.success("อนุมัติคำขอลาเรียบร้อยแล้ว");
             } else {
-                toast.success("ปฏิเสธคำขอลาเรียบร้อยแล้ว");
+                toast.success("ไม่อนุมัติคำขอลาเรียบร้อยแล้ว");
             }
             return true;
         } catch (error: unknown) {
@@ -299,8 +299,4 @@ export function useManagerApprovalModel({
         rejectCancellation,
         rejectLeave,
     };
-}
-
-export function hasApprovalWarnings(leave: PendingLeave): boolean {
-    return Boolean(leave.emergencyReason || leave.specialReason || leave.overQuotaDays > 0);
 }

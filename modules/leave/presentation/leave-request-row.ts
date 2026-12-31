@@ -26,18 +26,29 @@ type LeaveRequestRowInput = Pick<
     | "cancellationRequestedAt"
 >;
 
-/** What one closed row of the leave history says, on the Dashboard and in LIFF. */
-export function describeLeaveRequestRow(request: LeaveRequestRowInput): LeaveRequestRow {
+/** "ลาพักร้อน 3 วัน" or "ลาป่วย ครึ่งวันเช้า" */
+export function formatLeaveTitle(
+    request: Pick<LeaveRequestRowInput, "leaveType" | "period" | "durationDays">,
+): string {
     const amount = request.period === "FULL_DAY"
         ? `${request.durationDays} วัน`
         : getLeavePeriodLabel(request.period);
+    return `${getLeaveTypeLabel(request.leaveType)} ${amount}`;
+}
 
+/** "22–24 มี.ค. 2570" */
+export function formatLeaveRowDates(request: Pick<LeaveRequestRowInput, "startDate" | "endDate">): string {
+    return formatCompactThaiRangeWithYear(
+        toDateOnlyString(request.startDate),
+        toDateOnlyString(request.endDate),
+    );
+}
+
+/** What one closed row of the leave history says, on the Dashboard and in LIFF. */
+export function describeLeaveRequestRow(request: LeaveRequestRowInput): LeaveRequestRow {
     return {
-        dates: formatCompactThaiRangeWithYear(
-            toDateOnlyString(request.startDate),
-            toDateOnlyString(request.endDate),
-        ),
-        title: `${getLeaveTypeLabel(request.leaveType)} ${amount}`,
+        dates: formatLeaveRowDates(request),
+        title: formatLeaveTitle(request),
         note: describeNote(request),
     };
 }
