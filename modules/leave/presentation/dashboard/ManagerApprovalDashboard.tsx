@@ -152,6 +152,7 @@ export function ManagerApprovalDashboard({
                     yearOptions={model.metadata?.history.availableYears ?? []}
                     statusOptions={APPROVER_LEAVE_HISTORY_STATUSES}
                     hasActiveFilters={model.hasHistoryFilters}
+                    isSearchAlwaysVisible
                     onQueryChange={model.setHistoryQuery}
                     onLeaveTypeChange={model.setHistoryLeaveType}
                     onStatusChange={model.setHistoryStatus}
@@ -161,6 +162,7 @@ export function ManagerApprovalDashboard({
                 <ApprovalHistoryList
                     history={model.history}
                     isFiltered={model.hasHistoryFilters}
+                    isRefreshing={model.isRefreshing}
                 />
             </ApprovalPaginatedSection>
 

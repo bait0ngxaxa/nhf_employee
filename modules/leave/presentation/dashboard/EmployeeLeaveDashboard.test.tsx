@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock } from "vitest";
+import type { ReactNode } from "react";
 
 import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 
@@ -23,7 +24,9 @@ vi.mock("./components/LeaveQuotaCards", () => ({
 }));
 
 vi.mock("./components/LeaveHistoryFilters", () => ({
-    LeaveHistoryFilters: () => <div data-testid="leave-history-filters" />,
+    LeaveHistoryFilters: ({ heading }: { heading?: ReactNode }) => (
+        <div data-testid="leave-history-filters">{heading}</div>
+    ),
 }));
 
 vi.mock("./components/EmployeeLeaveHistoryList", () => ({
@@ -150,6 +153,7 @@ const baseModel: EmployeeLeaveDashboardModel = {
     canCancelOwnRequests: false,
     canRequestOwnNotTaken: false,
     isLoading: false,
+    isRefreshing: false,
     quotas: [],
     history: requestHistory,
     metadata: undefined,
@@ -298,6 +302,18 @@ describe("EmployeeLeaveDashboard capability-owned workflows", () => {
         expect(screen.getByTestId("cancel-dialog")).toHaveTextContent("false");
         expect(screen.getByTestId("not-taken-dialog")).toHaveTextContent("false");
     });
+});
+
+it("names the quota year of the rows, not of the browser clock", () => {
+    vi.mocked(useEmployeeLeaveDashboardModel).mockReturnValue(modelWith({
+        quotas: [{
+            id: "quota", employeeId: 10, year: 2027, leaveType: "SICK", totalDays: 30, carryBalanceDays: 0,
+            carryCreditDays: 0, effectiveTotalDays: 30, usedDays: 0, remainingDays: 30,
+        }],
+    }));
+    render(<EmployeeLeaveDashboard />);
+
+    expect(screen.getByRole("heading", { name: "วันลาคงเหลือ ปี 2570" })).toBeInTheDocument();
 });
 
 describe("EmployeeLeaveDashboard history pagination scroll", () => {

@@ -66,7 +66,9 @@ vi.mock("./LiffLeaveHistory", () => ({
         onApplyFilters,
         onPageChange,
         onOpenDetail,
+        openingRequestId,
     }: {
+        openingRequestId?: string | null;
         profile: { history: Array<{ id: string }> };
         onApplyFilters: (filters: LeaveHistoryFilters) => void;
         onPageChange: (page: number) => void;
@@ -74,6 +76,7 @@ vi.mock("./LiffLeaveHistory", () => ({
     }) => (
         <section>
             คำขอลาของฉัน
+            <output data-testid="history-opening">{openingRequestId ?? "none"}</output>
             <span data-testid="history-current">
                 {profile.history[0]?.id ?? "none"}
             </span>
@@ -809,6 +812,39 @@ describe("LIFF Leave app orchestration", () => {
             expect(screen.getByText("รายละเอียด leave-b intent none")).toBeInTheDocument();
         });
         expect(screen.queryByText("รายละเอียด leave-a intent none")).not.toBeInTheDocument();
+    });
+
+    it("marks the tapped row until its detail opens, also when another row was tapped first", async () => {
+        const detailA = deferred<unknown>();
+        const detailB = deferred<unknown>();
+        mocks.fetchRequest.mockImplementation((requestId: string) =>
+            requestId === "leave-a" ? detailA.promise : detailB.promise,
+        );
+
+        render(<LiffLeaveApp />);
+        expect(await screen.findByTestId("history-opening")).toHaveTextContent("none");
+        fireEvent.click(screen.getByTestId("history-detail-a"));
+        expect(screen.getByTestId("history-opening")).toHaveTextContent("leave-a");
+        fireEvent.click(screen.getByTestId("history-detail-b"));
+        await act(async () => detailA.resolve({ id: "leave-a", viewerRole: "REQUESTER", availableActions: [] }));
+        expect(screen.getByTestId("history-opening")).toHaveTextContent("leave-b");
+
+        await act(async () => detailB.resolve({ id: "leave-b", viewerRole: "REQUESTER", availableActions: [] }));
+        expect(screen.getByText("รายละเอียด leave-b intent none")).toBeInTheDocument();
+        expect(screen.getByTestId("history-opening")).toHaveTextContent("none");
+    });
+
+    it("releases the tapped row when its detail fails to load", async () => {
+        const detail = deferred<unknown>();
+        mocks.fetchRequest.mockReturnValueOnce(detail.promise);
+
+        render(<LiffLeaveApp />);
+        fireEvent.click(await screen.findByTestId("history-detail-a"));
+        expect(screen.getByTestId("history-opening")).toHaveTextContent("leave-a");
+        await act(async () => detail.reject(new LiffApiError("missing", 404)));
+
+        expect(screen.getByText("ไม่พบคำขอลาที่เปิดดูได้")).toBeInTheDocument();
+        expect(screen.getByTestId("history-opening")).toHaveTextContent("none");
     });
 
     it("keeps the current approver page when an older page response arrives late", async () => {

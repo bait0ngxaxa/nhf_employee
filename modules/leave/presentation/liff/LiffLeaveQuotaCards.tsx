@@ -1,104 +1,63 @@
 import type { ReactElement } from "react";
 
-import { MAX_VACATION_ENTITLEMENT_DAYS } from "../../domain/constants";
-import type { LiffLeaveQuotaSummary, LeaveTypeValue } from "../types";
 import { cn } from "@/lib/ui/utils";
-
-import { formatLeaveDays, getLeaveTypeLabel } from "./leave-format";
-
-const LEAVE_TYPES: LeaveTypeValue[] = ["SICK", "PERSONAL", "VACATION"];
+import { ALL_LEAVE_TYPES } from "../../domain/constants";
+import { LeaveQuotaBar } from "../LeaveQuotaBar";
+import { describeLeaveQuota } from "../quota-display";
+import type { LiffLeaveQuotaSummary } from "../types";
 
 interface LiffLeaveQuotaCardsProps {
     quotas: LiffLeaveQuotaSummary[];
 }
 
-export function LiffLeaveQuotaCards({
-    quotas,
-}: LiffLeaveQuotaCardsProps): ReactElement {
-    return (
-        <section aria-labelledby="liff-leave-quota-heading" className="space-y-3">
-            <div>
-                <h2
-                    id="liff-leave-quota-heading"
-                    className="text-lg font-bold tracking-tight text-content-heading"
-                >
-                    สิทธิ์วันลาของฉัน
-                </h2>
-                <p className="mt-1 text-sm leading-6 text-content-secondary">
-                    ยอดคงเหลือตามสิทธิ์ปีปัจจุบัน
-                </p>
-            </div>
-            <div className="grid grid-cols-3 divide-x divide-border-subtle border-y border-border-subtle">
-                {LEAVE_TYPES.map((type) => (
-                    <QuotaCard
-                        key={type}
-                        type={type}
-                        quota={quotas.find((item) => item.leaveType === type)}
-                    />
-                ))}
-            </div>
-        </section>
-    );
-}
-
-function QuotaCard({
-    type,
-    quota,
-}: {
-    type: LeaveTypeValue;
-    quota: LiffLeaveQuotaSummary | undefined;
-}): ReactElement {
-    const remaining = quota?.remainingDays ?? 0;
-    const carryCredit = quota?.carryCreditDays ?? 0;
-    const used = quota?.usedDays ?? 0;
-    const total = quota?.effectiveTotalDays ?? 0;
-    const progressMax = Math.max(total, used, 1);
-    const progressValue = Math.min(used, progressMax);
-    const ratio = Math.min(100, Math.max(0, (progressValue / progressMax) * 100));
-    const labelClassName = type === "SICK"
-        ? "text-status-danger-strong"
-        : type === "PERSONAL"
-            ? "text-status-info-strong"
-            : "text-module-leave-badge-foreground";
+export function LiffLeaveQuotaCards({ quotas }: LiffLeaveQuotaCardsProps): ReactElement {
+    const descriptions = ALL_LEAVE_TYPES.map((type) =>
+        describeLeaveQuota(type, quotas.find((quota) => quota.leaveType === type)));
+    const lines = descriptions.flatMap(({ typeLabel, lines: typeLines }) =>
+        typeLines.map((line) => ({ ...line, text: `${typeLabel}${line.text}` })));
 
     return (
-        <article
-            className="min-w-0 px-2.5 py-3.5 first:pl-0 last:pr-0"
-        >
-            <p className={cn("min-h-10 text-xs font-semibold leading-5", labelClassName)}>
-                {getLeaveTypeLabel(type)}
-            </p>
-            <p className="mt-1 tabular-nums text-2xl font-bold tracking-tight text-content-heading">
-                {formatLeaveDays(remaining)}
-            </p>
-            <p className="text-[11px] font-medium leading-4 text-content-muted">วันคงเหลือ</p>
-            <div
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={progressMax}
-                aria-valuenow={progressValue}
-                aria-valuetext={`ใช้แล้ว ${formatLeaveDays(used)} จาก ${formatLeaveDays(total)} วัน`}
-                className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-subtle"
-                aria-label={`ใช้แล้ว ${formatLeaveDays(used)} จาก ${formatLeaveDays(total)} วัน`}
+        <div className="space-y-2">
+            <ul
+                aria-label="วันลาคงเหลือแต่ละประเภท"
+                className="grid grid-cols-3 divide-x divide-border-subtle rounded-xl border border-border-subtle bg-surface-raised"
             >
-                <div
-                    className="h-full rounded-full bg-module-leave-solid"
-                    style={{ width: `${ratio}%` }}
-                />
-            </div>
-            <p className="mt-1.5 text-xs font-medium leading-4 text-content-muted">
-                ใช้แล้ว {formatLeaveDays(used)} วัน
-            </p>
-            {carryCredit > 0 ? (
-                <p className="mt-0.5 text-xs font-medium leading-4 text-content-muted">
-                    รวมยอดสะสมเดิม +{formatLeaveDays(carryCredit)} วัน
-                </p>
+                {descriptions.map((quota) => (
+                    <li key={quota.typeLabel} className="flex min-w-0 flex-col px-2.5 py-3">
+                        <p className="text-sm/5 font-medium text-content-body">{quota.typeLabel}</p>
+                        <p className="mb-2 text-xs/5 text-content-secondary">
+                            {quota.overText === null ? (
+                                <span className="block text-3xl/10 font-bold tracking-tight tabular-nums text-content-heading">
+                                    {quota.remainingDays}
+                                </span>
+                            ) : (
+                                <span className="flex min-h-10 items-center text-sm/5 font-bold tabular-nums text-status-danger-strong">
+                                    {quota.overText}
+                                </span>
+                            )}{" "}
+                            {quota.totalText}
+                        </p>
+                        <div className="mt-auto">
+                            <LeaveQuotaBar remainingPercent={quota.remainingPercent} />
+                        </div>
+                    </li>
+                ))}
+            </ul>
+            {lines.length > 0 ? (
+                <ul className="space-y-0.5">
+                    {lines.map((line) => (
+                        <li
+                            key={line.text}
+                            className={cn(
+                                "text-sm/6",
+                                line.tone === "danger" ? "text-status-danger-strong" : "text-content-secondary",
+                            )}
+                        >
+                            {line.text}
+                        </li>
+                    ))}
+                </ul>
             ) : null}
-            {type === "VACATION" ? (
-                <p className="mt-0.5 text-xs font-medium leading-4 text-content-muted">
-                    สิทธิรวมสูงสุด {`${MAX_VACATION_ENTITLEMENT_DAYS}\u00a0วัน`}
-                </p>
-            ) : null}
-        </article>
+        </div>
     );
 }

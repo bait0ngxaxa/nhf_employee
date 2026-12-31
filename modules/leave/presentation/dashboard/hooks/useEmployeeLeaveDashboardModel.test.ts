@@ -113,6 +113,7 @@ describe("useEmployeeLeaveDashboardModel", () => {
                 availableYears: [2030],
             },
             isLoading: false,
+            isRefreshing: false,
             error: null,
             mutate,
             cancelLeave,

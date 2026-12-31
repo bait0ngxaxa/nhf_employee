@@ -1,19 +1,12 @@
-import useSWR, { type KeyedMutator } from "swr";
 import { apiPost } from "@/lib/client/api-client";
-import { apiGet } from "@/lib/client/api-client";
 import { API_ROUTES } from "@/lib/ssot/routes";
 import {
     requestLeaveCancellation,
     submitLeaveNotTakenRequest,
 } from "../api";
+import { useBridgedLeaveQuery } from "./useBridgedLeaveQuery";
 import type { LeaveHistoryFilters, LeaveHistoryMetadata } from "../../../application/queries/history-filters";
 import type { LeaveQuotaSummary, LeaveRequestSummary } from "../../types";
-
-const fetcher = async <T,>(url: string): Promise<T> => {
-    const res = await apiGet<T>(url);
-    if (!res.success) throw new Error(res.errorThai || res.error);
-    return res.data;
-};
 
 export type LeaveQuota = LeaveQuotaSummary;
 
@@ -45,9 +38,12 @@ export interface UseLeaveProfileResult {
     quotas: LeaveQuota[];
     history: LeaveRequest[];
     metadata: LeaveProfileResponse["metadata"] | undefined;
+    /** The first load: there is nothing to show yet. */
     isLoading: boolean;
+    /** Another page or filter is loading and the previous rows are still shown. */
+    isRefreshing: boolean;
     error: unknown;
-    mutate: KeyedMutator<LeaveProfileResponse>;
+    mutate: () => Promise<unknown>;
     cancelLeave: (leaveId: string) => Promise<boolean>;
     requestApprovedCancellation: (leaveId: string, reason?: string) => Promise<boolean>;
     requestNotTaken: (leaveId: string, note: string) => Promise<boolean>;
@@ -88,16 +84,8 @@ export function useLeaveProfile(
     const normalizedPage = normalizedOptions.page ?? 1;
     const normalizedFilters = normalizedOptions.filters ?? {};
     const enabled = normalizedOptions.enabled !== false;
-    const { data, error, isLoading, mutate } = useSWR<LeaveProfileResponse, unknown>(
-        enabled ? buildLeaveProfileUrl(normalizedPage, normalizedFilters) : null,
-        fetcher,
-        {
-            revalidateOnFocus: false,
-            revalidateIfStale: false,
-            shouldRetryOnError: false,
-            dedupingInterval: 60_000,
-        },
-    );
+    const url = enabled ? buildLeaveProfileUrl(normalizedPage, normalizedFilters) : null;
+    const { data, error, isLoading, isRefreshing, mutate } = useBridgedLeaveQuery<LeaveProfileResponse>(url);
 
     const cancelLeave = async (leaveId: string) => {
         try {
@@ -138,6 +126,7 @@ export function useLeaveProfile(
         history: data?.history || [],
         metadata: data?.metadata,
         isLoading,
+        isRefreshing,
         error,
         mutate,
         cancelLeave,

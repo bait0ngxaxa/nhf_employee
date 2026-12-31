@@ -5,14 +5,17 @@ import type { Mock } from "vitest";
 import { LiffLeaveApprovals } from "./LiffLeaveApprovals";
 import { LiffLeaveDecisionSheet, type LiffLeaveMutationIntent } from "./LiffLeaveDecisionSheet";
 import { LiffLeaveHistory } from "./LiffLeaveHistory";
+import { LiffLeaveOverview } from "./LiffLeaveOverview";
 import { LiffLeaveQuotaCards } from "./LiffLeaveQuotaCards";
 import { LiffLeaveRequestDetail } from "./LiffLeaveRequestDetail";
 import { canUseLiffLeaveAction } from "./LiffLeaveApp";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 
 import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { VACATION_APPROVAL_NOTICE } from "../../domain/vacation-approval-notice";
+import { ALL_LEAVE_STATUSES } from "../../domain/constants";
 import type { LeavePresentationCapabilities } from "../../application/types";
+import { getLeaveRequestStatusMeta } from "../status-meta";
 import type { LiffEmployeeLeaveRequest, LiffLeaveApprovalsResponse, LiffLeaveProfileResponse, LiffLeaveQuotaSummary, LiffLeaveRequestDetail as LiffLeaveRequestDetailData } from "../types";
 
 const QUOTAS: LiffLeaveQuotaSummary[] = [
@@ -133,51 +136,105 @@ const LIFF_CAPABILITIES: LeavePresentationCapabilities = {
 };
 
 describe("LIFF Leave mobile components", () => {
-    it("shows all quota cards with effective remaining and used amounts", () => {
-        render(<LiffLeaveQuotaCards quotas={QUOTAS} />);
+    it("introduces the page with the remaining days of the quota year and one full-width request button", () => {
+        const onCreateRequest = vi.fn();
+        const view = render(<LiffLeaveOverview quotas={QUOTAS} onCreateRequest={onCreateRequest} />);
 
-        expect(screen.getByRole("heading", { name: "สิทธิ์วันลาของฉัน" })).toBeInTheDocument();
-        expect(screen.getByText("ลาป่วย")).toBeInTheDocument();
-        expect(screen.getByText("ลากิจ")).toBeInTheDocument();
-        expect(screen.getByText("ลาพักร้อน")).toBeInTheDocument();
-        expect(screen.getByLabelText("ใช้แล้ว 3 จาก 10 วัน")).toBeInTheDocument();
-        expect(screen.queryByText(/ยอดสะสมเดิม/)).not.toBeInTheDocument();
-        expect(screen.getAllByText("สิทธิรวมสูงสุด 20 วัน")).toHaveLength(1);
-        expect(within(screen.getByText("ลาพักร้อน").closest("article") ?? document.body)
-            .getByText("สิทธิรวมสูงสุด 20 วัน")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 1, name: "วันลาคงเหลือ ปี 2569" })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "ยื่นคำขอลา" }));
+        expect(onCreateRequest).toHaveBeenCalledTimes(1);
+
+        view.rerender(<LiffLeaveOverview quotas={QUOTAS} onCreateRequest={onCreateRequest} canCreateRequests={false} />);
+        expect(screen.queryByRole("button", { name: "ยื่นคำขอลา" })).not.toBeInTheDocument();
     });
 
-    it("shows the legacy carry credit line with Dashboard parity", () => {
-        render(<LiffLeaveQuotaCards quotas={QUOTAS.map((quota) => quota.leaveType === "VACATION"
-            ? { ...quota, carryBalanceDays: 5, carryCreditDays: 5, effectiveTotalDays: 13, remainingDays: 10 }
+    it("shows what is left of each type in the number and in the bar", () => {
+        const { container } = render(<LiffLeaveQuotaCards quotas={QUOTAS} />);
+
+        const [columns] = screen.getAllByRole("list");
+        expect(within(columns).getAllByRole("listitem").map((column) => column.textContent)).toEqual([
+            "ลาป่วย28 วัน จาก 30 วัน", "ลากิจ5 วัน จาก 6 วัน", "ลาพักร้อน7 วัน จาก 10 วัน",
+        ]);
+        const bars = container.querySelectorAll("[data-slot='leave-quota-bar']");
+        expect(bars).toHaveLength(3);
+        expect(bars[2]).toHaveAttribute("aria-hidden", "true");
+        expect(bars[2]?.firstElementChild).toHaveStyle({ width: "70%" });
+    });
+
+    it.each([
+        ["SICK", { carryBalanceDays: -5 }, "ลาป่วยหักวันที่ใช้เกินจากปีก่อน 5 วัน", true],
+        ["VACATION", {}, "ลาพักร้อนรวมยกมาจากปีก่อน 2 วัน", false],
+        ["VACATION", { carryBalanceDays: 4, carryCreditDays: 4 }, "ลาพักร้อนรวมยอดสะสมเดิม 4 วัน", false],
+        ["VACATION", { carryBalanceDays: 5, carryCreditDays: 3 }, "ลาพักร้อนรวมยอดลาสะสมเดิม +3 วัน", false],
+        ["VACATION", { effectiveTotalDays: 20 }, "ลาพักร้อนครบเพดาน 20 วันต่อปี", false],
+    ] as const)("names the type in the line below the columns: %s %o", (leaveType, overrides, text, isDanger) => {
+        render(<LiffLeaveQuotaCards quotas={QUOTAS.map((quota) => quota.leaveType === leaveType
+            ? { ...quota, ...overrides }
             : quota)}
         />);
 
-        expect(screen.getByText("รวมยอดสะสมเดิม +5 วัน")).toBeInTheDocument();
+        const line = screen.getByText(text);
+        expect(line.classList.contains("text-status-danger-strong")).toBe(isDanger);
     });
 
-    it("renders history cards and only server-authorized employee actions", () => {
-        const onAction = vi.fn();
-        const onPageChange = vi.fn();
+    it.each([
+        [10, "ลากิจเกินสิทธิ์ 2 วัน จาก 10 วัน"],
+        [0, "ลากิจเกินสิทธิ์ 2 วัน "],
+        [-2, "ลากิจเกินสิทธิ์ 2 วัน "],
+    ])("replaces the number and empties the bar when over an entitlement of %s days", (effectiveTotalDays, text) => {
+        const { container } = render(<LiffLeaveQuotaCards quotas={QUOTAS.map((quota) => quota.leaveType === "PERSONAL"
+            ? { ...quota, effectiveTotalDays, remainingDays: -2 }
+            : quota)}
+        />);
+
+        expect(screen.getAllByRole("listitem")[1]?.textContent).toBe(text);
+        expect(container.querySelectorAll("[data-slot='leave-quota-bar']")[1]?.firstElementChild).toHaveStyle({ width: "0%" });
+    });
+
+    function renderHistory(
+        request: Partial<LiffEmployeeLeaveRequest>,
+        props: Partial<ComponentProps<typeof LiffLeaveHistory>> = {},
+    ): HTMLElement {
         render(
             <LiffLeaveHistory
-                profile={PROFILE}
+                profile={{ ...PROFILE, history: [{ ...HISTORY_ITEM, ...request }] }}
                 filters={{}}
                 isLoading={false}
                 onApplyFilters={vi.fn()}
-                onPageChange={onPageChange}
+                onPageChange={vi.fn()}
                 onOpenDetail={vi.fn()}
-                onAction={onAction}
+                {...props}
             />,
         );
+        return within(screen.getByRole("list")).getByRole("button");
+    }
 
-        expect(screen.getByText("พักรักษาตัวตามคำแนะนำแพทย์")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "ยกเลิก" })).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "แจ้งไม่ได้ใช้วันลา" })).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "ยกเลิก" }));
-        expect(onAction).toHaveBeenCalledWith("CANCEL", HISTORY_ITEM);
-        fireEvent.click(screen.getByRole("button", { name: "หน้าถัดไป" }));
-        expect(onPageChange).toHaveBeenCalledWith(2);
+    it("shows one request as one row that opens the detail and holds no other button", () => {
+        const onOpenDetail = vi.fn();
+        const row = renderHistory({}, { onOpenDetail });
+
+        expect(row).toHaveTextContent("ลาป่วย 1 วัน 1 ก.ย. 2569 รออนุมัติ");
+        fireEvent.click(row);
+        expect(onOpenDetail).toHaveBeenCalledTimes(1);
+        expect(onOpenDetail).toHaveBeenCalledWith("leave_1");
+    });
+
+    it.each([
+        [{ status: "REJECTED", rejectReason: "วันนั้นมีประชุมใหญ่" }, "วันนั้นมีประชุมใหญ่"],
+        [{ status: "APPROVED", notTakenRequestedAt: "2026-09-02T00:00:00.000Z" }, "รอผู้อนุมัติยืนยันว่าไม่ได้ใช้วันลา"],
+        [{ status: "APPROVED", cancellationRequestedAt: "2026-08-31T00:00:00.000Z" }, "คำขอยกเลิกไม่ได้รับอนุมัติ"],
+    ] as const)("shows what the employee must know on the row: %o", (request, note) => {
+        expect(within(renderHistory(request)).getByText(note)).toHaveClass("truncate");
+    });
+
+    it("marks the tapped row as busy and ignores a second tap", () => {
+        const onOpenDetail = vi.fn();
+        const row = renderHistory({}, { onOpenDetail, openingRequestId: "leave_1" });
+
+        expect(row).toHaveAttribute("aria-busy", "true");
+        expect(screen.getByRole("status")).toHaveTextContent("กำลังเปิดรายละเอียดคำขอลา");
+        fireEvent.click(row);
+        expect(onOpenDetail).not.toHaveBeenCalled();
     });
 
     it("keeps the Leave filter draft independent from refreshed committed filters", () => {
@@ -190,11 +247,10 @@ describe("LIFF Leave mobile components", () => {
                 onApplyFilters={onApplyFilters}
                 onPageChange={vi.fn()}
                 onOpenDetail={vi.fn()}
-                onAction={vi.fn()}
             />,
         );
 
-        fireEvent.click(screen.getByRole("button", { name: "ตัวกรอง · ใช้งาน" }));
+        fireEvent.click(screen.getByRole("button", { name: "กรอง · ใช้งาน" }));
         fireEvent.change(screen.getByLabelText("ค้นหาเหตุผล"), { target: { value: "ร่างที่ผู้ใช้แก้" } });
         view.rerender(
             <LiffLeaveHistory
@@ -204,7 +260,6 @@ describe("LIFF Leave mobile components", () => {
                 onApplyFilters={onApplyFilters}
                 onPageChange={vi.fn()}
                 onOpenDetail={vi.fn()}
-                onAction={vi.fn()}
             />,
         );
         expect(screen.getByLabelText("ค้นหาเหตุผล")).toHaveValue("ร่างที่ผู้ใช้แก้");
@@ -220,11 +275,10 @@ describe("LIFF Leave mobile components", () => {
                 onApplyFilters={onApplyFilters}
                 onPageChange={vi.fn()}
                 onOpenDetail={vi.fn()}
-                onAction={vi.fn()}
             />,
         );
 
-        fireEvent.click(screen.getByRole("button", { name: "ตัวกรอง · ใช้งาน" }));
+        fireEvent.click(screen.getByRole("button", { name: "กรอง · ใช้งาน" }));
         expect(screen.getByLabelText("ค้นหาเหตุผล")).toHaveValue("หลังปิด");
         expect(screen.getByLabelText("ประเภทการลา")).toHaveValue("PERSONAL");
         fireEvent.click(screen.getByRole("button", { name: "ล้างตัวกรอง" }));
@@ -232,6 +286,34 @@ describe("LIFF Leave mobile components", () => {
         expect(onApplyFilters).not.toHaveBeenCalled();
         fireEvent.click(screen.getByRole("button", { name: "แสดงผล" }));
         expect(onApplyFilters).toHaveBeenCalledWith({});
+    });
+
+    it("names the statuses like the badge and shows Buddhist-era years but sends the Gregorian one", () => {
+        const onApplyFilters = vi.fn();
+        render(
+            <LiffLeaveHistory
+                profile={{ ...PROFILE, metadata: { ...PROFILE.metadata, availableYears: [2027] } }}
+                filters={{}}
+                isLoading={false}
+                onApplyFilters={onApplyFilters}
+                onPageChange={vi.fn()}
+                onOpenDetail={vi.fn()}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "กรอง" }));
+
+        const statusOptions = within(screen.getByLabelText("สถานะ")).getAllByRole("option");
+        expect(statusOptions.map((option) => option.textContent)).toEqual([
+            "ทุกสถานะ",
+            ...ALL_LEAVE_STATUSES.map((status) => getLeaveRequestStatusMeta(status).label),
+        ]);
+
+        const year = screen.getByLabelText("ปี");
+        expect(within(year).queryByRole("option", { name: "2027" })).not.toBeInTheDocument();
+        fireEvent.change(year, { target: { value: "2027" } });
+        expect(within(year).getByRole("option", { name: "2570", selected: true })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "แสดงผล" }));
+        expect(onApplyFilters).toHaveBeenCalledWith({ year: 2027 });
     });
 
     it("treats an empty approver queue as a healthy completed state", () => {
@@ -698,7 +780,6 @@ describe("LIFF Leave pagination scroll", () => {
                 onApplyFilters={vi.fn()}
                 onPageChange={onPageChange}
                 onOpenDetail={vi.fn()}
-                onAction={vi.fn()}
             />
         );
     }
@@ -732,7 +813,7 @@ describe("LIFF Leave pagination scroll", () => {
     it("changes history page and scrolls the history section from the next control", () => {
         const onPageChange = vi.fn();
         render(renderHistory(1, onPageChange));
-        const section = screen.getByRole("region", { name: "คำขอลาของฉัน" });
+        const section = screen.getByRole("region", { name: "ประวัติการลา" });
         expect(section).toHaveClass(LIFF_SCROLL_ANCHOR_CLASS);
 
         fireEvent.click(screen.getByRole("button", { name: "หน้าถัดไป" }));

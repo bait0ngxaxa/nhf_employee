@@ -1,13 +1,19 @@
+import type { ReactElement } from "react";
+
 import { Card } from "@/components/ui/card";
 import type { PendingLeave } from "../hooks/useLeaveApprovals";
 import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
 import { getEmployeeDisplayName } from "@/modules/employee/client";
 import { LeaveAttachmentViewerButton } from "./LeaveAttachmentViewerButton";
+import { cn } from "@/lib/ui/utils";
+import { LeaveHistoryRowsSkeleton } from "../LeaveSkeletons";
 import { LeaveStatusBadge } from "./LeaveStatusBadge";
 
 interface ApprovalHistoryListProps {
     history: PendingLeave[];
     isFiltered?: boolean;
+    /** The previous result is still shown while the next one loads. */
+    isRefreshing?: boolean;
 }
 
 const leaveShortLabel = (leaveType: PendingLeave["leaveType"]): string => {
@@ -37,8 +43,20 @@ function formatLeaveDateRange(startDate: string, endDate: string): string {
     return `${start} - ${formatter.format(new Date(endDate))}`;
 }
 
-export function ApprovalHistoryList({ history, isFiltered = false }: ApprovalHistoryListProps) {
+export function ApprovalHistoryList({
+    history,
+    isFiltered = false,
+    isRefreshing = false,
+}: ApprovalHistoryListProps): ReactElement {
     if (history.length === 0) {
+        // The previous result was empty; the next one is not known to be.
+        if (isRefreshing) {
+            return (
+                <div role="status" aria-busy="true" aria-label="กำลังโหลดประวัติการพิจารณา">
+                    <LeaveHistoryRowsSkeleton />
+                </div>
+            );
+        }
         return (
             <Card className="border-dashed border-border-strong p-8 text-center shadow-none">
                 {isFiltered ? (
@@ -65,7 +83,10 @@ export function ApprovalHistoryList({ history, isFiltered = false }: ApprovalHis
     }
 
     return (
-        <div className="space-y-3">
+        <div
+            aria-busy={isRefreshing}
+            className={cn("space-y-3 transition-opacity", isRefreshing && "opacity-60")}
+        >
             {history.map((leave) => (
                 <Card
                     key={leave.id}

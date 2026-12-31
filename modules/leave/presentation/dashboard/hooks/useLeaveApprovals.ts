@@ -1,17 +1,10 @@
-import useSWR, { type KeyedMutator } from "swr";
-import { apiGet } from "@/lib/client/api-client";
 import { API_ROUTES } from "@/lib/ssot/routes";
 import type { LeaveApprovalItem } from "../../types";
 import type { LeavePaginationMetadata as LeaveApprovalPaginationMetadata } from "../../types";
 import type { LeaveHistoryFilters, LeaveHistoryMetadata } from "../../../application/queries/history-filters";
+import { useBridgedLeaveQuery } from "./useBridgedLeaveQuery";
 
 export type { LeavePaginationMetadata as LeaveApprovalPaginationMetadata } from "../../types";
-
-const fetcher = async <T,>(url: string): Promise<T> => {
-    const res = await apiGet<T>(url);
-    if (!res.success) throw new Error(res.errorThai || res.error);
-    return res.data;
-};
 
 export type PendingLeave = LeaveApprovalItem;
 
@@ -43,9 +36,12 @@ export interface UseLeaveApprovalsResult {
     history: PendingLeave[];
     cancellationPending: PendingLeave[];
     metadata: LeaveApprovalsResponse["metadata"] | undefined;
+    /** The first load: there is nothing to show yet. */
     isLoading: boolean;
+    /** Another page or filter is loading and the previous answer is still shown. */
+    isRefreshing: boolean;
     isError: unknown;
-    mutate: KeyedMutator<LeaveApprovalsResponse>;
+    mutate: () => Promise<unknown>;
 }
 
 export function buildLeaveApprovalsUrl({
@@ -84,15 +80,8 @@ export function useLeaveApprovals({
     enabled = true,
     ...pages
 }: UseLeaveApprovalsOptions): UseLeaveApprovalsResult {
-    const { data, error, isLoading, mutate } = useSWR<LeaveApprovalsResponse, unknown>(
+    const { data, error, isLoading, isRefreshing, mutate } = useBridgedLeaveQuery<LeaveApprovalsResponse>(
         enabled ? buildLeaveApprovalsUrl({ ...pages, historyFilters }) : null,
-        fetcher,
-        {
-            revalidateOnFocus: false,
-            revalidateIfStale: false,
-            shouldRetryOnError: false,
-            dedupingInterval: 60_000,
-        }
     );
 
     return {
@@ -102,6 +91,7 @@ export function useLeaveApprovals({
         cancellationPending: data?.cancellationPending || [],
         metadata: data?.metadata,
         isLoading,
+        isRefreshing,
         isError: error,
         mutate,
     };

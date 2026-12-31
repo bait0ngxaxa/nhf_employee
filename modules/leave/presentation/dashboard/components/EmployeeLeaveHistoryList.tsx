@@ -1,5 +1,6 @@
 import { PendingSpecialReasonEditor } from "../../PendingSpecialReasonEditor";
-import { RotateCcw, X } from "lucide-react";
+import { useId, useState, type ReactElement } from "react";
+import { ChevronDown, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Pagination } from "@/components/Pagination";
@@ -7,7 +8,11 @@ import type { LeaveRequest } from "../hooks/useLeaveProfile";
 import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
 import { getEmployeeLeaveActions } from "../../../domain/action-availability";
 import { LeaveAttachmentViewerButton } from "./LeaveAttachmentViewerButton";
+import { LeaveHistoryRowsSkeleton } from "../LeaveSkeletons";
 import { LeaveStatusBadge } from "./LeaveStatusBadge";
+import { cn } from "@/lib/ui/utils";
+import { LeaveStoredDurationExplanation } from "../../LeaveStoredDurationExplanation";
+import { describeLeaveRequestRow } from "../../leave-request-row";
 
 interface LeaveHistoryMetadata {
     currentPage: number;
@@ -20,6 +25,8 @@ interface EmployeeLeaveHistoryListProps {
     history: LeaveRequest[];
     metadata?: LeaveHistoryMetadata;
     isFiltered?: boolean;
+    /** The rows of the previous page or filter are still shown while the next ones load. */
+    isRefreshing?: boolean;
     isSubmitting: boolean;
     onCancelRequest: (request: LeaveRequest) => void;
     onNotTakenRequest: (leaveId: string) => void;
@@ -30,22 +37,11 @@ interface EmployeeLeaveHistoryListProps {
     canRequestOwnNotTaken: boolean;
 }
 
-const leaveTypeLabel = (leaveType: LeaveRequest["leaveType"]): string => {
-    if (leaveType === "SICK") return "ลาป่วย";
-    if (leaveType === "PERSONAL") return "ลากิจ";
-    return "ลาพักร้อน";
-};
-
-const periodLabel = (period: LeaveRequest["period"]): string => {
-    if (period === "FULL_DAY") return "เต็มวัน";
-    if (period === "MORNING") return "ช่วงเช้า";
-    return "ช่วงบ่าย";
-};
-
 export function EmployeeLeaveHistoryList({
     history,
     metadata,
     isFiltered = false,
+    isRefreshing = false,
     isSubmitting,
     onCancelRequest,
     onNotTakenRequest,
@@ -54,26 +50,42 @@ export function EmployeeLeaveHistoryList({
     onAmendSuccess,
     canCancelOwnRequests,
     canRequestOwnNotTaken,
-}: EmployeeLeaveHistoryListProps) {
+}: EmployeeLeaveHistoryListProps): ReactElement {
     if (history.length === 0) {
+        // The previous result was empty; the next one is not known to be.
+        if (isRefreshing) {
+            return (
+                <div role="status" aria-busy="true" aria-label="กำลังโหลดประวัติการลา">
+                    <LeaveHistoryRowsSkeleton />
+                </div>
+            );
+        }
         return <EmptyLeaveHistory isFiltered={isFiltered} />;
     }
 
     return (
-        <div className="space-y-3">
-            {history.map((request) => (
-                <LeaveHistoryItem
-                    key={request.id}
-                    request={request}
-                    isSubmitting={isSubmitting}
-                    onCancelRequest={onCancelRequest}
-                    onNotTakenRequest={onNotTakenRequest}
-                    canAmendOwnRequests={canAmendOwnRequests}
-                    onAmendSuccess={onAmendSuccess}
-                    canCancelOwnRequests={canCancelOwnRequests}
-                    canRequestOwnNotTaken={canRequestOwnNotTaken}
-                />
-            ))}
+        <div className="@container space-y-3">
+            <ul
+                aria-busy={isRefreshing}
+                className={cn(
+                    "divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-surface-raised transition-opacity",
+                    isRefreshing && "opacity-60",
+                )}
+            >
+                {history.map((request) => (
+                    <LeaveHistoryItem
+                        key={request.id}
+                        request={request}
+                        isSubmitting={isSubmitting}
+                        onCancelRequest={onCancelRequest}
+                        onNotTakenRequest={onNotTakenRequest}
+                        canAmendOwnRequests={canAmendOwnRequests}
+                        onAmendSuccess={onAmendSuccess}
+                        canCancelOwnRequests={canCancelOwnRequests}
+                        canRequestOwnNotTaken={canRequestOwnNotTaken}
+                    />
+                ))}
+            </ul>
 
             {metadata && metadata.totalPages > 1 ? (
                 <div className="pt-4">
@@ -91,16 +103,7 @@ export function EmployeeLeaveHistoryList({
     );
 }
 
-function LeaveHistoryItem({
-    request,
-    isSubmitting,
-    onCancelRequest,
-    onNotTakenRequest,
-    canAmendOwnRequests,
-    onAmendSuccess,
-    canCancelOwnRequests,
-    canRequestOwnNotTaken,
-}: {
+interface LeaveHistoryItemProps {
     request: LeaveRequest;
     isSubmitting: boolean;
     onCancelRequest: (request: LeaveRequest) => void;
@@ -109,118 +112,185 @@ function LeaveHistoryItem({
     onAmendSuccess?: () => void | Promise<void>;
     canCancelOwnRequests: boolean;
     canRequestOwnNotTaken: boolean;
-}) {
+}
+
+function LeaveHistoryItem(props: LeaveHistoryItemProps): ReactElement {
+    const { request } = props;
+    const [isOpen, setIsOpen] = useState(false);
+    const [hasBeenOpened, setHasBeenOpened] = useState(false);
+    const detailsId = useId();
+    const row = describeLeaveRequestRow(request);
+
+    const toggle = (): void => {
+        setIsOpen((current) => !current);
+        setHasBeenOpened(true);
+    };
+
+    return (
+        <li>
+            <h3>
+                <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-controls={detailsId}
+                    onClick={toggle}
+                    className="grid min-h-18 w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 px-5 py-3 text-left @max-[18rem]:grid-cols-[minmax(0,1fr)_auto] @max-[18rem]:px-4 text-sm/6 outline-none transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @2xl:gap-x-4"
+                >
+                    <span className="grid min-w-0 @2xl:grid-cols-[11rem_minmax(0,1fr)] @2xl:gap-x-4">
+                        <span className="font-normal tabular-nums text-content-body">{row.dates}</span>{" "}
+                        <span className="min-w-0">
+                            <span className="block font-semibold text-content-heading">{row.title}</span>{" "}
+                            {row.note ? (
+                                <span
+                                    className={cn(
+                                        "line-clamp-2 font-normal [overflow-wrap:anywhere]",
+                                        row.note.tone === "danger"
+                                            ? "text-status-danger-strong"
+                                            : "text-content-secondary",
+                                    )}
+                                >
+                                    {row.note.text}
+                                </span>
+                            ) : null}
+                        </span>
+                    </span>{" "}
+                    {/* On the narrowest phones a long status goes below, so the dates keep one line. */}
+                    <span className="flex @max-[18rem]:col-start-1 @max-[18rem]:row-start-2 @max-[18rem]:mt-1">
+                        <LeaveStatusBadge status={request.status} />
+                    </span>
+                    <ChevronDown
+                        className={cn(
+                            "size-4 text-content-muted transition-transform motion-reduce:transition-none @max-[18rem]:col-start-2 @max-[18rem]:row-start-1",
+                            isOpen && "rotate-180",
+                        )}
+                        aria-hidden="true"
+                    />
+                </button>
+            </h3>
+            {/* Stays mounted once opened, so that a reason being typed survives closing the row. */}
+            <div id={detailsId} hidden={!isOpen} className="space-y-4 px-5 pb-5 pt-1">
+                {hasBeenOpened ? <LeaveHistoryDetails {...props} /> : null}
+            </div>
+        </li>
+    );
+}
+
+const ACTION_BUTTON_CLASS = "sm:h-11 sm:min-h-11";
+
+function LeaveHistoryDetails({
+    request,
+    isSubmitting,
+    onCancelRequest,
+    onNotTakenRequest,
+    canAmendOwnRequests,
+    onAmendSuccess,
+    canCancelOwnRequests,
+    canRequestOwnNotTaken,
+}: LeaveHistoryItemProps): ReactElement {
     const availableActions = getEmployeeLeaveActions(request);
     const canCancel = availableActions.includes("CANCEL")
         || availableActions.includes("REQUEST_CANCELLATION");
-    const canRequestNotTakenAction = availableActions.includes("REQUEST_NOT_TAKEN");
     const canShowCancel = canCancelOwnRequests && canCancel;
-    const canShowNotTaken = canRequestOwnNotTaken && canRequestNotTakenAction;
-    const hasActions =
-        request.attachments.length > 0 || canShowCancel || canShowNotTaken;
+    const canShowNotTaken = canRequestOwnNotTaken && availableActions.includes("REQUEST_NOT_TAKEN");
+    const canAmend = request.status === "PENDING" && canAmendOwnRequests === true;
 
     return (
-        <Card className="border-border-subtle p-5 shadow-sm">
-            <div className="space-y-4">
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base/6 font-semibold tracking-tight text-content-heading">
-                            {leaveTypeLabel(request.leaveType)}
-                        </h3>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2 sm:justify-end">
-                        <span className="text-xs/5 font-semibold text-content-muted">สถานะคำขอ</span>
-                        <LeaveStatusBadge status={request.status} />
-                    </div>
-                </div>
-
-                <div className="grid gap-4 border-t border-border-subtle pt-4 sm:grid-cols-2">
-                    <div className="min-w-0 space-y-1">
-                        <p className="text-xs/5 font-semibold text-content-muted">วันที่ลา</p>
-                        <p className="break-words text-sm/6 font-medium text-content-secondary">
-                            {formatLeaveDateRange(request.startDate, request.endDate)}
-                        </p>
-                        <p className="text-xs/5 font-medium text-content-muted">
-                            {periodLabel(request.period)} ({request.durationDays} วัน)
-                        </p>
-                    </div>
-                    <div className="min-w-0 space-y-1 sm:text-right">
-                        <p className="text-xs/5 font-semibold text-content-muted">ส่งคำขอเมื่อ</p>
-                        <p className="break-words text-sm/6 font-medium text-content-secondary">
-                            {formatThaiDateTimeWithTimeWord(request.createdAt)}
-                        </p>
-                    </div>
-                </div>
-
-                <div className="space-y-3">
-                    <LeaveNote label="เหตุผล" text={request.reason} />
-                    {request.status === "REJECTED" && request.rejectReason ? (
-                        <LeaveNote tone="danger" label="เหตุผลที่ไม่อนุมัติ" text={request.rejectReason} />
-                    ) : null}
-                    {request.emergencyReason ? (
-                        <LeaveNote tone="info" label="เหตุผลในการลาย้อนหลัง" text={request.emergencyReason} />
-                    ) : null}
-                    {request.specialReason ? (
-                        <LeaveNote tone="warning" label="เหตุผลพิเศษ" text={request.specialReason} />
-                    ) : null}
-                    {request.notTakenRequestedAt && request.status === "APPROVED" ? (
-                        <LeaveNote tone="info" label="รอหัวหน้ายืนยันไม่ได้ใช้วันลา" text={request.notTakenReason ?? "-"} />
-                    ) : null}
-                    {request.cancellationRequestedAt && request.status === "APPROVED" ? (
-                        <LeaveNote
-                            label="คำขอยกเลิกได้รับการพิจารณาแล้ว"
-                            text="คำขอยกเลิกครั้งก่อนไม่ได้รับการอนุมัติ และไม่สามารถส่งคำขอยกเลิกซ้ำได้"
-                        />
-                    ) : null}
-                    {request.cancellationRequestedAt && request.status === "CANCELLATION_REQUESTED" ? (
-                        <LeaveNote
-                            tone="warning"
-                            label="รอผู้อนุมัติยืนยันยกเลิกวันลา"
-                            text={request.cancellationReason ?? "รอการยืนยัน"}
-                        />
-                    ) : null}
-                    {request.status === "NOT_TAKEN" && request.notTakenReason ? (
-                        <LeaveNote tone="info" label="ไม่ได้ใช้วันลา" text={request.notTakenReason} />
-                    ) : null}
-                </div>
-
-                {request.status === "PENDING" && canAmendOwnRequests && onAmendSuccess ? <PendingSpecialReasonEditor
-                    leaveId={request.id} specialReason={request.specialReason} channel="dashboard" onSuccess={onAmendSuccess}
-                /> : null}
-                {hasActions ? (
-                    <div className="flex flex-col gap-3 border-t border-border-subtle pt-4 sm:flex-row sm:items-center sm:justify-between">
-                        <p className="text-xs/5 font-semibold text-content-muted">การดำเนินการ</p>
-                        <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                            <LeaveAttachmentViewerButton attachments={request.attachments} />
-                            {canShowCancel ? (
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="border-status-danger-border text-status-danger-strong hover:bg-status-danger-surface hover:text-status-danger-heading"
-                                    disabled={isSubmitting}
-                                    onClick={() => onCancelRequest(request)}
-                                >
-                                    <X className="h-4 w-4" aria-hidden="true" />
-                                    {request.status === "PENDING" ? "ยกเลิก" : "ขอยกเลิก"}
-                                </Button>
-                            ) : null}
-                            {canShowNotTaken ? (
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    className="border-status-info-border text-status-info-foreground hover:bg-status-info-surface hover:text-status-info-strong"
-                                    disabled={isSubmitting}
-                                    onClick={() => onNotTakenRequest(request.id)}
-                                >
-                                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                                    แจ้งไม่ได้ใช้วันลา
-                                </Button>
-                            ) : null}
-                        </div>
-                    </div>
+        <>
+            <dl className="grid gap-4 @2xl:grid-cols-3">
+                <LeaveFact label="เหตุผล" value={request.reason} />
+                {request.approver ? (
+                    <LeaveFact
+                        label="ผู้อนุมัติ"
+                        value={`${request.approver.firstName} ${request.approver.lastName}`}
+                    />
                 ) : null}
-            </div>
-        </Card>
+                <LeaveFact label="ส่งคำขอเมื่อ" value={formatThaiDateTimeWithTimeWord(request.createdAt)} />
+            </dl>
+            <LeaveStoredDurationExplanation {...request} />
+            <LeaveHistoryNotes request={request} />
+            {request.attachments.length > 0 || canAmend || canShowCancel || canShowNotTaken ? (
+                <div className="flex flex-wrap items-start gap-2">
+                    <LeaveAttachmentViewerButton
+                        attachments={request.attachments}
+                        className={ACTION_BUTTON_CLASS}
+                    />
+                    {canAmend && onAmendSuccess ? (
+                        <PendingSpecialReasonEditor
+                            leaveId={request.id}
+                            specialReason={request.specialReason}
+                            channel="dashboard"
+                            onSuccess={onAmendSuccess}
+                        />
+                    ) : null}
+                    {canShowCancel ? (
+                        <Button
+                            variant="outline"
+                            className="border-status-danger-border text-status-danger-strong hover:bg-status-danger-surface hover:text-status-danger-heading"
+                            disabled={isSubmitting}
+                            onClick={() => onCancelRequest(request)}
+                        >
+                            <X aria-hidden="true" />
+                            {request.status === "PENDING" ? "ยกเลิกคำขอ" : "ขอยกเลิก"}
+                        </Button>
+                    ) : null}
+                    {canShowNotTaken ? (
+                        <Button
+                            variant="outline"
+                            className="border-status-info-border text-status-info-foreground hover:bg-status-info-surface hover:text-status-info-strong"
+                            disabled={isSubmitting}
+                            onClick={() => onNotTakenRequest(request.id)}
+                        >
+                            <RotateCcw aria-hidden="true" />
+                            แจ้งไม่ได้ใช้วันลา
+                        </Button>
+                    ) : null}
+                </div>
+            ) : null}
+        </>
+    );
+}
+
+function LeaveFact({ label, value }: { label: string; value: string }): ReactElement {
+    return (
+        <div className="min-w-0">
+            <dt className="text-sm/6 text-content-muted">{label}</dt>
+            <dd className="text-sm/6 text-content-heading [overflow-wrap:anywhere]">{value}</dd>
+        </div>
+    );
+}
+
+function LeaveHistoryNotes({ request }: { request: LeaveRequest }): ReactElement {
+    return (
+        <div className="space-y-2 empty:hidden">
+            {request.status === "REJECTED" && request.rejectReason ? (
+                <LeaveNote tone="danger" label="เหตุผลที่ไม่อนุมัติ" text={request.rejectReason} />
+            ) : null}
+            {request.emergencyReason ? (
+                <LeaveNote tone="info" label="เหตุผลในการลาย้อนหลัง" text={request.emergencyReason} />
+            ) : null}
+            {request.specialReason ? (
+                <LeaveNote tone="warning" label="เหตุผลพิเศษ" text={request.specialReason} />
+            ) : null}
+            {request.notTakenRequestedAt && request.status === "APPROVED" ? (
+                <LeaveNote tone="info" label="รอหัวหน้ายืนยันไม่ได้ใช้วันลา" text={request.notTakenReason ?? "-"} />
+            ) : null}
+            {request.cancellationRequestedAt && request.status === "APPROVED" ? (
+                <LeaveNote
+                    label="คำขอยกเลิกได้รับการพิจารณาแล้ว"
+                    text="คำขอยกเลิกครั้งก่อนไม่ได้รับการอนุมัติ และไม่สามารถส่งคำขอยกเลิกซ้ำได้"
+                />
+            ) : null}
+            {request.cancellationRequestedAt && request.status === "CANCELLATION_REQUESTED" ? (
+                <LeaveNote
+                    tone="warning"
+                    label="รอผู้อนุมัติยืนยันยกเลิกวันลา"
+                    text={request.cancellationReason ?? "รอการยืนยัน"}
+                />
+            ) : null}
+            {request.status === "NOT_TAKEN" && request.notTakenReason ? (
+                <LeaveNote tone="info" label="ไม่ได้ใช้วันลา" text={request.notTakenReason} />
+            ) : null}
+        </div>
     );
 }
 
@@ -243,7 +313,7 @@ function LeaveNote({
     return (
         <p className={`rounded-lg border px-3 py-2 text-sm/6 ${toneClassName}`}>
             <span className="font-medium">{label}: </span>
-            <span className="break-words">{text}</span>
+            <span className="[overflow-wrap:anywhere]">{text}</span>
         </p>
     );
 }
@@ -270,19 +340,4 @@ function EmptyLeaveHistory({ isFiltered }: { isFiltered: boolean }) {
             </p>
         </Card>
     );
-}
-
-function formatLeaveDateRange(startDate: string, endDate: string): string {
-    const formatter = new Intl.DateTimeFormat("th-TH", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-    });
-    const start = formatter.format(new Date(startDate));
-
-    if (startDate === endDate) {
-        return start;
-    }
-
-    return `${start} - ${formatter.format(new Date(endDate))}`;
 }
