@@ -184,6 +184,7 @@ describe("leave attachment list controls", () => {
         };
 
         render(<ApprovalHistoryList history={[historyLeave]} />);
+        openOnlyRow();
 
         fireEvent.click(
             screen.getByRole("button", { name: "ไฟล์แนบ 2 ไฟล์" }),

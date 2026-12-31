@@ -1,6 +1,6 @@
 import { PendingSpecialReasonEditor } from "../../PendingSpecialReasonEditor";
-import { useId, useState, type ReactElement } from "react";
-import { ChevronDown, RotateCcw, X } from "lucide-react";
+import type { ReactElement } from "react";
+import { RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Pagination } from "@/components/Pagination";
@@ -9,7 +9,7 @@ import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
 import { getEmployeeLeaveActions } from "../../../domain/action-availability";
 import { LeaveAttachmentViewerButton } from "./LeaveAttachmentViewerButton";
 import { LeaveHistoryRowsSkeleton } from "../LeaveSkeletons";
-import { LeaveStatusBadge } from "./LeaveStatusBadge";
+import { LeaveFact, LeaveHistoryRow, LeaveNote } from "./LeaveHistoryRow";
 import { cn } from "@/lib/ui/utils";
 import { LeaveStoredDurationExplanation } from "../../LeaveStoredDurationExplanation";
 import { describeLeaveRequestRow } from "../../leave-request-row";
@@ -116,62 +116,34 @@ interface LeaveHistoryItemProps {
 
 function LeaveHistoryItem(props: LeaveHistoryItemProps): ReactElement {
     const { request } = props;
-    const [isOpen, setIsOpen] = useState(false);
-    const [hasBeenOpened, setHasBeenOpened] = useState(false);
-    const detailsId = useId();
     const row = describeLeaveRequestRow(request);
 
-    const toggle = (): void => {
-        setIsOpen((current) => !current);
-        setHasBeenOpened(true);
-    };
-
     return (
-        <li>
-            <h3>
-                <button
-                    type="button"
-                    aria-expanded={isOpen}
-                    aria-controls={detailsId}
-                    onClick={toggle}
-                    className="grid min-h-18 w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-3 px-5 py-3 text-left @max-[18rem]:grid-cols-[minmax(0,1fr)_auto] @max-[18rem]:px-4 text-sm/6 outline-none transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @2xl:gap-x-4"
-                >
-                    <span className="grid min-w-0 @2xl:grid-cols-[11rem_minmax(0,1fr)] @2xl:gap-x-4">
-                        <span className="font-normal tabular-nums text-content-body">{row.dates}</span>{" "}
-                        <span className="min-w-0">
-                            <span className="block font-semibold text-content-heading">{row.title}</span>{" "}
-                            {row.note ? (
-                                <span
-                                    className={cn(
-                                        "line-clamp-2 font-normal [overflow-wrap:anywhere]",
-                                        row.note.tone === "danger"
-                                            ? "text-status-danger-strong"
-                                            : "text-content-secondary",
-                                    )}
-                                >
-                                    {row.note.text}
-                                </span>
-                            ) : null}
-                        </span>
-                    </span>{" "}
-                    {/* On the narrowest phones a long status goes below, so the dates keep one line. */}
-                    <span className="flex @max-[18rem]:col-start-1 @max-[18rem]:row-start-2 @max-[18rem]:mt-1">
-                        <LeaveStatusBadge status={request.status} />
+        <LeaveHistoryRow
+            status={request.status}
+            summary={(
+                <span className="grid min-w-0 @2xl:grid-cols-[11rem_minmax(0,1fr)] @2xl:gap-x-4">
+                    <span className="font-normal tabular-nums text-content-body">{row.dates}</span>{" "}
+                    <span className="min-w-0">
+                        <span className="block font-semibold text-content-heading">{row.title}</span>{" "}
+                        {row.note ? (
+                            <span
+                                className={cn(
+                                    "line-clamp-2 font-normal [overflow-wrap:anywhere]",
+                                    row.note.tone === "danger"
+                                        ? "text-status-danger-strong"
+                                        : "text-content-secondary",
+                                )}
+                            >
+                                {row.note.text}
+                            </span>
+                        ) : null}
                     </span>
-                    <ChevronDown
-                        className={cn(
-                            "size-4 text-content-muted transition-transform motion-reduce:transition-none @max-[18rem]:col-start-2 @max-[18rem]:row-start-1",
-                            isOpen && "rotate-180",
-                        )}
-                        aria-hidden="true"
-                    />
-                </button>
-            </h3>
-            {/* Stays mounted once opened, so that a reason being typed survives closing the row. */}
-            <div id={detailsId} hidden={!isOpen} className="space-y-4 px-5 pb-5 pt-1">
-                {hasBeenOpened ? <LeaveHistoryDetails {...props} /> : null}
-            </div>
-        </li>
+                </span>
+            )}
+        >
+            <LeaveHistoryDetails {...props} />
+        </LeaveHistoryRow>
     );
 }
 
@@ -250,15 +222,6 @@ function LeaveHistoryDetails({
     );
 }
 
-function LeaveFact({ label, value }: { label: string; value: string }): ReactElement {
-    return (
-        <div className="min-w-0">
-            <dt className="text-sm/6 text-content-muted">{label}</dt>
-            <dd className="text-sm/6 text-content-heading [overflow-wrap:anywhere]">{value}</dd>
-        </div>
-    );
-}
-
 function LeaveHistoryNotes({ request }: { request: LeaveRequest }): ReactElement {
     return (
         <div className="space-y-2 empty:hidden">
@@ -291,30 +254,6 @@ function LeaveHistoryNotes({ request }: { request: LeaveRequest }): ReactElement
                 <LeaveNote tone="info" label="ไม่ได้ใช้วันลา" text={request.notTakenReason} />
             ) : null}
         </div>
-    );
-}
-
-function LeaveNote({
-    label,
-    text,
-    tone = "neutral",
-}: {
-    label: string;
-    text: string;
-    tone?: "neutral" | "danger" | "info" | "warning";
-}) {
-    const toneClassName = {
-        neutral: "border-border-subtle bg-surface-subtle text-content-body",
-        danger: "border-status-danger-border bg-status-danger-surface text-status-danger-heading",
-        info: "border-brand-border-default bg-brand-surface text-brand-heading",
-        warning: "border-status-warning-border bg-status-warning-surface text-status-warning-strong",
-    }[tone];
-
-    return (
-        <p className={`rounded-lg border px-3 py-2 text-sm/6 ${toneClassName}`}>
-            <span className="font-medium">{label}: </span>
-            <span className="[overflow-wrap:anywhere]">{text}</span>
-        </p>
     );
 }
 

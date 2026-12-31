@@ -75,12 +75,11 @@ export function ApprovalSectionHeader({
     title: string;
     description: string;
     count: number;
-    tone: "attention" | "info" | "neutral";
+    tone: "attention" | "info";
 }): ReactElement {
     const toneClassName = {
         attention: "border-module-leave-badge-border bg-module-leave-badge-surface text-module-leave-badge-foreground",
         info: "border-status-info-border-subtle bg-status-info-surface text-status-info-strong",
-        neutral: "border-border-subtle bg-surface-subtle text-content-body",
     }[tone];
 
     return (
