@@ -8,24 +8,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 function LeaveQuotaSkeleton(): ReactElement {
     return (
-        <div className="rounded-xl border border-border-subtle bg-surface-raised p-5 shadow-none">
-            <div className="min-w-0 space-y-2">
-                <Skeleton className="h-5 w-24" />
-                <Skeleton className="h-4 w-28" />
-                <div className="mt-4 flex items-end gap-2">
-                    <Skeleton className="h-10 w-16" />
-                    <Skeleton className="h-5 w-20" />
-                </div>
-                <div className="pt-2">
-                    <Skeleton className="h-4 w-32" />
-                    <Skeleton className="mt-1 h-4 w-36" />
-                </div>
-            </div>
-            <div className="mt-5 flex items-center justify-between gap-3">
-                <Skeleton className="h-4 w-20" />
-                <Skeleton className="h-4 w-16" />
-            </div>
-            <Skeleton className="mt-2 h-2 w-full rounded-full" />
+        <div className="p-5">
+            <Skeleton className="my-0.5 h-5 w-24" />
+            <Skeleton className="mb-3 mt-1 h-9 w-40 max-w-full" />
+            <Skeleton className="h-1.5 w-full rounded-full" />
         </div>
     );
 }
@@ -54,20 +40,18 @@ function LeaveHistoryItemSkeleton(): ReactElement {
 
 function EmployeeLeaveDashboardSkeletonContent(): ReactElement {
     return (
-        <div className="flex flex-col gap-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 space-y-2">
-                    <Skeleton className="h-5 w-28" />
-                    <Skeleton className="h-7 w-56 max-w-full" />
-                    <Skeleton className="h-5 w-80 max-w-full" />
-                </div>
-                <Skeleton className="h-10 w-32" />
+        <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <Skeleton className="h-7 w-48" />
+                <Skeleton className="h-11 w-32" />
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {Array.from({ length: 3 }).map((_, index) => (
-                    <LeaveQuotaSkeleton key={index} />
-                ))}
+            <div className="@container">
+                <div className="grid divide-y divide-border-subtle rounded-xl border border-border-subtle bg-surface-raised @2xl:grid-cols-3 @2xl:divide-x @2xl:divide-y-0">
+                    {Array.from({ length: 3 }).map((_, index) => (
+                        <LeaveQuotaSkeleton key={index} />
+                    ))}
+                </div>
             </div>
 
             <div className="mt-2 space-y-4">

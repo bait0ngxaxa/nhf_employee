@@ -5,6 +5,7 @@ import type { Mock } from "vitest";
 import { LiffLeaveApprovals } from "./LiffLeaveApprovals";
 import { LiffLeaveDecisionSheet, type LiffLeaveMutationIntent } from "./LiffLeaveDecisionSheet";
 import { LiffLeaveHistory } from "./LiffLeaveHistory";
+import { LiffLeaveOverview } from "./LiffLeaveOverview";
 import { LiffLeaveQuotaCards } from "./LiffLeaveQuotaCards";
 import { LiffLeaveRequestDetail } from "./LiffLeaveRequestDetail";
 import { canUseLiffLeaveAction } from "./LiffLeaveApp";
@@ -135,27 +136,59 @@ const LIFF_CAPABILITIES: LeavePresentationCapabilities = {
 };
 
 describe("LIFF Leave mobile components", () => {
-    it("shows all quota cards with effective remaining and used amounts", () => {
-        render(<LiffLeaveQuotaCards quotas={QUOTAS} />);
+    it("introduces the page with the remaining days of the quota year and one full-width request button", () => {
+        const onCreateRequest = vi.fn();
+        const view = render(<LiffLeaveOverview quotas={QUOTAS} onCreateRequest={onCreateRequest} />);
 
-        expect(screen.getByRole("heading", { name: "สิทธิ์วันลาของฉัน" })).toBeInTheDocument();
-        expect(screen.getByText("ลาป่วย")).toBeInTheDocument();
-        expect(screen.getByText("ลากิจ")).toBeInTheDocument();
-        expect(screen.getByText("ลาพักร้อน")).toBeInTheDocument();
-        expect(screen.getByLabelText("ใช้แล้ว 3 จาก 10 วัน")).toBeInTheDocument();
-        expect(screen.queryByText(/ยอดสะสมเดิม/)).not.toBeInTheDocument();
-        expect(screen.getAllByText("สิทธิรวมสูงสุด 20 วัน")).toHaveLength(1);
-        expect(within(screen.getByText("ลาพักร้อน").closest("article") ?? document.body)
-            .getByText("สิทธิรวมสูงสุด 20 วัน")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { level: 1, name: "วันลาคงเหลือ ปี 2569" })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "ยื่นคำขอลา" }));
+        expect(onCreateRequest).toHaveBeenCalledTimes(1);
+
+        view.rerender(<LiffLeaveOverview quotas={QUOTAS} onCreateRequest={onCreateRequest} canCreateRequests={false} />);
+        expect(screen.queryByRole("button", { name: "ยื่นคำขอลา" })).not.toBeInTheDocument();
     });
 
-    it("shows the legacy carry credit line with Dashboard parity", () => {
-        render(<LiffLeaveQuotaCards quotas={QUOTAS.map((quota) => quota.leaveType === "VACATION"
-            ? { ...quota, carryBalanceDays: 5, carryCreditDays: 5, effectiveTotalDays: 13, remainingDays: 10 }
+    it("shows what is left of each type in the number and in the bar", () => {
+        const { container } = render(<LiffLeaveQuotaCards quotas={QUOTAS} />);
+
+        const [columns] = screen.getAllByRole("list");
+        expect(within(columns).getAllByRole("listitem").map((column) => column.textContent)).toEqual([
+            "ลาป่วย28 วัน จาก 30 วัน", "ลากิจ5 วัน จาก 6 วัน", "ลาพักร้อน7 วัน จาก 10 วัน",
+        ]);
+        const bars = container.querySelectorAll("[data-slot='leave-quota-bar']");
+        expect(bars).toHaveLength(3);
+        expect(bars[2]).toHaveAttribute("aria-hidden", "true");
+        expect(bars[2]?.firstElementChild).toHaveStyle({ width: "70%" });
+    });
+
+    it.each([
+        ["SICK", { carryBalanceDays: -5 }, "ลาป่วยหักวันที่ใช้เกินจากปีก่อน 5 วัน", true],
+        ["VACATION", {}, "ลาพักร้อนรวมยกมาจากปีก่อน 2 วัน", false],
+        ["VACATION", { carryBalanceDays: 4, carryCreditDays: 4 }, "ลาพักร้อนรวมยอดสะสมเดิม 4 วัน", false],
+        ["VACATION", { carryBalanceDays: 5, carryCreditDays: 3 }, "ลาพักร้อนรวมยอดลาสะสมเดิม +3 วัน", false],
+        ["VACATION", { effectiveTotalDays: 20 }, "ลาพักร้อนครบเพดาน 20 วันต่อปี", false],
+    ] as const)("names the type in the line below the columns: %s %o", (leaveType, overrides, text, isDanger) => {
+        render(<LiffLeaveQuotaCards quotas={QUOTAS.map((quota) => quota.leaveType === leaveType
+            ? { ...quota, ...overrides }
             : quota)}
         />);
 
-        expect(screen.getByText("รวมยอดสะสมเดิม +5 วัน")).toBeInTheDocument();
+        const line = screen.getByText(text);
+        expect(line.classList.contains("text-status-danger-strong")).toBe(isDanger);
+    });
+
+    it.each([
+        [10, "ลากิจเกินสิทธิ์ 2 วัน จาก 10 วัน"],
+        [0, "ลากิจเกินสิทธิ์ 2 วัน "],
+        [-2, "ลากิจเกินสิทธิ์ 2 วัน "],
+    ])("replaces the number and empties the bar when over an entitlement of %s days", (effectiveTotalDays, text) => {
+        const { container } = render(<LiffLeaveQuotaCards quotas={QUOTAS.map((quota) => quota.leaveType === "PERSONAL"
+            ? { ...quota, effectiveTotalDays, remainingDays: -2 }
+            : quota)}
+        />);
+
+        expect(screen.getAllByRole("listitem")[1]?.textContent).toBe(text);
+        expect(container.querySelectorAll("[data-slot='leave-quota-bar']")[1]?.firstElementChild).toHaveStyle({ width: "0%" });
     });
 
     it("renders history cards and only server-authorized employee actions", () => {

@@ -13,6 +13,7 @@ import {
     useEmployeeLeaveDashboardModel,
     type EmployeeLeaveDashboardModel,
 } from "./hooks/useEmployeeLeaveDashboardModel";
+import { getLeaveQuotaHeading } from "../quota-display";
 import { LeaveQuotaCards } from "./components/LeaveQuotaCards";
 import { EmployeeLeaveHistoryList } from "./components/EmployeeLeaveHistoryList";
 import { LeaveHistoryFilters } from "./components/LeaveHistoryFilters";
@@ -53,17 +54,11 @@ export function EmployeeLeaveDashboard({
     }
 
     return (
-        <div className="flex flex-col gap-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0">
-                    <p className="text-sm/6 font-medium text-module-leave-badge-foreground">วันลาของฉัน</p>
-                    <h2 className="mt-1 text-xl/7 font-semibold tracking-tight text-content-heading">
-                        โควต้าวันลาของคุณ
-                    </h2>
-                    <p className="mt-1 max-w-2xl text-sm/6 text-content-secondary">
-                        ดูสิทธิ์คงเหลือก่อนยื่นคำขอใหม่
-                    </p>
-                </div>
+        <div className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="min-w-0 text-xl/7 font-semibold tracking-tight text-content-heading">
+                    {getLeaveQuotaHeading(model.quotas)}
+                </h2>
                 {model.canCreateOwnRequests ? (
                     <EmployeeLeaveRequestCapabilitySession
                         quotas={model.quotas}

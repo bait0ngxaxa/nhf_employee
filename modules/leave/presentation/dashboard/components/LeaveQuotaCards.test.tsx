@@ -4,151 +4,66 @@ import { describe, expect, it } from "vitest";
 import { LeaveQuotaCards } from "./LeaveQuotaCards";
 import type { LeaveQuotaBalance } from "../hooks/useLeaveProfile";
 
-const SICK_QUOTA: LeaveQuotaBalance = {
-    totalDays: 30,
-    carryBalanceDays: 0,
-    carryCreditDays: 0,
-    effectiveTotalDays: 30,
-    usedDays: 20,
-    remainingDays: 10,
-};
-
-const PERSONAL_QUOTA: LeaveQuotaBalance = {
-    totalDays: 10,
-    carryBalanceDays: 0,
-    carryCreditDays: 0,
-    effectiveTotalDays: 10,
-    usedDays: 0,
-    remainingDays: 10,
-};
-
-const VACATION_QUOTA: LeaveQuotaBalance = {
-    totalDays: 6,
-    carryBalanceDays: 0,
-    carryCreditDays: 0,
-    effectiveTotalDays: 6,
-    usedDays: 0,
-    remainingDays: 6,
-};
-
-function getCard(title: string): HTMLElement {
-    const card = screen.getByText(title).closest("[data-slot='card']");
-    if (!(card instanceof HTMLElement)) throw new Error(`ไม่พบการ์ดโควต้า ${title}`);
-    return card;
+function quota(totalDays: number, carryBalanceDays = 0, usedDays = 0, carryCreditDays = 0): LeaveQuotaBalance {
+    const effectiveTotalDays = totalDays + carryBalanceDays;
+    return {
+        totalDays, carryBalanceDays, carryCreditDays, effectiveTotalDays, usedDays,
+        remainingDays: effectiveTotalDays - usedDays,
+    };
 }
 
-function renderCards(
-    personalQuota: LeaveQuotaBalance,
-    vacationQuota: LeaveQuotaBalance = VACATION_QUOTA,
-    sickQuota: LeaveQuotaBalance = SICK_QUOTA,
-): void {
-    render(
-        <LeaveQuotaCards
-            sickQuota={sickQuota}
-            personalQuota={personalQuota}
-            vacationQuota={vacationQuota}
-        />,
-    );
+function renderCards({ sick = quota(30), personal = quota(10), vacation = quota(6) } = {}): HTMLElement[] {
+    render(<LeaveQuotaCards sickQuota={sick} personalQuota={personal} vacationQuota={vacation} />);
+    return screen.getAllByRole("listitem");
+}
+
+function getBar(column: HTMLElement): HTMLElement {
+    const bar = column.querySelector("[data-slot='leave-quota-bar']");
+    if (!(bar instanceof HTMLElement) || !(bar.firstElementChild instanceof HTMLElement)) throw new Error("ไม่พบแถบวันลา");
+    expect(bar).toHaveAttribute("aria-hidden", "true");
+    return bar.firstElementChild;
 }
 
 describe("LeaveQuotaCards", () => {
-    it("shows the legacy carry credit included in the carry only when present", () => {
-        renderCards(
-            {
-                totalDays: 10,
-                carryBalanceDays: 0,
-                carryCreditDays: 0,
-                effectiveTotalDays: 10,
-                usedDays: 0,
-                remainingDays: 10,
-            },
-            {
-                totalDays: 6,
-                carryBalanceDays: 5,
-                carryCreditDays: 5,
-                effectiveTotalDays: 11,
-                usedDays: 0,
-                remainingDays: 11,
-            },
-        );
+    it("shows the remaining days of sick, personal and vacation leave in that order", () => {
+        const columns = renderCards({ sick: quota(30, 0, 2.5), personal: quota(10, 0, 1) });
 
-        const vacationCard = screen.getByText("ลาพักร้อน").closest("[data-slot='card']");
-        const personalCard = screen.getByText("ลากิจ").closest("[data-slot='card']");
-        if (!(vacationCard instanceof HTMLElement) || !(personalCard instanceof HTMLElement)) {
-            throw new Error("ไม่พบการ์ดโควต้า");
-        }
-        expect(within(vacationCard).getByText("ยอดยกมา +5 วัน")).toBeInTheDocument();
-        expect(within(vacationCard).getByText("รวมยอดลาสะสมเดิม +5 วัน")).toBeInTheDocument();
-        expect(within(vacationCard).getByText("11")).toBeInTheDocument();
-        expect(within(personalCard).queryByText(/ยอดลาสะสมเดิม/)).not.toBeInTheDocument();
+        expect(columns.map((column) => column.textContent)).toEqual([
+            "ลาป่วย27.5 วัน จาก 30 วัน", "ลากิจ9 วัน จาก 10 วัน", "ลาพักร้อน6 วัน จาก 6 วัน",
+        ]);
     });
 
-    it("states the yearly rule of each type and shows no carry for sick and personal without debt", () => {
-        renderCards(PERSONAL_QUOTA);
+    it("fills the bar with what is left, not with what was used", () => {
+        const [sick, , vacation] = renderCards({ sick: quota(30, 0, 24) });
 
-        expect(within(getCard("ลาพักร้อน")).getByText("สิทธิรวมหลังยอดยกมา สูงสุด 20 วัน")).toBeInTheDocument();
-        expect(within(getCard("ลาพักร้อน")).getByText("ยอดยกมา 0 วัน")).toBeInTheDocument();
-        for (const title of ["ลาป่วย", "ลากิจ"]) {
-            expect(within(getCard(title)).getByText("สิทธิประจำปี", { selector: "p.font-medium" })).toBeInTheDocument();
-            expect(within(getCard(title)).queryByText(/ยกมา/)).not.toBeInTheDocument();
-        }
+        expect(getBar(sick)).toHaveStyle({ width: "20%" });
+        expect(getBar(vacation)).toHaveStyle({ width: "100%" });
     });
 
-    it("shows the debt carried into sick leave", () => {
-        renderCards(PERSONAL_QUOTA, VACATION_QUOTA, {
-            totalDays: 30, carryBalanceDays: -5, carryCreditDays: 0, effectiveTotalDays: 25, usedDays: 0, remainingDays: 25,
-        });
+    it("shows a debt as a warning only in the column that has it", () => {
+        const [sick, personal, vacation] = renderCards({ sick: quota(30, -5) });
 
-        expect(within(getCard("ลาป่วย")).getByText("ยอดเกินสิทธิ์ยกมา -5 วัน")).toBeInTheDocument();
-        expect(within(getCard("ลากิจ")).queryByText(/ยกมา/)).not.toBeInTheDocument();
+        expect(within(sick).getByText("หักวันที่ใช้เกินจากปีก่อน 5 วัน")).toHaveClass("text-status-danger-strong");
+        expect(within(personal).queryByText(/ปีก่อน/)).not.toBeInTheDocument();
+        expect(within(vacation).queryByText(/ปีก่อน/)).not.toBeInTheDocument();
     });
 
-    it("explains negative carry as prior over-quota usage", () => {
-        renderCards({
-            totalDays: 10,
-            carryBalanceDays: -2,
-            carryCreditDays: 0,
-            effectiveTotalDays: 8,
-            usedDays: 7,
-            remainingDays: 1,
-        });
+    it("shows the legacy credit and the yearly ceiling of vacation leave", () => {
+        const [, , vacation] = renderCards({ vacation: quota(6, 14, 0, 14) });
 
-        expect(screen.getByText("ยอดเกินสิทธิ์ยกมา -2 วัน")).toBeInTheDocument();
+        expect(within(vacation).getByText("รวมยอดสะสมเดิม 14 วัน")).toBeInTheDocument();
+        expect(within(vacation).getByText("ครบเพดาน 20 วันต่อปี")).toBeInTheDocument();
     });
 
-    it("renders negative effective entitlement without invalid progress values", () => {
-        renderCards({
-            totalDays: 10,
-            carryBalanceDays: -12,
-            carryCreditDays: 0,
-            effectiveTotalDays: -2,
-            usedDays: 0,
-            remainingDays: -2,
-        });
+    it.each([
+        ["a positive total", quota(10, 0, 12), "ลากิจเกินสิทธิ์ 2 วัน จาก 10 วัน"],
+        ["a zero total", quota(10, -10, 2), "ลากิจเกินสิทธิ์ 2 วัน หักวันที่ใช้เกินจากปีก่อน 10 วัน"],
+        ["a negative total", quota(10, -12), "ลากิจเกินสิทธิ์ 2 วัน หักวันที่ใช้เกินจากปีก่อน 12 วัน"],
+    ])("replaces the number and empties the bar when over the entitlement with %s", (_case, personalQuota, text) => {
+        const [, personal] = renderCards({ personal: personalQuota });
 
-        const progress = screen.getByRole("progressbar", {
-            name: "ใช้วันลาไปแล้ว 0 วัน โดยสิทธิรวมไม่เป็นบวก",
-        });
-        expect(progress).toHaveAttribute("aria-valuenow", "100");
-        expect(progress.firstElementChild).toHaveStyle({ width: "100%" });
-        expect(screen.getByText("วันเกินสิทธิ์")).toBeInTheDocument();
-        expect(document.body.innerHTML).not.toContain("NaN");
-    });
-
-    it("fills the secondary progress bar when usage grows from non-positive entitlement", () => {
-        renderCards({
-            totalDays: 10,
-            carryBalanceDays: -12,
-            carryCreditDays: 0,
-            effectiveTotalDays: -2,
-            usedDays: 1,
-            remainingDays: -3,
-        });
-
-        const progress = screen.getByRole("progressbar", {
-            name: "ใช้วันลาไปแล้ว 1 วัน โดยสิทธิรวมไม่เป็นบวก",
-        });
-        expect(progress).toHaveAttribute("aria-valuenow", "100");
-        expect(progress.firstElementChild).toHaveStyle({ width: "100%" });
+        expect(personal).toHaveTextContent(text);
+        expect(within(personal).getByText("เกินสิทธิ์ 2 วัน")).toHaveClass("text-status-danger-strong");
+        expect(getBar(personal)).toHaveStyle({ width: "0%" });
     });
 });
