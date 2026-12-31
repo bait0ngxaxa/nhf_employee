@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyLeaveDate, getRequestableMonths, isTooOldLeaveDate, rejectLeaveDate } from "./leave-date-selection";
+import { applyLeaveDate, clearRejectedSlot, getRequestableMonths, isTooOldLeaveDate, rejectLeaveDate } from "./leave-date-selection";
 
 // Before every date below that is not about the backdate window.
 const TODAY = "2026-01-01";
@@ -23,6 +23,35 @@ describe("applyLeaveDate", () => {
         ["end without a start becomes the start", multi("end"), "2026-12-08", "2026-12-08", "", "end"],
     ] as const)("%s", (_label, state, date, start, end, activeSlot) => {
         expect(applyLeaveDate(state, date)).toEqual({ dates: { start, end }, activeSlot });
+    });
+});
+
+describe("clearRejectedSlot", () => {
+    // The 10th is a public holiday, the 12th a Saturday and 1 December too old on the 9th.
+    it.each([
+        ["single day, public holiday", single, "2026-12-10", "", "", "start", ["2026-12-11"]],
+        ["single day, weekend", single, "2026-12-12", "", "", "start", ["2026-12-14"]],
+        ["single day, too old", single, "2026-12-01", "", "", "start", ["2026-12-02"]],
+        ["end, public holiday", multi("end", "2026-12-08", "2026-12-11"), "2026-12-10", "2026-12-08", "", "end", ["2026-12-09", "2026-12-11"]],
+        ["end, weekend", multi("end", "2026-12-08", "2026-12-11"), "2026-12-12", "2026-12-08", "", "end", ["2026-12-11", "2026-12-14"]],
+        ["start slot, public holiday", multi("start", "2026-12-08", "2026-12-15"), "2026-12-10", "", "2026-12-15", "start", ["2026-12-11"]],
+        ["start slot, weekend", multi("start", "2026-12-08", "2026-12-15"), "2026-12-12", "", "2026-12-15", "start", ["2026-12-14"]],
+        ["start slot, too old", multi("start", "2026-12-08", "2026-12-15"), "2026-12-01", "", "2026-12-15", "start", ["2026-12-02"]],
+        ["restart, public holiday", multi("end", "2026-12-14", "2026-12-15"), "2026-12-10", "", "", "start", ["2026-12-11"]],
+        ["restart, weekend", multi("end", "2026-12-14", "2026-12-15"), "2026-12-12", "", "", "start", ["2026-12-11"]],
+        ["restart, too old", multi("end", "2026-12-14", "2026-12-15"), "2026-12-01", "", "", "start", ["2026-12-02"]],
+    ] as const)("%s", (_label, state, date, start, end, activeSlot, suggestions) => {
+        const rejection = rejectLeaveDate(state, date, holidays, date === "2026-12-01" ? "2026-12-09" : TODAY);
+        if (!rejection) throw new Error("Expected a rejection");
+        const cleared = clearRejectedSlot(state, rejection);
+        expect(cleared).toEqual({ dates: { start, end }, activeSlot });
+        expect(rejection.suggestions).toEqual(suggestions);
+        // Each quick fix still sets the boundary that its label names.
+        for (const suggestion of suggestions) {
+            const fixed = applyLeaveDate({ ...cleared, isMultiDay: state.isMultiDay }, suggestion).dates;
+            expect(rejection.slot === "end" ? fixed.end : fixed.start).toBe(suggestion);
+            if (rejection.slot === "end") expect(fixed.start).toBe(start);
+        }
     });
 });
 

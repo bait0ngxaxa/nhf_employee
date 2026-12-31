@@ -19,6 +19,8 @@ import { isValidDateOnly, toDateOnlyString } from "../../../domain/business-date
 import type { HolidayReferenceEvent } from "../../../schemas/holiday-reference";
 import {
     applyLeaveDate,
+    clearRejectedSlot,
+    isTooOldLeaveDate,
     rejectLeaveDate,
     type LeaveDateDraft,
     type LeaveDateRejection,
@@ -61,6 +63,8 @@ interface UseLeaveRequestFormModelResult {
     endDateValue: string;
     draftDates: LeaveDateDraft;
     hasPendingDates: boolean;
+    /** The dates in the request can be named as the way back from a rejected day. */
+    canNameCommittedDates: boolean;
     draftDateWarning: string | null;
     /** Why the dates in the request fail validation, for example after midnight made them too old. */
     requestDateError: string | null;
@@ -312,7 +316,13 @@ export function useLeaveRequestFormModel({
         const rejected = rejectLeaveDate(state, date, publicDates);
         setHoveredDate(null);
         setRejection(rejected);
-        if (rejected) return;
+        if (rejected) {
+            // The rejection is only a message and is cleared by navigation; the draft is what blocks the review.
+            const cleared = clearRejectedSlot(state, rejected);
+            setSlot(cleared.activeSlot);
+            setDraft(cleared.dates);
+            return;
+        }
         const next = applyLeaveDate(state, date);
         setSlot(next.activeSlot);
         if (evaluateLeaveSelection(next.dates.start, next.dates.end, periodValue, publicDates).valid) commitDates(next.dates);
@@ -618,6 +628,7 @@ export function useLeaveRequestFormModel({
         endDateValue,
         draftDates,
         hasPendingDates,
+        canNameCommittedDates: isDateRangeValid && !requestDateError && !isTooOldLeaveDate(startDateValue),
         draftDateWarning,
         requestDateError,
         visibleCalendar: visible,

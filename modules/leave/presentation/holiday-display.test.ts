@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeCountedEvent, formatCalendarDate, formatShortThaiDate, formatShortThaiRange, holidayDisplayName, listWeekdayHolidays } from "./holiday-display";
+import { describeCountedEvent, formatCalendarDate, formatCompactThaiRange, formatShortThaiDate, formatShortThaiRange, holidayDisplayName, listWeekdayHolidays } from "./holiday-display";
 
 describe("reference display localization", () => {
     it("uses verified mappings and preserves unknown English and original Thai titles", () => {
@@ -16,6 +16,9 @@ describe("reference display localization", () => {
         expect(formatShortThaiDate("2026-12-06", true)).toBe("อา. 6 ธ.ค. 2569");
         expect(formatShortThaiRange("2026-12-08", "2026-12-11")).toBe("อ. 8 ธ.ค. – ศ. 11 ธ.ค. 2569");
         expect(formatShortThaiRange("2026-12-08", "2026-12-08")).toBe("อ. 8 ธ.ค. 2569");
+        expect(formatCompactThaiRange("2026-12-30", "2026-12-30")).toBe("พ. 30 ธ.ค.");
+        expect(formatCompactThaiRange("2027-01-13", "2027-01-15")).toBe("13–15 ม.ค.");
+        expect(formatCompactThaiRange("2027-01-05", "2027-02-03")).toBe("5 ม.ค. – 3 ก.พ.");
     });
     it("names each weekday public holiday once, in date order, inside the range", () => {
         const event = (date: string, name: string, classification: "public-holiday" | "observance" | "unverified" = "public-holiday") => ({ date, name, classification });

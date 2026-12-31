@@ -68,7 +68,7 @@ export function LeaveDateCalendar({ model }: { model: Model }): ReactElement {
         day.style.scrollMarginBottom = "";
     }, [rejectedDate, lastPicked]);
 
-    const inRange = (key: string): boolean => !!end && key >= start && key <= end;
+    const inRange = (key: string): boolean => !!start && !!end && key >= start && key <= end;
     const isBlocked = (key: string): boolean => !publicDates || !key.startsWith(year + "-") || publicDates.has(key) || !isWeekday(key) || isTooOldLeaveDate(key, today);
     // Only a lone start is both edges, so each day has one background and no class order to rely on.
     const hasMark = (mark: DayMark) => (date: Date): boolean => {
@@ -215,7 +215,7 @@ function HolidayDayButton(props: DayButtonProps): ReactElement {
     const { day, modifiers, children } = props;
     const items = byDate.get(dateKey(day.date)) ?? [];
     return <DayButton {...props} aria-disabled={props.disabled || modifiers.unavailable} aria-current={modifiers.today ? "date" : undefined}
-        aria-pressed={!!(modifiers.selected || modifiers.range_start)}>
+        aria-pressed={!!(modifiers.selected || modifiers.range_start || modifiers.range_end)}>
         {children}<span aria-hidden="true" className="flex h-2 items-center gap-0.5">{[...new Set(items.map((item) => item.classification))].map((classification) => <span key={classification} className={EVENT_MARK_CLASS_NAMES[classification]} />)}</span>
     </DayButton>;
 }

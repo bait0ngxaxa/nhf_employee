@@ -51,6 +51,19 @@ export function applyLeaveDate({ isMultiDay, activeSlot, dates }: LeaveDateSelec
     return { dates: { start: dates.start, end: date }, activeSlot: "end" };
 }
 
+/**
+ * Empties the slot a rejected day was meant for, so the dates stay pending until the user replaces them.
+ * A day before the start would have restarted the range, so both slots are empty then.
+ */
+export function clearRejectedSlot({ activeSlot, dates }: LeaveDateSelectionState, { slot }: LeaveDateRejection): {
+    dates: LeaveDateDraft;
+    activeSlot: LeaveDateSlot;
+} {
+    if (slot === "end") return { dates: { start: dates.start, end: "" }, activeSlot: "end" };
+    const keepsEnd = slot === "start" && activeSlot === "start";
+    return { dates: { start: "", end: keepsEnd ? dates.end : "" }, activeSlot: "start" };
+}
+
 /** Explains why a day that is too old, a weekend or a public holiday cannot be a boundary; null for a day that can. */
 export function rejectLeaveDate(
     { isMultiDay, activeSlot, dates }: LeaveDateSelectionState,
@@ -61,7 +74,7 @@ export function rejectLeaveDate(
     if (isTooOldLeaveDate(date, today)) {
         const oldest = getOldestLeaveDate(today);
         const first = isWorkingDay(oldest, publicDates) ? oldest : findWorkingDay(oldest, 1, publicDates);
-        // In the end slot only a day before the start restarts the range; a later one would become its end.
+        // In the end slot the day restarts the range, so only an earlier start can replace it.
         const isRestart = !isMultiDay || activeSlot === "start" || !dates.start || (first !== null && first < dates.start);
         return { date, slot: isMultiDay ? "start" : "single", kind: "too-old", suggestions: first && isRestart ? [first] : [] };
     }
