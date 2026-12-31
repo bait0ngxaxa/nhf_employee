@@ -2,6 +2,7 @@
 
 import { useState, type ReactElement, type ReactNode } from "react";
 
+import { ErrorState } from "@/components/ui/state";
 import { APPROVER_LEAVE_HISTORY_STATUSES } from "../../domain/constants";
 import {
     hasApprovalWarnings,
@@ -51,10 +52,20 @@ export function ManagerApprovalDashboard({
         );
     }
 
+    if (model.isFailed) {
+        return (
+            <ErrorState
+                title="โหลดรายการอนุมัติการลาไม่สำเร็จ"
+                action={{ label: "ลองใหม่", onClick: model.retry }}
+            />
+        );
+    }
+
     return (
         <div className="space-y-8">
             <ApprovalPaginatedSection
                 metadata={model.metadata?.pending}
+                isFailed={model.failedGroups.pending}
                 onPageChange={model.setPendingPage}
                 className="space-y-3"
             >
@@ -64,7 +75,13 @@ export function ManagerApprovalDashboard({
                     count={model.metadata?.pending.totalItems ?? model.pending.length}
                     tone="attention"
                 />
-                {model.canApproveAssignedRequests ? (
+                {model.failedGroups.pending ? (
+                    <ErrorState
+                        compact
+                        title="โหลดคำขอลาไม่สำเร็จ"
+                        action={{ label: "ลองใหม่", onClick: model.retry }}
+                    />
+                ) : model.canApproveAssignedRequests ? (
                     <ManagerApprovalDecisionCapabilitySession model={model}>
                         {({ onApprove, onOpenReject, dialogs }) => (
                             <>
@@ -93,6 +110,7 @@ export function ManagerApprovalDashboard({
             <div className="grid gap-8 border-t border-border-subtle pt-8 xl:grid-cols-2">
                 <ApprovalPaginatedSection
                     metadata={model.metadata?.notTakenPending}
+                isFailed={model.failedGroups.notTakenPending}
                     onPageChange={model.setNotTakenPage}
                     className="space-y-3"
                 >
@@ -102,16 +120,25 @@ export function ManagerApprovalDashboard({
                         count={model.metadata?.notTakenPending.totalItems ?? model.notTakenPending.length}
                         tone="info"
                     />
-                    <NotTakenPendingList
-                        items={model.notTakenPending}
-                        isProcessing={model.isProcessing}
-                        onConfirm={model.confirmNotTaken}
-                        canConfirmAssignedNotTaken={model.canConfirmAssignedNotTaken}
-                    />
+                    {model.failedGroups.notTakenPending ? (
+                        <ErrorState
+                            compact
+                            title="โหลดรายการแจ้งไม่ได้ใช้วันลาไม่สำเร็จ"
+                            action={{ label: "ลองใหม่", onClick: model.retry }}
+                        />
+                    ) : (
+                        <NotTakenPendingList
+                            items={model.notTakenPending}
+                            isProcessing={model.isProcessing}
+                            onConfirm={model.confirmNotTaken}
+                            canConfirmAssignedNotTaken={model.canConfirmAssignedNotTaken}
+                        />
+                    )}
                 </ApprovalPaginatedSection>
 
                 <ApprovalPaginatedSection
                     metadata={model.metadata?.cancellationPending}
+                isFailed={model.failedGroups.cancellationPending}
                     onPageChange={model.setCancellationPage}
                     className="space-y-3"
                 >
@@ -121,18 +148,27 @@ export function ManagerApprovalDashboard({
                         count={model.metadata?.cancellationPending.totalItems ?? model.cancellationPending.length}
                         tone="attention"
                     />
-                    <CancellationPendingList
-                        items={model.cancellationPending}
-                        isProcessing={model.isProcessing}
-                        onConfirm={model.confirmCancellation}
-                        onReject={model.rejectCancellation}
-                        canDecideAssignedCancellations={model.canDecideAssignedCancellations}
-                    />
+                    {model.failedGroups.cancellationPending ? (
+                        <ErrorState
+                            compact
+                            title="โหลดรายการขอยกเลิกวันลาไม่สำเร็จ"
+                            action={{ label: "ลองใหม่", onClick: model.retry }}
+                        />
+                    ) : (
+                        <CancellationPendingList
+                            items={model.cancellationPending}
+                            isProcessing={model.isProcessing}
+                            onConfirm={model.confirmCancellation}
+                            onReject={model.rejectCancellation}
+                            canDecideAssignedCancellations={model.canDecideAssignedCancellations}
+                        />
+                    )}
                 </ApprovalPaginatedSection>
             </div>
 
             <ApprovalPaginatedSection
                 metadata={model.metadata?.history}
+                isFailed={model.failedGroups.history}
                 onPageChange={model.setHistoryPage}
                 className="space-y-3 border-t border-border-subtle pt-8"
             >
@@ -159,11 +195,19 @@ export function ManagerApprovalDashboard({
                     onYearChange={model.setHistoryYear}
                     onReset={model.resetHistoryFilters}
                 />
-                <ApprovalHistoryList
-                    history={model.history}
-                    isFiltered={model.hasHistoryFilters}
-                    isRefreshing={model.isRefreshing}
-                />
+                {model.failedGroups.history ? (
+                    <ErrorState
+                        compact
+                        title="โหลดประวัติการพิจารณาไม่สำเร็จ"
+                        action={{ label: "ลองใหม่", onClick: model.retry }}
+                    />
+                ) : (
+                    <ApprovalHistoryList
+                        history={model.history}
+                        isFiltered={model.hasHistoryFilters}
+                        isRefreshing={model.isRefreshing}
+                    />
+                )}
             </ApprovalPaginatedSection>
 
         </div>

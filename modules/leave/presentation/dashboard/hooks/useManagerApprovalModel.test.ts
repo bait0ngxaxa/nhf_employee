@@ -116,6 +116,8 @@ describe("useManagerApprovalModel", () => {
             },
             isLoading: false,
             isRefreshing: false,
+            isFailed: false,
+            failedGroups: { pending: false, notTakenPending: false, cancellationPending: false, history: false },
             isError: null,
             mutate,
         });

@@ -42,6 +42,10 @@ export interface UseLeaveProfileResult {
     isLoading: boolean;
     /** Another page or filter is loading and the previous rows are still shown. */
     isRefreshing: boolean;
+    /** The current filter or page could not be loaded and there is nothing to show for it. */
+    isFailed: boolean;
+    /** False until the first load succeeds: then the quota is unknown as well. */
+    hasAnswer: boolean;
     error: unknown;
     mutate: () => Promise<unknown>;
     cancelLeave: (leaveId: string) => Promise<boolean>;
@@ -85,7 +89,7 @@ export function useLeaveProfile(
     const normalizedFilters = normalizedOptions.filters ?? {};
     const enabled = normalizedOptions.enabled !== false;
     const url = enabled ? buildLeaveProfileUrl(normalizedPage, normalizedFilters) : null;
-    const { data, error, isLoading, isRefreshing, mutate } = useBridgedLeaveQuery<LeaveProfileResponse>(url);
+    const { data, last, error, isLoading, isRefreshing, isFailed, mutate } = useBridgedLeaveQuery<LeaveProfileResponse>(url);
 
     const cancelLeave = async (leaveId: string) => {
         try {
@@ -122,11 +126,16 @@ export function useLeaveProfile(
     };
 
     return {
-        quotas: data?.quotas || [],
+        // The quota and the years to choose from do not depend on the filter or the page.
+        quotas: last?.data.quotas || [],
         history: data?.history || [],
-        metadata: data?.metadata,
+        metadata: isFailed && last?.data.metadata
+            ? { ...last.data.metadata, currentPage: normalizedPage }
+            : data?.metadata,
         isLoading,
         isRefreshing,
+        isFailed,
+        hasAnswer: last !== undefined,
         error,
         mutate,
         cancelLeave,

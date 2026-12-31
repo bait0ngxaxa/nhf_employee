@@ -63,7 +63,23 @@ describe("useLeaveApprovals between two requests", () => {
         answerNext({ success: false, error: "failed" });
 
         await waitFor(() => expect(result.current.isError).toBeInstanceOf(Error));
-        expect(result.current).toMatchObject({ ...EMPTY, isLoading: false, isRefreshing: false });
+        expect(result.current).toMatchObject({ history: [], isLoading: false, isRefreshing: false, isFailed: false });
+        expect(result.current.failedGroups).toEqual({
+            pending: false, notTakenPending: false, cancellationPending: false, history: true,
+        });
+        // The filter does not touch the waiting groups.
+        expect(result.current.pending).toEqual([{ id: "first" }]);
+    });
+
+    it("fails only the waiting group whose page was asked for", async () => {
+        const { result } = await change({ cancellationPage: 2 });
+
+        answerNext({ success: false, error: "failed" });
+
+        await waitFor(() => expect(result.current.failedGroups.cancellationPending).toBe(true));
+        expect(result.current).toMatchObject({
+            cancellationPending: [], pending: [{ id: "first" }], notTakenPending: [{ id: "first" }], history: [{ id: "first" }],
+        });
     });
 
     it("shows nothing once reading is no longer allowed", async () => {

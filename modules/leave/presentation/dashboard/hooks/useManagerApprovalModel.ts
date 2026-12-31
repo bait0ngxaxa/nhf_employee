@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
     useLeaveApprovals,
+    type LeaveApprovalGroup,
     type LeaveApprovalPaginationMetadata,
     type PendingLeave,
 } from "./useLeaveApprovals";
@@ -36,6 +37,11 @@ export interface UseManagerApprovalModelResult {
     };
     isLoading: boolean;
     isRefreshing: boolean;
+    /** The first load failed: nothing is known about any group. */
+    isFailed: boolean;
+    /** Groups whose own page or filter could not be loaded. */
+    failedGroups: Record<LeaveApprovalGroup, boolean>;
+    retry: () => void;
     isProcessing: boolean;
     setPendingPage: (page: number) => void;
     setNotTakenPage: (page: number) => void;
@@ -106,7 +112,7 @@ export function useManagerApprovalModel({
         || historyStatus
         || historyYear,
     );
-    const { pending, notTakenPending, history, cancellationPending, metadata, isLoading, isRefreshing, mutate } = useLeaveApprovals({
+    const { pending, notTakenPending, history, cancellationPending, metadata, isLoading, isRefreshing, isFailed, failedGroups, mutate } = useLeaveApprovals({
         pendingPage,
         notTakenPage,
         historyPage,
@@ -268,6 +274,9 @@ export function useManagerApprovalModel({
         metadata,
         isLoading,
         isRefreshing,
+        isFailed,
+        failedGroups,
+        retry: () => void mutate(),
         isProcessing,
         setPendingPage,
         setNotTakenPage,

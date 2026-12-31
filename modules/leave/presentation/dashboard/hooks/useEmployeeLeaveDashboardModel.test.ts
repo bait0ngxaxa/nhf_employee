@@ -114,6 +114,8 @@ describe("useEmployeeLeaveDashboardModel", () => {
             },
             isLoading: false,
             isRefreshing: false,
+        isFailed: false,
+        hasAnswer: true,
             error: null,
             mutate,
             cancelLeave,

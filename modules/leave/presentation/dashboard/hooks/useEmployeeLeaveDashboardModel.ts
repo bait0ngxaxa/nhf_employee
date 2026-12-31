@@ -29,6 +29,11 @@ export interface EmployeeLeaveDashboardModel {
     canRequestOwnNotTaken: boolean;
     isLoading: boolean;
     isRefreshing: boolean;
+    /** The current filter or page could not be loaded and there is nothing to show for it. */
+    isFailed: boolean;
+    /** False until the first load succeeds: then the quota is unknown as well. */
+    hasAnswer: boolean;
+    retry: () => void;
     quotas: LeaveQuota[];
     history: LeaveRequest[];
     metadata: LeaveProfileResponse["metadata"] | undefined;
@@ -98,6 +103,8 @@ export function useEmployeeLeaveDashboardModel(
         metadata,
         isLoading,
         isRefreshing,
+        isFailed,
+        hasAnswer,
         mutate,
         cancelLeave,
         requestApprovedCancellation,
@@ -212,6 +219,9 @@ export function useEmployeeLeaveDashboardModel(
         canRequestOwnNotTaken,
         isLoading: canReadOwnRequests && isLoading,
         isRefreshing,
+        isFailed,
+        hasAnswer,
+        retry: () => void mutate(),
         quotas,
         history,
         metadata,
