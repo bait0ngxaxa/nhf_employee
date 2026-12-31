@@ -18,6 +18,7 @@ import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
 import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { cn } from "@/lib/ui/utils";
+import { ALL_LEAVE_STATUSES } from "../../domain/constants";
 import type { LeaveHistoryFilters } from "../../application/queries/history-filters";
 import type { EmployeeLeaveAction, LiffEmployeeLeaveRequest, LiffLeaveProfileResponse, LeaveStatusValue, LeaveTypeValue } from "../types";
 
@@ -27,6 +28,7 @@ import {
     getLeavePeriodLabel,
     getLeaveTypeLabel,
 } from "./leave-format";
+import { formatBuddhistYear } from "../holiday-display";
 import { getLeaveRequestStatusMeta } from "../status-meta";
 
 interface LiffLeaveHistoryProps {
@@ -310,13 +312,10 @@ function LeaveFilterSheet({
                         }))}
                         options={[
                             ["", "ทุกสถานะ"],
-                            ["PENDING", "รออนุมัติ"],
-                            ["APPROVED", "อนุมัติแล้ว"],
-                            ["REJECTED", "ไม่อนุมัติ"],
-                            ["CANCELLED", "ยกเลิกแล้ว"],
-                            ["NOT_TAKEN", "ไม่ได้ใช้วันลา"],
-                            ["CANCELLATION_REQUESTED", "รอยืนยันยกเลิก"],
-                            ["CANCELLED_AFTER_APPROVAL", "ยกเลิกหลังอนุมัติ"],
+                            ...ALL_LEAVE_STATUSES.map((status) => [
+                                status,
+                                getLeaveRequestStatusMeta(status).label,
+                            ] as const),
                         ]}
                     />
                     <FilterSelect
@@ -329,7 +328,7 @@ function LeaveFilterSheet({
                         }))}
                         options={[
                             ["", "ทุกปี"],
-                            ...years.map((year) => [String(year), String(year)] as const),
+                            ...years.map((year) => [String(year), formatBuddhistYear(year)] as const),
                         ]}
                     />
                 </SheetScrollArea>

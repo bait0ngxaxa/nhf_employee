@@ -12,7 +12,9 @@ import type { ReactElement } from "react";
 
 import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { VACATION_APPROVAL_NOTICE } from "../../domain/vacation-approval-notice";
+import { ALL_LEAVE_STATUSES } from "../../domain/constants";
 import type { LeavePresentationCapabilities } from "../../application/types";
+import { getLeaveRequestStatusMeta } from "../status-meta";
 import type { LiffEmployeeLeaveRequest, LiffLeaveApprovalsResponse, LiffLeaveProfileResponse, LiffLeaveQuotaSummary, LiffLeaveRequestDetail as LiffLeaveRequestDetailData } from "../types";
 
 const QUOTAS: LiffLeaveQuotaSummary[] = [
@@ -232,6 +234,35 @@ describe("LIFF Leave mobile components", () => {
         expect(onApplyFilters).not.toHaveBeenCalled();
         fireEvent.click(screen.getByRole("button", { name: "แสดงผล" }));
         expect(onApplyFilters).toHaveBeenCalledWith({});
+    });
+
+    it("names the statuses like the badge and shows Buddhist-era years but sends the Gregorian one", () => {
+        const onApplyFilters = vi.fn();
+        render(
+            <LiffLeaveHistory
+                profile={{ ...PROFILE, metadata: { ...PROFILE.metadata, availableYears: [2027] } }}
+                filters={{}}
+                isLoading={false}
+                onApplyFilters={onApplyFilters}
+                onPageChange={vi.fn()}
+                onOpenDetail={vi.fn()}
+                onAction={vi.fn()}
+            />,
+        );
+        fireEvent.click(screen.getByRole("button", { name: "ตัวกรอง" }));
+
+        const statusOptions = within(screen.getByLabelText("สถานะ")).getAllByRole("option");
+        expect(statusOptions.map((option) => option.textContent)).toEqual([
+            "ทุกสถานะ",
+            ...ALL_LEAVE_STATUSES.map((status) => getLeaveRequestStatusMeta(status).label),
+        ]);
+
+        const year = screen.getByLabelText("ปี");
+        expect(within(year).queryByRole("option", { name: "2027" })).not.toBeInTheDocument();
+        fireEvent.change(year, { target: { value: "2027" } });
+        expect(within(year).getByRole("option", { name: "2570", selected: true })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "แสดงผล" }));
+        expect(onApplyFilters).toHaveBeenCalledWith({ year: 2027 });
     });
 
     it("treats an empty approver queue as a healthy completed state", () => {

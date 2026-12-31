@@ -16,7 +16,7 @@ const LEAVE_STATUS_META: Record<string, RequestStatusMeta> = {
         icon: CheckCircle2,
     },
     REJECTED: {
-        label: "ปฏิเสธ",
+        label: "ไม่อนุมัติ",
         colorClass: "bg-status-danger-surface text-status-danger-strong border-status-danger-border hover:bg-status-danger-surface-strong",
         iconClass: "text-status-danger-icon",
         icon: XCircle,

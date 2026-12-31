@@ -18,6 +18,7 @@ import {
 import { ALL_LEAVE_TYPES } from "../../../domain/constants";
 import { LEAVE_HISTORY_QUERY_MAX_LENGTH } from "../../../application/queries/history-filters";
 import { getLeaveTypeLabel } from "../../../application/notifications/notification-format";
+import { formatBuddhistYear } from "../../holiday-display";
 import { getLeaveRequestStatusMeta } from "../../status-meta";
 
 const ALL_FILTER_VALUE = "__ALL__";
@@ -220,8 +221,4 @@ function isOptionValue<T extends string>(
 
 function isYearOption(value: string, options: readonly number[]): boolean {
     return options.some((option) => String(option) === value);
-}
-
-function formatBuddhistYear(year: number): string {
-    return String(year + 543);
 }

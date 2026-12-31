@@ -39,6 +39,10 @@ export function formatCalendarDate(date: string, monthOnly = false): string {
 /** Weekday abbreviations, Sunday first. Intl spells Thursday "พฤหัส", so they are fixed here. */
 export const THAI_WEEKDAYS = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"] as const;
 
+export function formatBuddhistYear(year: number): string {
+    return String(year + 543);
+}
+
 const SHORT_DATE_FORMAT = new Intl.DateTimeFormat("th-TH", {
     day: "numeric", month: "short", timeZone: "Asia/Bangkok",
 });
@@ -46,7 +50,7 @@ const SHORT_DATE_FORMAT = new Intl.DateTimeFormat("th-TH", {
 /** "พฤ. 10 ธ.ค." or, with the Buddhist-era year, "พฤ. 10 ธ.ค. 2569". */
 export function formatShortThaiDate(date: string, withYear = false): string {
     const short = `${THAI_WEEKDAYS[getBusinessDayOfWeek(date)]}. ${SHORT_DATE_FORMAT.format(new Date(`${date}T12:00:00+07:00`))}`;
-    return withYear ? `${short} ${Number(date.slice(0, 4)) + 543}` : short;
+    return withYear ? `${short} ${formatBuddhistYear(Number(date.slice(0, 4)))}` : short;
 }
 
 export function formatShortThaiRange(start: string, end: string): string {
