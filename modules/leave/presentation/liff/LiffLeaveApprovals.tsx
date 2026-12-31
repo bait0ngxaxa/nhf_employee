@@ -15,6 +15,7 @@ import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { cn } from "@/lib/ui/utils";
 import { VACATION_APPROVAL_NOTICE, needsVacationApprovalNotice } from "../../domain/vacation-approval-notice";
+import { getApprovalReason, type ApprovalRequestKind } from "../approval-request";
 import type { ApproverLeaveAction, LiffLeaveApprovalItem, LiffLeaveApprovalsResponse, LeavePaginationMetadata } from "../types";
 
 import {
@@ -24,6 +25,14 @@ import {
     getLeaveTypeLabel,
 } from "./leave-format";
 
+type ApprovalCategory = "pending" | "notTakenPending" | "cancellationPending";
+
+const REQUEST_KIND: Record<ApprovalCategory, ApprovalRequestKind> = {
+    pending: "LEAVE",
+    notTakenPending: "NOT_TAKEN",
+    cancellationPending: "CANCELLATION",
+};
+
 interface LiffLeaveApprovalsProps {
     approvals: LiffLeaveApprovalsResponse;
     isLoading: boolean;
@@ -31,7 +40,7 @@ interface LiffLeaveApprovalsProps {
     onAction: (action: ApproverLeaveAction, request: LiffLeaveApprovalItem) => void;
     canUseAction?: (action: ApproverLeaveAction) => boolean;
     onPageChange: (
-        category: "pending" | "notTakenPending" | "cancellationPending",
+        category: ApprovalCategory,
         page: number,
     ) => void;
 }
@@ -123,7 +132,7 @@ function ApprovalSection({
     items: LiffLeaveApprovalItem[];
     metadata: LeavePaginationMetadata;
     disabled: boolean;
-    category: "pending" | "notTakenPending" | "cancellationPending";
+    category: ApprovalCategory;
     onOpenDetail: (requestId: string) => void;
     onAction: (action: ApproverLeaveAction, request: LiffLeaveApprovalItem) => void;
     onPageChange: LiffLeaveApprovalsProps["onPageChange"];
@@ -161,6 +170,7 @@ function ApprovalSection({
                     <ApprovalCard
                         key={item.id}
                         item={item}
+                        kind={REQUEST_KIND[category]}
                         disabled={disabled}
                         onOpenDetail={onOpenDetail}
                         onAction={onAction}
@@ -201,12 +211,14 @@ function ApprovalSection({
 
 function ApprovalCard({
     item,
+    kind,
     disabled,
     onOpenDetail,
     onAction,
     canUseAction,
 }: {
     item: LiffLeaveApprovalItem;
+    kind: ApprovalRequestKind;
     disabled: boolean;
     onOpenDetail: (requestId: string) => void;
     onAction: (action: ApproverLeaveAction, request: LiffLeaveApprovalItem) => void;
@@ -238,7 +250,7 @@ function ApprovalCard({
                 <LeaveStoredDurationExplanation {...item} />
             </div>
             <p className="mt-3 line-clamp-3 break-words text-sm leading-6 text-content-body">
-                {item.reason}
+                {getApprovalReason(kind, item)}
             </p>
             {item.status === "PENDING" && needsVacationApprovalNotice(item.leaveType) ? (
                 <div className="mt-3 flex items-start gap-2 border-y border-status-warning-border bg-status-warning-surface px-3 py-2 text-xs font-medium leading-5 text-status-warning-strong">

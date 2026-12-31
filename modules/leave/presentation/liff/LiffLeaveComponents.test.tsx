@@ -764,6 +764,40 @@ describe("vacation approval notice", () => {
     });
 });
 
+it.each([
+    ["pending", {}, "พักรักษาตัวตามคำแนะนำแพทย์"],
+    ["cancellationPending", { cancellationReason: "เลื่อนการเดินทาง" }, "เหตุผลที่ขอยกเลิก: เลื่อนการเดินทาง"],
+    ["cancellationPending", { cancellationReason: null }, "ไม่ได้ระบุเหตุผลที่ขอยกเลิก"],
+    ["notTakenPending", { notTakenReason: "มาทำงานตามปกติ" }, "มาทำงานตามปกติ"],
+] as const)("shows the approver the reason of the request that waits in %s: %o", (category, request, expected) => {
+    const item = {
+        ...HISTORY_ITEM,
+        ...request,
+        employee: { firstName: "พนักงาน", lastName: "ทดสอบ", nickname: null, position: "เจ้าหน้าที่", dept: null },
+        availableActions: [],
+    };
+    render(
+        <LiffLeaveApprovals
+            approvals={{
+                ...EMPTY_APPROVALS,
+                [category]: [item],
+                metadata: {
+                    ...EMPTY_APPROVALS.metadata,
+                    [category]: { currentPage: 1, totalPages: 1, totalItems: 1, itemsPerPage: 10 },
+                },
+                hasActionableWork: true,
+            }}
+            isLoading={false}
+            onOpenDetail={vi.fn()}
+            onAction={vi.fn()}
+            onPageChange={vi.fn()}
+        />,
+    );
+
+    expect(screen.getByText(expected)).toBeInTheDocument();
+    if (category !== "pending") expect(screen.queryByText(HISTORY_ITEM.reason)).not.toBeInTheDocument();
+});
+
 describe("LIFF Leave pagination scroll", () => {
     const APPROVAL_ITEM = {
         ...HISTORY_ITEM,
