@@ -31,6 +31,11 @@ export function formatReportDays(days: number): string {
     return days.toLocaleString("th-TH", { maximumFractionDigits: 2, minimumFractionDigits: 0 });
 }
 
+/** Names the employees that the organization view leaves out; empty when there are none, and for the assigned view. */
+export function formatUnassignedNote(count: number | null): string {
+    return count ? `ไม่รวม ${count.toLocaleString("th-TH")} คนที่ยังไม่กำหนดผู้อนุมัติ` : "";
+}
+
 export function formatMonthRange(fromMonth: number, toMonth: number): string {
     const from = THAI_MONTHS_SHORT[fromMonth - 1] ?? String(fromMonth);
     const to = THAI_MONTHS_SHORT[toMonth - 1] ?? String(toMonth);

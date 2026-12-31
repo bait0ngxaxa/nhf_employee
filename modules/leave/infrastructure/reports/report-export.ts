@@ -9,6 +9,7 @@ import type { LeaveReportView } from "@/modules/leave/domain/analytics-response"
 import { createLeaveReportWorkbook } from "./report-workbook";
 import { assertLeaveReportRowLimit, readLeaveReportYears } from "./analytics-query";
 import {
+    countUnassignedEmployees,
     createBalancePopulationWhere,
     createReportRequestWhere,
     LEAVE_REPORT_EMPLOYEE_IDENTITY_SELECT,
@@ -29,6 +30,8 @@ export type LeaveReportExportMeta = {
     toMonth: number;
     requestCount: number;
     employeeCount: number;
+    /** ACTIVE employees left out because they have no approver; null for the assigned view. */
+    unassignedCount: number | null;
     maxRows: number;
     /** Filter options for the export form, same as the dashboard. */
     options: {
@@ -111,6 +114,7 @@ export async function getLeaveReportExportMeta(scope: LeaveReportScope): Promise
     return prisma.$transaction(async (tx) => {
         const requestCount = await tx.leaveRequest.count({ where: createReportRequestWhere(scope) });
         const employeeCount = await tx.employee.count({ where: createBalancePopulationWhere(scope) });
+        const unassignedCount = await countUnassignedEmployees(tx, scope);
         const years = await readLeaveReportYears(tx, scope);
         const departments = scope.view === "organization"
             ? await tx.department.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } })
@@ -122,6 +126,7 @@ export async function getLeaveReportExportMeta(scope: LeaveReportScope): Promise
             toMonth: scope.filters.toMonth,
             requestCount,
             employeeCount,
+            unassignedCount,
             maxRows: EXPORT_LIMITS.leave.maxRows,
             options: { years, departments },
         };

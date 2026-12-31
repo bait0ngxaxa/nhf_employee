@@ -56,6 +56,14 @@ describe("leave report workbook", () => {
         expect(values).toEqual(expect.arrayContaining(["ใช่", "ไม่ใช่"]));
     });
 
+    it("says that the summary holds only employees with an approver, for the organization view only", async () => {
+        const text = "เฉพาะพนักงานปัจจุบันที่มีผู้อนุมัติ";
+        const organization = await roundTrip(createLeaveReportWorkbook(workbookInput({ view: "organization" })));
+        const summary = organization.getWorksheet(LEAVE_REPORT_SHEET_NAMES.summary);
+        expect(String(summary?.getRow(summary.rowCount).getCell(1).value)).toContain(text);
+        expect(allText(await roundTrip(createLeaveReportWorkbook(workbookInput())))).not.toContain(text);
+    });
+
     it("limits monthly columns to the selected range", async () => {
         const workbook = await roundTrip(createLeaveReportWorkbook(workbookInput({ fromMonth: 5, toMonth: 6 })));
         expect(headers(workbook.getWorksheet(LEAVE_REPORT_SHEET_NAMES.monthly))).toEqual(["ชื่อ-นามสกุล", "แผนก", "ประเภทการลา", "พ.ค.", "มิ.ย.", "รวม"]);

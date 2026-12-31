@@ -193,6 +193,7 @@ const META = {
     toMonth: 12,
     requestCount: 5,
     employeeCount: 2,
+    unassignedCount: null,
     maxRows: 3000,
     options: { years: [2031], departments: [] },
 };

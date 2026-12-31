@@ -21,6 +21,7 @@ function meta(overrides: Partial<LeaveExportMetaResponse> = {}): LeaveExportMeta
         fromMonth: 1,
         toMonth: 12,
         employeeCount: 2,
+        unassignedCount: null,
         requestCount: 5,
         maxRows: 3000,
         options: { years: [2031, 2030], departments: [{ id: 3, name: "การเงิน" }] },
@@ -106,6 +107,16 @@ describe("LeaveReportExportPanel", () => {
         await waitFor(() => expect(lastFilters(fetchLeaveExportMeta).view).toBe("organization"));
         expect(screen.queryByRole("radiogroup", { name: "ขอบเขตรายงาน" })).not.toBeInTheDocument();
         await waitFor(() => expect(screen.getByLabelText("แผนก")).toHaveTextContent("การเงิน"));
+    });
+
+    it.each([
+        ["organization", 2, "พนักงาน 4 คน (ไม่รวม 2 คนที่ยังไม่กำหนดผู้อนุมัติ) / คำขอ 5 รายการ"],
+        ["organization", 0, "พนักงาน 4 คน / คำขอ 5 รายการ"],
+        ["assigned", null, "พนักงาน 4 คน / คำขอ 5 รายการ"],
+    ] as const)("names the excluded employees after the employee count (%s, %s)", async (view, unassignedCount, text) => {
+        vi.mocked(fetchLeaveExportMeta).mockResolvedValue(meta({ view, employeeCount: 4, unassignedCount }));
+        render(<LeaveReportExportPanel availability={{ assigned: view === "assigned", organization: view === "organization" }} />);
+        expect(await screen.findByText(text)).toBeInTheDocument();
     });
 
     it("defaults ALL holders who are also approvers to the organization view with a department filter and lets them switch", async () => {

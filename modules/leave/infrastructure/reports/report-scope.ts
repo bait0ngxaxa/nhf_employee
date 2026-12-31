@@ -57,16 +57,35 @@ export function createReportRequestWhere(
 
 /**
  * Balance population: ASSIGNED = current ACTIVE team (managerId = actor);
- * ALL = every ACTIVE employee, optionally one department.
+ * ALL = every ACTIVE employee with an approver, optionally one department. Without an
+ * approver an employee cannot submit leave. The approver may be inactive: such an
+ * employee uses the system and stays visible.
  */
 export function createBalancePopulationWhere(scope: LeaveReportScope): Prisma.EmployeeWhereInput {
-    const active = { status: EmployeeStatus.ACTIVE, deletedAt: null };
     if (scope.view === "assigned") {
-        return { ...active, managerId: scope.actorEmployeeId };
+        return { ...ACTIVE_EMPLOYEE_WHERE, managerId: scope.actorEmployeeId };
     }
-    return scope.filters.departmentId === undefined
-        ? active
-        : { ...active, departmentId: scope.filters.departmentId };
+    return { ...createOrganizationEmployeeWhere(scope), managerId: { not: null } };
+}
+
+/**
+ * ACTIVE employees in the same filter that the organization view leaves out because they
+ * have no approver, so the reports can say so. Null for the assigned view.
+ */
+export async function countUnassignedEmployees(
+    tx: Prisma.TransactionClient,
+    scope: LeaveReportScope,
+): Promise<number | null> {
+    if (scope.view === "assigned") return null;
+    return tx.employee.count({ where: { ...createOrganizationEmployeeWhere(scope), managerId: null } });
+}
+
+const ACTIVE_EMPLOYEE_WHERE = { status: EmployeeStatus.ACTIVE, deletedAt: null } as const;
+
+function createOrganizationEmployeeWhere({ filters }: LeaveReportScope): Prisma.EmployeeWhereInput {
+    return filters.departmentId === undefined
+        ? ACTIVE_EMPLOYEE_WHERE
+        : { ...ACTIVE_EMPLOYEE_WHERE, departmentId: filters.departmentId };
 }
 
 export interface LeaveReportEmployeeIdentity {

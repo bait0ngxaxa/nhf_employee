@@ -21,7 +21,7 @@ import {
     readLeaveReportFilterForm,
     withoutDepartment,
 } from "./LeaveReportFilters";
-import { formatMonthRange, LEAVE_REPORT_VIEW_LABELS } from "./leaveReportLabels";
+import { formatMonthRange, formatUnassignedNote, LEAVE_REPORT_VIEW_LABELS } from "./leaveReportLabels";
 
 const VIEW_DESCRIPTION: Record<LeaveReportView, string> = {
     assigned: "คำขอที่ยื่นถึงคุณในฐานะผู้อนุมัติ พร้อมยอดคงเหลือของสมาชิกทีมปัจจุบัน ชีตรายละเอียดคำขอมีข้อความเหตุผลการลา",
@@ -41,6 +41,11 @@ function exportState(meta: LeaveExportMetaResponse | null, isLoading: boolean, i
     if (meta.employeeCount === 0 && meta.requestCount === 0) return "ไม่มีข้อมูลในขอบเขตนี้";
     if (meta.requestCount > meta.maxRows) return `เกิน ${meta.maxRows.toLocaleString("th-TH")} รายการ`;
     return "พร้อมดาวน์โหลด";
+}
+
+function describeEmployees(meta: LeaveExportMetaResponse | null): string {
+    const excluded = formatUnassignedNote(meta?.unassignedCount ?? null);
+    return `พนักงาน ${meta?.employeeCount ?? 0} คน${excluded ? ` (${excluded})` : ""}`;
 }
 
 export function LeaveReportExportPanel({ availability }: { availability: LeaveReportScopeAvailability }): ReactElement {
@@ -118,7 +123,7 @@ export function LeaveReportExportPanel({ availability }: { availability: LeaveRe
             }
             await downloadLeaveExportFile(new URLSearchParams(query));
             toast.info("เริ่มดาวน์โหลดไฟล์ Excel แล้ว", {
-                description: `พนักงาน ${latest.employeeCount} คน / คำขอ ${latest.requestCount} รายการ (ปี ${latest.year})`,
+                description: `${describeEmployees(latest)} / คำขอ ${latest.requestCount} รายการ (ปี ${latest.year})`,
             });
         } catch (error) {
             toast.error("เกิดข้อผิดพลาดในการดาวน์โหลด", {
@@ -135,7 +140,7 @@ export function LeaveReportExportPanel({ availability }: { availability: LeaveRe
     const toMonth = Number(params.get("toMonth") ?? 12);
     const stats: readonly { label: string; value: string }[] = [
         { label: "ขอบเขต", value: `${LEAVE_REPORT_VIEW_LABELS[view]} · ปี ${params.get("year") ?? "-"} · ${formatMonthRange(fromMonth, toMonth)}${leaveType ? ` · ${getLeaveTypeLabel(leaveType)}` : ""}` },
-        { label: "ข้อมูลรายงาน", value: isLoadingMeta ? "กำลังโหลด..." : `พนักงาน ${meta?.employeeCount ?? 0} คน / คำขอ ${meta?.requestCount ?? 0} รายการ` },
+        { label: "ข้อมูลรายงาน", value: isLoadingMeta ? "กำลังโหลด..." : `${describeEmployees(meta)} / คำขอ ${meta?.requestCount ?? 0} รายการ` },
         { label: "สถานะการส่งออก", value: exportState(meta, isLoadingMeta, isExporting) },
     ];
 

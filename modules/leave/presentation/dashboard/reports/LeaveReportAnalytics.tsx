@@ -30,6 +30,7 @@ import {
 import {
     formatMonthRange,
     formatReportDays,
+    formatUnassignedNote,
     LEAVE_REPORT_VIEW_LABELS,
 } from "./leaveReportLabels";
 
@@ -39,7 +40,12 @@ export function getDefaultLeaveReportView(availability: LeaveReportScopeAvailabi
 
 function KpiGrid({ data }: { data: LeaveAnalyticsResponse }): ReactElement {
     const { kpis } = data;
-    const pastMembers = data.view === "assigned" ? "คนที่ย้ายออกจากทีมแล้ว" : "คนที่พ้นสภาพพนักงานแล้ว";
+    const isAssigned = data.view === "assigned";
+    const averageNote = [
+        `ตัวหารคือ${isAssigned ? "พนักงานที่ทำงานอยู่ปัจจุบัน" : "พนักงานปัจจุบันที่มีผู้อนุมัติ"} ${kpis.headcount.toLocaleString("th-TH")} คน`,
+        formatUnassignedNote(kpis.unassignedCount),
+        `ส่วนวันลาที่ใช้รวมวันลาของ${isAssigned ? "คนที่ย้ายออกจากทีมแล้ว" : "คนที่พ้นสภาพพนักงานแล้วหรือไม่มีผู้อนุมัติแล้ว"}ด้วย`,
+    ].filter(Boolean).join(" ");
     const items: readonly { label: string; formula?: string; value: string; note: string }[] = [
         { label: "วันลาที่ใช้", value: `${formatReportDays(kpis.usedDays)} วัน`, note: "อนุมัติแล้วและรอยืนยันยกเลิก เฉพาะวันที่อยู่ในช่วงเดือนที่เลือก" },
         { label: "พนักงานที่ลา", value: `${kpis.employeesOnLeave.toLocaleString("th-TH")} คน`, note: "มีวันลาที่ใช้มากกว่า 0 ในช่วงที่เลือก" },
@@ -47,7 +53,7 @@ function KpiGrid({ data }: { data: LeaveAnalyticsResponse }): ReactElement {
             label: "เฉลี่ยต่อคน",
             formula: "วันลาที่ใช้ ÷ จำนวนพนักงานปัจจุบันในมุมมองนี้",
             value: `${formatReportDays(kpis.averageDaysPerEmployee)} วัน`,
-            note: `ตัวหารคือพนักงานที่ทำงานอยู่ปัจจุบัน ${kpis.headcount.toLocaleString("th-TH")} คน ส่วนวันลาที่ใช้รวมวันลาของ${pastMembers}ด้วย`,
+            note: averageNote,
         },
         { label: "รออนุมัติ", value: `${kpis.pendingCount.toLocaleString("th-TH")} คำขอ`, note: `${formatReportDays(kpis.pendingDays)} วันในช่วงที่เลือก` },
         { label: "ไม่อนุมัติ / ยกเลิก", value: `${kpis.inactiveCount.toLocaleString("th-TH")} คำขอ`, note: "ไม่อนุมัติ ยกเลิก และยกเลิกหลังอนุมัติ" },
