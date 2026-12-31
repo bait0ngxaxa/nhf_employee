@@ -59,8 +59,10 @@ export interface LeaveAnalyticsResponse {
     readonly kpis: {
         readonly usedDays: number;
         readonly employeesOnLeave: number;
-        /** Current ACTIVE headcount of the view, not a historical headcount. */
+        /** Current ACTIVE headcount of the view, not a historical headcount. Organization: only employees with an approver. */
         readonly headcount: number;
+        /** ACTIVE employees left out because they have no approver; null for the assigned view. */
+        readonly unassignedCount: number | null;
         readonly averageDaysPerEmployee: number;
         readonly pendingCount: number;
         readonly pendingDays: number;

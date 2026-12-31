@@ -38,6 +38,7 @@ function response(overrides: Partial<LeaveAnalyticsResponse> = {}): LeaveAnalyti
             usedDays: 7.5,
             employeesOnLeave: 3,
             headcount: 2,
+            unassignedCount: null,
             averageDaysPerEmployee: 3.75,
             pendingCount: 1,
             pendingDays: 1,
@@ -154,6 +155,19 @@ describe("Leave report analytics overview", () => {
         const average = screen.getByText("เฉลี่ยต่อคน").closest("div");
         expect(average).toHaveTextContent("(วันลาที่ใช้ ÷ จำนวนพนักงานปัจจุบันในมุมมองนี้)");
         expect(average).toHaveTextContent("ตัวหารคือพนักงานที่ทำงานอยู่ปัจจุบัน 2 คน ส่วนวันลาที่ใช้รวมวันลาของคนที่ย้ายออกจากทีมแล้วด้วย");
+        expect(average).not.toHaveTextContent("ยังไม่กำหนดผู้อนุมัติ");
+    });
+
+    it.each([
+        [1234, "ตัวหารคือพนักงานปัจจุบันที่มีผู้อนุมัติ 4 คน ไม่รวม 1,234 คนที่ยังไม่กำหนดผู้อนุมัติ ส่วนวันลาที่ใช้"],
+        [0, "ตัวหารคือพนักงานปัจจุบันที่มีผู้อนุมัติ 4 คน ส่วนวันลาที่ใช้"],
+    ])("says who the organization average leaves out (%i without an approver)", (unassignedCount, note) => {
+        mocks.query.mockReturnValue({
+            data: response({ view: "organization", departments: [], kpis: { ...response().kpis, headcount: 4, unassignedCount } }),
+            isLoading: false, isValidating: false, mutate: mocks.mutate,
+        });
+        render(<LeaveReportAnalytics availability={{ assigned: false, organization: true }} />);
+        expect(screen.getByText("เฉลี่ยต่อคน").closest("div")).toHaveTextContent(note);
     });
 
     it("(e) defaults an ALL holder who is also an approver to the organization view and switches views, dropping the department filter", () => {

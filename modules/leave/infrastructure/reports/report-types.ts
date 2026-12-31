@@ -70,7 +70,7 @@ export type LeaveReportWorkbookInput = {
     year: number;
     fromMonth: number;
     toMonth: number;
-    /** The view's balance population (ASSIGNED: current active team; ALL: active employees). */
+    /** The view's balance population (ASSIGNED: current active team; ALL: active employees with an approver). */
     balancePopulation: readonly LeaveExportBalanceEmployee[];
     /** The view's request population in the period. */
     requests: readonly LeaveExportRequest[];

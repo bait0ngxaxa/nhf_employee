@@ -33,6 +33,7 @@ export interface LeaveExportMetaResponse {
     fromMonth: number;
     toMonth: number;
     employeeCount: number;
+    unassignedCount: number | null;
     requestCount: number;
     maxRows: number;
     options: {

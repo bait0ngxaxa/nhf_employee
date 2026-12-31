@@ -32,7 +32,7 @@ export function createLeaveReportWorkbook(input: LeaveReportWorkbookInput): Exce
 
     workbook.creator = "NHF Employee";
     workbook.created = new Date();
-    addSummarySheet(workbook, rows.summaryRows, input.year);
+    addSummarySheet(workbook, rows.summaryRows, input);
     addMonthlySheet(workbook, rows.monthlyRows, input);
     addDetailSheet(workbook, rows.detailRows, input.view);
     // Added only when a reported employee has a legacy carry credit (ADR 0004).
@@ -60,7 +60,11 @@ function applyNumberFormat(sheet: ExcelJS.Worksheet): void {
     });
 }
 
-function addSummarySheet(workbook: ExcelJS.Workbook, rows: LeaveSummaryRow[], year: number): void {
+function addSummarySheet(
+    workbook: ExcelJS.Workbook,
+    rows: LeaveSummaryRow[],
+    { view, year }: Pick<LeaveReportWorkbookInput, "view" | "year">,
+): void {
     const sheet = workbook.addWorksheet(LEAVE_REPORT_SHEET_NAMES.summary);
     sheet.columns = getSummaryColumns();
     sheet.addRows(rows.map((row) => ({ ...row, latestApprovedDate: row.latestApprovedDate ?? "-" })));
@@ -69,7 +73,8 @@ function addSummarySheet(workbook: ExcelJS.Workbook, rows: LeaveSummaryRow[], ye
     totalRow.font = { name: "Arial", bold: true };
     totalRow.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFE0F2FE" } };
 
-    const note = `สิทธิรวม ใช้ไป และคงเหลือเป็นยอดทั้งปีการลา ${year} ของพนักงานที่ยังทำงานอยู่ ไม่ขึ้นกับช่วงเดือนหรือประเภทการลาที่เลือก ส่วนจำนวนคำขอ วันรออนุมัติ และวันเกินสิทธิ์นับจากคำขอในช่วงที่เลือก`;
+    const population = view === "organization" ? "ตารางนี้มีเฉพาะพนักงานปัจจุบันที่มีผู้อนุมัติ " : "";
+    const note = `${population}สิทธิรวม ใช้ไป และคงเหลือเป็นยอดทั้งปีการลา ${year} ของพนักงานที่ยังทำงานอยู่ ไม่ขึ้นกับช่วงเดือนหรือประเภทการลาที่เลือก ส่วนจำนวนคำขอ วันรออนุมัติ และวันเกินสิทธิ์นับจากคำขอในช่วงที่เลือก`;
     sheet.getCell("D1").note = note;
     sheet.addRow([]);
     const noteRow = sheet.addRow([`หมายเหตุ: ${note}`]);

@@ -193,6 +193,7 @@ describe.sequential("Leave report analytics with real MySQL", () => {
             usedDays: 7.5,
             employeesOnLeave: 3,
             headcount: 2,
+            unassignedCount: null,
             // 7.5 days over the two current team members.
             averageDaysPerEmployee: 3.75,
             pendingCount: 1,
@@ -237,13 +238,88 @@ describe.sequential("Leave report analytics with real MySQL", () => {
         );
 
         expect(result.kpis.usedDays).toBe(9.5);
-        // ACTIVE employees only: two approvers, two members, ex-member and other member.
-        expect(result.kpis.headcount).toBe(6);
+        // ACTIVE employees with an approver: two members, ex-member and other member. The two
+        // approvers have none of their own.
+        expect(result.kpis).toMatchObject({ headcount: 4, unassignedCount: 2, averageDaysPerEmployee: 2.38 });
+        expect(result.balances.map(({ employeeId }) => employeeId).sort()).toEqual(
+            [fixture.member1, fixture.member2, fixture.exMember, fixture.otherMember].sort(),
+        );
+        expect(result.kpis.vacationRemainingDays).toBe(
+            result.balances.reduce((sum, row) => sum + row.balances.VACATION.remainingDays, 0),
+        );
         expect(result.departments).toEqual([{ departmentId: fixture.departmentId, name: DEPARTMENT_NAME, days: 9.5 }]);
         expect(result.typeShare.find(({ leaveType }) => leaveType === "SICK")?.days).toBe(1);
         expect(result.options.departments).toEqual(
             expect.arrayContaining([{ id: fixture.departmentId, name: DEPARTMENT_NAME }]),
         );
+    });
+
+    it("keeps the history of an employee whose approver was removed, outside the headcount and the balances", async () => {
+        await prisma.employee.update({ where: { id: fixture.otherMember }, data: { managerId: null } });
+
+        const result = await readLeaveAnalytics(
+            query({ view: "organization", departmentId: fixture.departmentId, employeeId: fixture.otherMember }),
+            fixture.approverA,
+        );
+
+        expect(result.kpis).toMatchObject({ usedDays: 9.5, employeesOnLeave: 4, headcount: 3, unassignedCount: 3 });
+        expect(result.topEmployees.map(({ employeeId, days }) => [employeeId, days])).toContainEqual([fixture.otherMember, 2]);
+        expect(result.balances.map(({ employeeId }) => employeeId)).not.toContain(fixture.otherMember);
+        expect(result.detail?.total).toBe(2);
+        expect(result.detail?.balances?.VACATION.usedDays).toBe(1);
+    });
+
+    it("keeps an employee whose approver is no longer active", async () => {
+        await prisma.employee.update({ where: { id: fixture.approverB }, data: { status: "INACTIVE" } });
+
+        const result = await readLeaveAnalytics(
+            query({ view: "organization", departmentId: fixture.departmentId }),
+            fixture.approverA,
+        );
+
+        expect(result.kpis).toMatchObject({ headcount: 4, unassignedCount: 1 });
+        expect(result.balances.map(({ employeeId }) => employeeId)).toContain(fixture.otherMember);
+    });
+
+    it("counts the same employees in the dashboard, the export metadata and the balance sheets", async () => {
+        // One approver without an approver of their own has leave and a legacy credit.
+        await createRequest({ employeeId: fixture.approverB, approverId: fixture.approverA, leaveType: "VACATION", status: "APPROVED", startDate: "2031-08-05", durationHalfDays: 2 });
+        await prisma.leaveCarryCredit.createMany({
+            data: [fixture.approverB, fixture.member1].map((employeeId) => ({
+                employeeId, leaveType: "VACATION" as const, year: YEAR, halfDays: 2, reason: "ตรวจสอบแล้ว", createdById: fixture.approverAUserId,
+            })),
+        });
+
+        for (const [view, employees, unassigned] of [["organization", 4, 2], ["assigned", 2, null]] as const) {
+            const filters = query({ view, ...(view === "organization" ? { departmentId: fixture.departmentId } : {}) });
+            const scope = { view, actorEmployeeId: fixture.approverA, filters };
+            const dashboard = await readLeaveAnalytics(filters, fixture.approverA);
+            const meta = await getLeaveReportExportMeta(scope);
+            const workbook = new ExcelJS.Workbook();
+            await workbook.xlsx.load(await (await createLeaveReportExportXlsxResponse(scope)).arrayBuffer());
+            const names = (sheet: string): string[] => {
+                const found = new Set<string>();
+                workbook.getWorksheet(sheet)?.eachRow((row) => {
+                    const name = String(row.getCell(1).value);
+                    if (name.startsWith("Report")) found.add(name);
+                });
+                return [...found].sort();
+            };
+
+            expect(dashboard.kpis).toMatchObject({ headcount: employees, unassignedCount: unassigned });
+            expect(meta).toMatchObject({ employeeCount: employees, unassignedCount: unassigned });
+            const balanceNames = dashboard.balances.map(({ name }) => name).sort();
+            expect(balanceNames).toHaveLength(employees);
+            expect(names("สรุปรายคน")).toEqual(balanceNames);
+            // The monthly sheet lists requests, so it keeps people outside the balances and adds up to the used days.
+            expect(names("รายเดือน")).toEqual(expect.arrayContaining([expect.stringContaining(view === "organization" ? "ApproverB" : "ExMember")]));
+            let monthlyTotal = 0;
+            workbook.getWorksheet("รายเดือน")?.eachRow((row, number) => {
+                if (number > 1) monthlyTotal += Number(row.getCell(row.cellCount).value);
+            });
+            expect(monthlyTotal).toBe(dashboard.kpis.usedDays);
+            expect(names("ยอดลาสะสมเดิม")).toEqual(balanceNames.filter((name) => name.includes("Member1")));
+        }
     });
 
     it("drills down only inside the view and hides ex-team balances", async () => {
@@ -362,7 +438,7 @@ describe.sequential("Leave report analytics with real MySQL", () => {
         const organization = await read("organization");
         expect(organization.getWorksheet("รายละเอียดคำขอ")?.rowCount).toBe(9);
         expect(text(organization)).not.toContain("เหตุผลส่วนตัวที่ไม่ควรออกจากระบบ");
-        expect(column(organization.getWorksheet("สรุปรายคน"), 1).filter((name) => name.startsWith("Report"))).toHaveLength(6);
+        expect(column(organization.getWorksheet("สรุปรายคน"), 1).filter((name) => name.startsWith("Report"))).toHaveLength(4);
 
         await expect(getLeaveReportExportMeta({
             view: "assigned",

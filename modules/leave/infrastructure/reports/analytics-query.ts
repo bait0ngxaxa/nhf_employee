@@ -30,6 +30,7 @@ import {
     type LeaveAnalyticsQuery,
 } from "@/modules/leave/schemas/analytics";
 import {
+    countUnassignedEmployees,
     createBalancePopulationWhere,
     createReportRequestWhere,
     LEAVE_REPORT_EMPLOYEE_IDENTITY_SELECT,
@@ -142,6 +143,7 @@ export async function readLeaveAnalytics(
             createBalancePopulationWhere(scope),
             query.year,
         );
+        const unassignedCount = await countUnassignedEmployees(tx, scope);
         const populationById = new Map<number, LeaveBalanceEmployee>(
             population.map((employee) => [employee.id, employee]),
         );
@@ -188,6 +190,7 @@ export async function readLeaveAnalytics(
                 usedDays: days(usedTotal),
                 employeesOnLeave: aggregation.kpis.employeesOnLeave,
                 headcount: population.length,
+                unassignedCount,
                 averageDaysPerEmployee: averageDaysPerEmployee(usedTotal, population.length),
                 pendingCount: aggregation.kpis.pendingCount,
                 pendingDays: days(aggregation.kpis.pendingHalfDays),
