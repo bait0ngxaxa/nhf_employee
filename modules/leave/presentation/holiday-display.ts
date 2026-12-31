@@ -59,9 +59,23 @@ export function formatShortThaiRange(start: string, end: string): string {
 
 /** The shortest form, for a button: "พ. 15 ม.ค.", "13–15 ม.ค." or "30 ม.ค. – 3 ก.พ.". */
 export function formatCompactThaiRange(start: string, end: string): string {
-    if (start === end) return formatShortThaiDate(start);
-    const [first, last] = [start, end].map((date) => SHORT_DATE_FORMAT.format(new Date(`${date}T12:00:00+07:00`)));
-    return start.slice(0, 7) === end.slice(0, 7) ? `${Number(start.slice(8))}–${last}` : `${first} – ${last}`;
+    return start === end ? formatShortThaiDate(start) : formatDayMonthRange(start, end);
+}
+
+/** For a list row, without the weekday: "9 เม.ย. 2570", "22–24 มี.ค. 2570" or "30 มี.ค. – 2 เม.ย. 2570". */
+export function formatCompactThaiRangeWithYear(start: string, end: string): string {
+    const year = formatBuddhistYear(Number(end.slice(0, 4)));
+    return `${start === end ? formatDayMonth(start) : formatDayMonthRange(start, end)} ${year}`;
+}
+
+function formatDayMonth(date: string): string {
+    return SHORT_DATE_FORMAT.format(new Date(`${date}T12:00:00+07:00`));
+}
+
+function formatDayMonthRange(start: string, end: string): string {
+    return start.slice(0, 7) === end.slice(0, 7)
+        ? `${Number(start.slice(8))}–${formatDayMonth(end)}`
+        : `${formatDayMonth(start)} – ${formatDayMonth(end)}`;
 }
 
 /** One "date name" label per public holiday that falls on a weekday inside the range. */

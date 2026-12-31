@@ -91,6 +91,10 @@ function createPendingLeave(): PendingLeave {
     };
 }
 
+function openOnlyRow(): void {
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
+}
+
 describe("leave attachment list controls", () => {
     beforeEach(() => {
         vi.mocked(fetchLeaveAttachmentImage).mockImplementation(
@@ -110,6 +114,7 @@ describe("leave attachment list controls", () => {
                 canRequestOwnNotTaken
             />,
         );
+        openOnlyRow();
 
         expect(
             screen.queryByRole("button", { name: /ไฟล์แนบ/ }),
@@ -134,6 +139,7 @@ describe("leave attachment list controls", () => {
                 canRequestOwnNotTaken
             />,
         );
+        openOnlyRow();
 
         expect(
             screen.queryByAltText("ไฟล์แนบคำขอลา ไฟล์ที่ 1 จาก 1"),

@@ -152,8 +152,10 @@ describe("ManagerApprovalDashboard history filters", () => {
         render(<ManagerApprovalDashboard />);
 
         expect(screen.getByRole("group", { name: "ตัวกรองประวัติการลา" })).toBeInTheDocument();
-        expect(screen.getAllByRole("combobox")).toHaveLength(3);
         expect(screen.getByRole("searchbox", { name: "ค้นหาชื่อพนักงานในประวัติการพิจารณา" })).toBeInTheDocument();
+        expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "ค้นหาและกรอง" }));
+        expect(screen.getAllByRole("combobox")).toHaveLength(3);
         expect(screen.getByRole("heading", { name: "รายการรอพิจารณา" })).toBeInTheDocument();
         expect(screen.getByRole("heading", { name: "ประวัติการพิจารณา" })).toBeInTheDocument();
     });

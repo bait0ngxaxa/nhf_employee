@@ -76,25 +76,17 @@ export function EmployeeLeaveDashboard({
             <section
                 ref={anchorRef}
                 aria-labelledby="employee-leave-history-heading"
-                className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "mt-2 space-y-4")}
+                className={cn(DASHBOARD_SCROLL_ANCHOR_CLASS, "mt-2 space-y-3")}
             >
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="min-w-0">
+                <LeaveHistoryFilters
+                    heading={(
                         <h2
                             id="employee-leave-history-heading"
                             className="text-xl/7 font-semibold tracking-tight text-content-heading"
                         >
                             ประวัติการลา
                         </h2>
-                        <p className="mt-1 max-w-2xl text-sm/6 text-content-secondary">
-                            รายการล่าสุดพร้อมสถานะและการดำเนินการที่ยังทำได้
-                        </p>
-                    </div>
-                    <span className="w-fit rounded-full border border-module-leave-badge-border bg-module-leave-badge-surface px-3 py-1 text-sm font-medium text-module-leave-badge-foreground">
-                        {model.metadata?.totalItems ?? model.history.length} รายการ
-                    </span>
-                </div>
-                <LeaveHistoryFilters
+                    )}
                     query={model.historyQuery}
                     queryPlaceholder="ค้นหาเหตุผลหรือรายละเอียด..."
                     queryLabel="ค้นหาประวัติการลา"
@@ -173,6 +165,7 @@ function LeaveHistoryActionCapabilitySurface({
                 history={model.history}
                 metadata={model.metadata}
                 isFiltered={model.hasHistoryFilters}
+                isRefreshing={model.isRefreshing}
                 isSubmitting={model.isSubmitting}
                 onCancelRequest={onCancelRequest}
                 onNotTakenRequest={onNotTakenRequest}

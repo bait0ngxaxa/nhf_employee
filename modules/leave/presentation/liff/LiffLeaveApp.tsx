@@ -31,7 +31,7 @@ import {
 } from "@/modules/line/client";
 import type { LeaveHistoryFilters } from "../../application/queries/history-filters";
 import type { LeavePresentationCapabilities } from "../../application/types";
-import type { ApproverLeaveAction, EmployeeLeaveAction, LiffEmployeeLeaveRequest, LiffLeaveApprovalItem, LiffLeaveApprovalsResponse, LiffLeaveProfileResponse, LiffLeaveRequestDetail as LiffLeaveRequestDetailData } from "../types";
+import type { ApproverLeaveAction, EmployeeLeaveAction, LiffLeaveApprovalItem, LiffLeaveApprovalsResponse, LiffLeaveProfileResponse, LiffLeaveRequestDetail as LiffLeaveRequestDetailData } from "../types";
 
 import { LiffLeaveApprovals } from "./LiffLeaveApprovals";
 import {
@@ -186,6 +186,7 @@ export function LiffLeaveApp(): ReactElement {
     const [requestFormOpen, setRequestFormOpen] = useState(false);
     const [selectedDetail, setSelectedDetail] = useState<LiffLeaveRequestDetailData | null>(null);
     const [selectedDetailActionIntent, setSelectedDetailActionIntent] = useState<string | null>(null);
+    const [openingRequestId, setOpeningRequestId] = useState<string | null>(null);
     const [operationalNotice, setOperationalNotice] = useState<string | null>(null);
     const [mutationIntent, setMutationIntent] = useState<LiffLeaveMutationIntent | null>(null);
     const [mutationFromDetail, setMutationFromDetail] = useState(false);
@@ -214,6 +215,13 @@ export function LiffLeaveApp(): ReactElement {
         approvalsRequestSequenceRef.current += 1;
         capabilityRequestSequenceRef.current += 1;
         detailRequestSequenceRef.current += 1;
+    }, []);
+
+    /** Moves to another detail (or none), so a row is never left marked as opening. */
+    const startDetailSequence = useCallback((requestId: string | null): number => {
+        setOpeningRequestId(requestId);
+        detailRequestSequenceRef.current += 1;
+        return detailRequestSequenceRef.current;
     }, []);
 
     const refreshApprovals = useCallback(async (
@@ -290,7 +298,7 @@ export function LiffLeaveApp(): ReactElement {
         hasApprovalRelationshipRef.current = false;
         profileRequestSequenceRef.current += 1;
         approvalsRequestSequenceRef.current += 1;
-        detailRequestSequenceRef.current += 1;
+        startDetailSequence(null);
         setLeaveCapabilities(null);
         setProfile(null);
         setApprovals(EMPTY_APPROVALS);
@@ -304,7 +312,7 @@ export function LiffLeaveApp(): ReactElement {
         setMutationIntent(null);
         setMutationError(null);
         setMutationFromDetail(false);
-    }, []);
+    }, [startDetailSequence]);
 
     const refreshTrustedHomeProjection = useCallback(async (): Promise<LiffHomeResponse> => {
         const requestSequence = ++capabilityRequestSequenceRef.current;
@@ -345,7 +353,7 @@ export function LiffLeaveApp(): ReactElement {
         profileRequestSequenceRef.current += 1;
         approvalsRequestSequenceRef.current += 1;
         capabilityRequestSequenceRef.current += 1;
-        detailRequestSequenceRef.current += 1;
+        startDetailSequence(null);
         setState("LOADING");
         setViewError(null);
         setApprovalError(null);
@@ -360,7 +368,7 @@ export function LiffLeaveApp(): ReactElement {
         setSelectedDetail(null);
         setSelectedDetailActionIntent(null);
         void runInitialRequest(requestSequence);
-    }, [runInitialRequest]);
+    }, [runInitialRequest, startDetailSequence]);
 
     useEffect(() => {
         const requestSequence = ++initialRequestSequenceRef.current;
@@ -380,6 +388,7 @@ export function LiffLeaveApp(): ReactElement {
         try {
             const detail = await fetchLiffLeaveRequest(requestId);
             if (requestSequence !== detailRequestSequenceRef.current) return;
+            setOpeningRequestId(null);
             setOperationalNotice(null);
             setSelectedDetail(detail);
             setSelectedDetailActionIntent(intent);
@@ -392,6 +401,7 @@ export function LiffLeaveApp(): ReactElement {
             }
         } catch (error) {
             if (requestSequence !== detailRequestSequenceRef.current) return;
+            setOpeningRequestId(null);
             setSelectedDetail(null);
             setSelectedDetailActionIntent(null);
             setOperationalNotice(
@@ -407,12 +417,12 @@ export function LiffLeaveApp(): ReactElement {
         intent: string | null = null,
     ): Promise<void> => {
         acknowledgeDeepLinkNotice();
-        const requestSequence = ++detailRequestSequenceRef.current;
+        const requestSequence = startDetailSequence(requestId);
         setOperationalNotice(null);
         setSelectedDetail(null);
         setSelectedDetailActionIntent(intent);
         await resolveDetail(requestId, intent, requestSequence);
-    }, [acknowledgeDeepLinkNotice, resolveDetail]);
+    }, [acknowledgeDeepLinkNotice, resolveDetail, startDetailSequence]);
 
     const openDeepLinkDetail = useCallback(async (
         requestId: string,
@@ -475,14 +485,14 @@ export function LiffLeaveApp(): ReactElement {
 
     const startAction = useCallback((
         action: EmployeeLeaveAction | ApproverLeaveAction,
-        request: LiffEmployeeLeaveRequest | LiffLeaveApprovalItem | LiffLeaveRequestDetailData,
+        request: LiffLeaveApprovalItem | LiffLeaveRequestDetailData,
     ): void => {
         if (!canUseLiffLeaveAction(action, leaveCapabilitiesRef.current)) {
             setOperationalNotice("บัญชีนี้ดำเนินการคำขอลานี้ไม่ได้ หากต้องดำเนินการ กรุณาติดต่อผู้ดูแลระบบ");
             return;
         }
         const fromDetail = selectedDetail !== null;
-        detailRequestSequenceRef.current += 1;
+        startDetailSequence(null);
         setSelectedDetail(null);
         setSelectedDetailActionIntent(null);
         setMutationFromDetail(fromDetail);
@@ -499,7 +509,7 @@ export function LiffLeaveApp(): ReactElement {
                 && (request.overQuotaDays > 0 || request.emergencyReason || request.specialReason),
             ),
         });
-    }, [selectedDetail]);
+    }, [selectedDetail, startDetailSequence]);
 
     const executeMutation = async (reason: string | undefined): Promise<void> => {
         if (!mutationIntent || isMutating) return;
@@ -674,9 +684,8 @@ export function LiffLeaveApp(): ReactElement {
                                         setProfilePage(page);
                                         void refreshProfile(page);
                                     }}
+                                    openingRequestId={openingRequestId}
                                     onOpenDetail={(requestId) => void openDetail(requestId)}
-                                    onAction={startAction}
-                                    canUseAction={(action) => canUseLiffLeaveAction(action, leaveCapabilities)}
                                 />
                             </TabsContent>
                         ) : null}
@@ -765,7 +774,7 @@ export function LiffLeaveApp(): ReactElement {
                 actionIntent={selectedDetailActionIntent}
                 onOpenChange={(open) => {
                     if (!open) {
-                        detailRequestSequenceRef.current += 1;
+                        startDetailSequence(null);
                         setSelectedDetail(null);
                         setSelectedDetailActionIntent(null);
                     }

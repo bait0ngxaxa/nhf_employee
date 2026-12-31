@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Filter, Paperclip, RotateCcw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Filter, Loader2 } from "lucide-react";
 import { useState, type ReactElement } from "react";
 
 import { RequestStatusBadge } from "@/components/dashboard/shared/RequestStatusBadge";
@@ -15,19 +15,13 @@ import {
     SheetTitle,
 } from "@/components/ui/sheet";
 import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
-import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
 import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { cn } from "@/lib/ui/utils";
 import { ALL_LEAVE_STATUSES } from "../../domain/constants";
 import type { LeaveHistoryFilters } from "../../application/queries/history-filters";
-import type { EmployeeLeaveAction, LiffEmployeeLeaveRequest, LiffLeaveProfileResponse, LeaveStatusValue, LeaveTypeValue } from "../types";
+import type { LiffEmployeeLeaveRequest, LiffLeaveProfileResponse, LeaveStatusValue, LeaveTypeValue } from "../types";
 
-import {
-    formatLeaveDateRange,
-    formatLeaveDays,
-    getLeavePeriodLabel,
-    getLeaveTypeLabel,
-} from "./leave-format";
+import { describeLeaveRequestRow } from "../leave-request-row";
 import { formatBuddhistYear } from "../holiday-display";
 import { getLeaveRequestStatusMeta } from "../status-meta";
 
@@ -37,9 +31,9 @@ interface LiffLeaveHistoryProps {
     isLoading: boolean;
     onApplyFilters: (filters: LeaveHistoryFilters) => void;
     onPageChange: (page: number) => void;
+    /** The request whose detail is loading; its row stays marked until the sheet opens or fails. */
+    openingRequestId?: string | null;
     onOpenDetail: (requestId: string) => void;
-    onAction: (action: EmployeeLeaveAction, request: LiffEmployeeLeaveRequest) => void;
-    canUseAction?: (action: EmployeeLeaveAction) => boolean;
 }
 
 export function LiffLeaveHistory({
@@ -48,9 +42,8 @@ export function LiffLeaveHistory({
     isLoading,
     onApplyFilters,
     onPageChange,
+    openingRequestId = null,
     onOpenDetail,
-    onAction,
-    canUseAction = () => true,
 }: LiffLeaveHistoryProps): ReactElement {
     const [filterOpen, setFilterOpen] = useState(false);
     const [filterSessionId, setFilterSessionId] = useState(0);
@@ -74,29 +67,28 @@ export function LiffLeaveHistory({
             aria-labelledby="liff-leave-history-heading"
             className={cn(LIFF_SCROLL_ANCHOR_CLASS, "space-y-3")}
         >
-            <div className="flex items-end justify-between gap-3">
-                <div>
-                    <h2
-                        id="liff-leave-history-heading"
-                        className="text-lg font-bold tracking-tight text-content-heading"
-                    >
-                        คำขอลาของฉัน
-                    </h2>
-                    <p className="mt-1 text-sm leading-6 text-content-secondary">
-                        {profile.metadata.totalItems} รายการ
-                    </p>
-                </div>
+            <div className="flex items-center justify-between gap-3">
+                <h2
+                    id="liff-leave-history-heading"
+                    className="text-lg font-bold tracking-tight text-content-heading"
+                >
+                    ประวัติการลา
+                </h2>
                 <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="min-h-11"
+                    className="min-h-11 rounded-full border-border-strong bg-surface-raised px-4"
                     onClick={openFilterSheet}
                 >
                     <Filter className="size-4" aria-hidden="true" />
-                    ตัวกรอง{hasFilters ? " · ใช้งาน" : ""}
+                    กรอง{hasFilters ? " · ใช้งาน" : ""}
                 </Button>
             </div>
+
+            <p role="status" className="sr-only">
+                {openingRequestId ? "กำลังเปิดรายละเอียดคำขอลา" : ""}
+            </p>
 
             {profile.history.length === 0 ? (
                 <div className="border-y border-dashed border-border-strong px-1 py-8 text-center">
@@ -110,18 +102,23 @@ export function LiffLeaveHistory({
                     </p>
                 </div>
             ) : (
-                <div className={`divide-y divide-border-subtle border-y border-border-subtle ${isLoading ? "opacity-60" : ""}`} aria-busy={isLoading}>
+                <ul
+                    aria-busy={isLoading}
+                    className={cn(
+                        "divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle bg-surface-raised",
+                        isLoading && "opacity-60",
+                    )}
+                >
                     {profile.history.map((request) => (
-                        <HistoryCard
+                        <HistoryRow
                             key={request.id}
                             request={request}
                             disabled={isLoading}
+                            isOpening={request.id === openingRequestId}
                             onOpenDetail={onOpenDetail}
-                            onAction={onAction}
-                            canUseAction={canUseAction}
                         />
                     ))}
-                </div>
+                </ul>
             )}
 
             {profile.metadata.totalPages > 1 ? (
@@ -164,84 +161,56 @@ export function LiffLeaveHistory({
     );
 }
 
-function HistoryCard({
+function HistoryRow({
     request,
     disabled,
+    isOpening,
     onOpenDetail,
-    onAction,
-    canUseAction,
 }: {
     request: LiffEmployeeLeaveRequest;
     disabled: boolean;
+    isOpening: boolean;
     onOpenDetail: (requestId: string) => void;
-    onAction: (action: EmployeeLeaveAction, request: LiffEmployeeLeaveRequest) => void;
-    canUseAction: (action: EmployeeLeaveAction) => boolean;
 }): ReactElement {
-    const availableActions = request.availableActions.filter(canUseAction);
+    const row = describeLeaveRequestRow(request);
     return (
-        <article className="py-4 first:pt-0 last:pb-0">
-            <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                    <h3 className="font-bold tracking-tight text-content-heading">
-                        {getLeaveTypeLabel(request.leaveType)}
-                    </h3>
-                    <p className="mt-1 break-words text-sm font-medium leading-6 text-content-secondary">
-                        {formatLeaveDateRange(request.startDate, request.endDate)}
-                    </p>
-                    <p className="text-xs leading-5 text-content-muted">
-                        {getLeavePeriodLabel(request.period)} · {formatLeaveDays(request.durationDays)} วัน
-                    </p>
-                </div>
+        <li>
+            <button
+                type="button"
+                disabled={disabled}
+                aria-busy={isOpening}
+                onClick={() => {
+                    if (!isOpening) onOpenDetail(request.id);
+                }}
+                className="flex min-h-17 w-full items-center gap-2.5 px-3.5 py-3 text-left outline-none transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-surface-subtle aria-busy:bg-surface-subtle"
+            >
+                <span className="min-w-0 flex-1 text-sm/5">
+                    <span className="block font-semibold text-content-heading">{row.title}</span>{" "}
+                    <span className="mt-0.5 block tabular-nums text-content-secondary">{row.dates}</span>{" "}
+                    {row.note ? (
+                        <span
+                            className={cn(
+                                "block truncate",
+                                row.note.tone === "danger"
+                                    ? "text-status-danger-strong"
+                                    : "text-content-secondary",
+                            )}
+                        >
+                            {row.note.text}
+                        </span>
+                    ) : null}
+                </span>{" "}
                 <RequestStatusBadge meta={getLeaveRequestStatusMeta(request.status)} />
-            </div>
-            <p className="mt-3 line-clamp-2 break-words text-sm leading-6 text-content-body">
-                {request.reason}
-            </p>
-            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-content-muted">
-                <span>{formatThaiDateTimeWithTimeWord(request.createdAt)}</span>
-                {request.attachments.length > 0 ? (
-                    <span className="inline-flex items-center gap-1">
-                        <Paperclip className="size-3.5" aria-hidden="true" />
-                        {request.attachments.length} ไฟล์
-                    </span>
-                ) : null}
-            </div>
-            <div className="mt-4 flex flex-wrap gap-2 border-t border-border-subtle pt-3">
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={disabled}
-                    onClick={() => onOpenDetail(request.id)}
-                >
-                    ดูรายละเอียด
-                </Button>
-                {availableActions.map((action) => (
-                    <Button
-                        key={action}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className={action === "REQUEST_NOT_TAKEN"
-                            ? "border-status-info-border text-status-info-foreground"
-                            : "border-status-danger-border text-status-danger-strong"}
-                        disabled={disabled}
-                        onClick={() => onAction(action, request)}
-                    >
-                        {action === "REQUEST_NOT_TAKEN" ? (
-                            <RotateCcw aria-hidden="true" />
-                        ) : (
-                            <X aria-hidden="true" />
-                        )}
-                        {action === "CANCEL"
-                            ? "ยกเลิก"
-                            : action === "REQUEST_CANCELLATION"
-                                ? "ขอยกเลิก"
-                                : "แจ้งไม่ได้ใช้วันลา"}
-                    </Button>
-                ))}
-            </div>
-        </article>
+                {isOpening ? (
+                    <Loader2
+                        className="size-4 shrink-0 animate-spin text-module-leave-icon"
+                        aria-hidden="true"
+                    />
+                ) : (
+                    <ChevronRight className="size-4 shrink-0 text-content-muted" aria-hidden="true" />
+                )}
+            </button>
+        </li>
     );
 }
 

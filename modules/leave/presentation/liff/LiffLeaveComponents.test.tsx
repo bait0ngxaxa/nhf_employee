@@ -9,7 +9,7 @@ import { LiffLeaveOverview } from "./LiffLeaveOverview";
 import { LiffLeaveQuotaCards } from "./LiffLeaveQuotaCards";
 import { LiffLeaveRequestDetail } from "./LiffLeaveRequestDetail";
 import { canUseLiffLeaveAction } from "./LiffLeaveApp";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 
 import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { VACATION_APPROVAL_NOTICE } from "../../domain/vacation-approval-notice";
@@ -191,28 +191,50 @@ describe("LIFF Leave mobile components", () => {
         expect(container.querySelectorAll("[data-slot='leave-quota-bar']")[1]?.firstElementChild).toHaveStyle({ width: "0%" });
     });
 
-    it("renders history cards and only server-authorized employee actions", () => {
-        const onAction = vi.fn();
-        const onPageChange = vi.fn();
+    function renderHistory(
+        request: Partial<LiffEmployeeLeaveRequest>,
+        props: Partial<ComponentProps<typeof LiffLeaveHistory>> = {},
+    ): HTMLElement {
         render(
             <LiffLeaveHistory
-                profile={PROFILE}
+                profile={{ ...PROFILE, history: [{ ...HISTORY_ITEM, ...request }] }}
                 filters={{}}
                 isLoading={false}
                 onApplyFilters={vi.fn()}
-                onPageChange={onPageChange}
+                onPageChange={vi.fn()}
                 onOpenDetail={vi.fn()}
-                onAction={onAction}
+                {...props}
             />,
         );
+        return within(screen.getByRole("list")).getByRole("button");
+    }
 
-        expect(screen.getByText("พักรักษาตัวตามคำแนะนำแพทย์")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "ยกเลิก" })).toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "แจ้งไม่ได้ใช้วันลา" })).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "ยกเลิก" }));
-        expect(onAction).toHaveBeenCalledWith("CANCEL", HISTORY_ITEM);
-        fireEvent.click(screen.getByRole("button", { name: "หน้าถัดไป" }));
-        expect(onPageChange).toHaveBeenCalledWith(2);
+    it("shows one request as one row that opens the detail and holds no other button", () => {
+        const onOpenDetail = vi.fn();
+        const row = renderHistory({}, { onOpenDetail });
+
+        expect(row).toHaveTextContent("ลาป่วย 1 วัน 1 ก.ย. 2569 รออนุมัติ");
+        fireEvent.click(row);
+        expect(onOpenDetail).toHaveBeenCalledTimes(1);
+        expect(onOpenDetail).toHaveBeenCalledWith("leave_1");
+    });
+
+    it.each([
+        [{ status: "REJECTED", rejectReason: "วันนั้นมีประชุมใหญ่" }, "วันนั้นมีประชุมใหญ่"],
+        [{ status: "APPROVED", notTakenRequestedAt: "2026-09-02T00:00:00.000Z" }, "รอผู้อนุมัติยืนยันว่าไม่ได้ใช้วันลา"],
+        [{ status: "APPROVED", cancellationRequestedAt: "2026-08-31T00:00:00.000Z" }, "คำขอยกเลิกไม่ได้รับอนุมัติ"],
+    ] as const)("shows what the employee must know on the row: %o", (request, note) => {
+        expect(within(renderHistory(request)).getByText(note)).toHaveClass("truncate");
+    });
+
+    it("marks the tapped row as busy and ignores a second tap", () => {
+        const onOpenDetail = vi.fn();
+        const row = renderHistory({}, { onOpenDetail, openingRequestId: "leave_1" });
+
+        expect(row).toHaveAttribute("aria-busy", "true");
+        expect(screen.getByRole("status")).toHaveTextContent("กำลังเปิดรายละเอียดคำขอลา");
+        fireEvent.click(row);
+        expect(onOpenDetail).not.toHaveBeenCalled();
     });
 
     it("keeps the Leave filter draft independent from refreshed committed filters", () => {
@@ -225,11 +247,10 @@ describe("LIFF Leave mobile components", () => {
                 onApplyFilters={onApplyFilters}
                 onPageChange={vi.fn()}
                 onOpenDetail={vi.fn()}
-                onAction={vi.fn()}
             />,
         );
 
-        fireEvent.click(screen.getByRole("button", { name: "ตัวกรอง · ใช้งาน" }));
+        fireEvent.click(screen.getByRole("button", { name: "กรอง · ใช้งาน" }));
         fireEvent.change(screen.getByLabelText("ค้นหาเหตุผล"), { target: { value: "ร่างที่ผู้ใช้แก้" } });
         view.rerender(
             <LiffLeaveHistory
@@ -239,7 +260,6 @@ describe("LIFF Leave mobile components", () => {
                 onApplyFilters={onApplyFilters}
                 onPageChange={vi.fn()}
                 onOpenDetail={vi.fn()}
-                onAction={vi.fn()}
             />,
         );
         expect(screen.getByLabelText("ค้นหาเหตุผล")).toHaveValue("ร่างที่ผู้ใช้แก้");
@@ -255,11 +275,10 @@ describe("LIFF Leave mobile components", () => {
                 onApplyFilters={onApplyFilters}
                 onPageChange={vi.fn()}
                 onOpenDetail={vi.fn()}
-                onAction={vi.fn()}
             />,
         );
 
-        fireEvent.click(screen.getByRole("button", { name: "ตัวกรอง · ใช้งาน" }));
+        fireEvent.click(screen.getByRole("button", { name: "กรอง · ใช้งาน" }));
         expect(screen.getByLabelText("ค้นหาเหตุผล")).toHaveValue("หลังปิด");
         expect(screen.getByLabelText("ประเภทการลา")).toHaveValue("PERSONAL");
         fireEvent.click(screen.getByRole("button", { name: "ล้างตัวกรอง" }));
@@ -279,10 +298,9 @@ describe("LIFF Leave mobile components", () => {
                 onApplyFilters={onApplyFilters}
                 onPageChange={vi.fn()}
                 onOpenDetail={vi.fn()}
-                onAction={vi.fn()}
             />,
         );
-        fireEvent.click(screen.getByRole("button", { name: "ตัวกรอง" }));
+        fireEvent.click(screen.getByRole("button", { name: "กรอง" }));
 
         const statusOptions = within(screen.getByLabelText("สถานะ")).getAllByRole("option");
         expect(statusOptions.map((option) => option.textContent)).toEqual([
@@ -762,7 +780,6 @@ describe("LIFF Leave pagination scroll", () => {
                 onApplyFilters={vi.fn()}
                 onPageChange={onPageChange}
                 onOpenDetail={vi.fn()}
-                onAction={vi.fn()}
             />
         );
     }
@@ -796,7 +813,7 @@ describe("LIFF Leave pagination scroll", () => {
     it("changes history page and scrolls the history section from the next control", () => {
         const onPageChange = vi.fn();
         render(renderHistory(1, onPageChange));
-        const section = screen.getByRole("region", { name: "คำขอลาของฉัน" });
+        const section = screen.getByRole("region", { name: "ประวัติการลา" });
         expect(section).toHaveClass(LIFF_SCROLL_ANCHOR_CLASS);
 
         fireEvent.click(screen.getByRole("button", { name: "หน้าถัดไป" }));

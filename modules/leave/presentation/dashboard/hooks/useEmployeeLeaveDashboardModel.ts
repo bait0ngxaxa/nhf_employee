@@ -28,6 +28,7 @@ export interface EmployeeLeaveDashboardModel {
     canCancelOwnRequests: boolean;
     canRequestOwnNotTaken: boolean;
     isLoading: boolean;
+    isRefreshing: boolean;
     quotas: LeaveQuota[];
     history: LeaveRequest[];
     metadata: LeaveProfileResponse["metadata"] | undefined;
@@ -96,6 +97,7 @@ export function useEmployeeLeaveDashboardModel(
         history,
         metadata,
         isLoading,
+        isRefreshing,
         mutate,
         cancelLeave,
         requestApprovedCancellation,
@@ -209,6 +211,7 @@ export function useEmployeeLeaveDashboardModel(
         canCancelOwnRequests,
         canRequestOwnNotTaken,
         isLoading: canReadOwnRequests && isLoading,
+        isRefreshing,
         quotas,
         history,
         metadata,

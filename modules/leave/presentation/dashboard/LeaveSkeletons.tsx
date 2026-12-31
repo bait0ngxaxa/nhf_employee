@@ -18,21 +18,24 @@ function LeaveQuotaSkeleton(): ReactElement {
 
 function LeaveHistoryItemSkeleton(): ReactElement {
     return (
-        <div className="rounded-xl border border-border-subtle bg-surface-raised p-5 shadow-sm">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div className="min-w-0 flex-1 space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Skeleton className="h-5 w-24" />
-                        <Skeleton className="h-6 w-28" />
-                    </div>
-                    <Skeleton className="h-5 w-56 max-w-full" />
-                    <Skeleton className="h-4 w-64 max-w-full" />
-                    <Skeleton className="h-10 w-full rounded-lg" />
-                </div>
-                <div className="flex flex-wrap gap-2 lg:justify-end">
-                    <Skeleton className="h-7 w-24 rounded-full" />
-                    <Skeleton className="h-9 w-28" />
-                </div>
+        <div className="flex min-h-18 items-center gap-4 px-5 py-3">
+            <div className="grid min-w-0 flex-1 gap-1 @2xl:grid-cols-[11rem_minmax(0,1fr)] @2xl:gap-4">
+                <Skeleton className="h-5 w-28" />
+                <Skeleton className="h-5 w-32" />
+            </div>
+            <Skeleton className="h-6 w-24 rounded-full" />
+            <Skeleton className="size-4" />
+        </div>
+    );
+}
+
+export function LeaveHistoryRowsSkeleton(): ReactElement {
+    return (
+        <div className="@container">
+            <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-surface-raised">
+                {Array.from({ length: 5 }).map((_, index) => (
+                    <LeaveHistoryItemSkeleton key={index} />
+                ))}
             </div>
         </div>
     );
@@ -54,19 +57,16 @@ function EmployeeLeaveDashboardSkeletonContent(): ReactElement {
                 </div>
             </div>
 
-            <div className="mt-2 space-y-4">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="space-y-2">
-                        <Skeleton className="h-7 w-40" />
-                        <Skeleton className="h-5 w-96 max-w-full" />
+            <div className="mt-2 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+                    <Skeleton className="h-7 w-32" />
+                    <div className="flex flex-wrap gap-2">
+                        {["w-20", "w-24", "w-28", "w-24", "w-36"].map((width, index) => (
+                            <Skeleton key={index} className={`h-11 rounded-full ${width}`} />
+                        ))}
                     </div>
-                    <Skeleton className="h-8 w-24 rounded-full" />
                 </div>
-                <div className="space-y-3">
-                    {Array.from({ length: 3 }).map((_, index) => (
-                        <LeaveHistoryItemSkeleton key={index} />
-                    ))}
-                </div>
+                <LeaveHistoryRowsSkeleton />
             </div>
         </div>
     );
