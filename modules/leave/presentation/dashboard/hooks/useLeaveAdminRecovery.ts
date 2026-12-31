@@ -47,9 +47,7 @@ export function useLeaveAdminRecovery({
         fetcher,
         {
             revalidateOnFocus: false,
-            revalidateIfStale: false,
             shouldRetryOnError: false,
-            dedupingInterval: 60_000,
         },
     );
 

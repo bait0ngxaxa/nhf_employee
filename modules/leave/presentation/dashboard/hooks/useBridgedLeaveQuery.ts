@@ -35,9 +35,7 @@ export function useBridgedLeaveQuery<T>(url: string | null): BridgedLeaveQuery<T
         fetcher,
         {
             revalidateOnFocus: false,
-            revalidateIfStale: false,
             shouldRetryOnError: false,
-            dedupingInterval: 60_000,
             keepPreviousData: true,
         },
     );
