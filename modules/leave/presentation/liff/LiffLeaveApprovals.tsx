@@ -1,41 +1,41 @@
-import { LeaveStoredDurationExplanation } from "../LeaveStoredDurationExplanation";
-import {
-    AlertTriangle,
-    Check,
-    ChevronLeft,
-    ChevronRight,
-    Paperclip,
-    RotateCcw,
-    X,
-} from "lucide-react";
-import { useCallback, type ReactElement } from "react";
+import { Check, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { useCallback, useId, type ReactElement } from "react";
 
 import { Button } from "@/components/ui/button";
+import { LoadingState } from "@/components/ui/state";
 import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { cn } from "@/lib/ui/utils";
-import { VACATION_APPROVAL_NOTICE, needsVacationApprovalNotice } from "../../domain/vacation-approval-notice";
-import { getApprovalReason, type ApprovalRequestKind } from "../approval-request";
-import type { ApproverLeaveAction, LiffLeaveApprovalItem, LiffLeaveApprovalsResponse, LeavePaginationMetadata } from "../types";
-
+import { getEmployeeDisplayName } from "@/modules/employee/client";
 import {
-    formatLeaveDateRange,
-    formatLeaveDays,
-    getLeavePeriodLabel,
-    getLeaveTypeLabel,
-} from "./leave-format";
+    APPROVER_ACTION_COPY,
+    describeApprovalLeave,
+    describeApprovalOutcome,
+    getApprovalReason,
+    listApprovalWarnings,
+    type ApprovalRequestKind,
+} from "../approval-request";
+import { ApprovalWarnings } from "../ApprovalWarnings";
+import type { ApproverLeaveAction, LiffLeaveApprovalItem, LiffLeaveApprovalsResponse, LeavePaginationMetadata } from "../types";
 
 type ApprovalCategory = "pending" | "notTakenPending" | "cancellationPending";
 
-const REQUEST_KIND: Record<ApprovalCategory, ApprovalRequestKind> = {
-    pending: "LEAVE",
-    notTakenPending: "NOT_TAKEN",
-    cancellationPending: "CANCELLATION",
-};
+const GROUPS: readonly { category: ApprovalCategory; kind: ApprovalRequestKind; title: string }[] = [
+    { category: "pending", kind: "LEAVE", title: "คำขอลา" },
+    { category: "cancellationPending", kind: "CANCELLATION", title: "ขอยกเลิกวันลาที่อนุมัติแล้ว" },
+    { category: "notTakenPending", kind: "NOT_TAKEN", title: "แจ้งว่าไม่ได้ใช้วันลา" },
+];
+
+/** Over every page of the three groups. */
+export function countWaitingApprovals({ metadata }: Pick<LiffLeaveApprovalsResponse, "metadata">): number {
+    return GROUPS.reduce((total, { category }) => total + metadata[category].totalItems, 0);
+}
 
 interface LiffLeaveApprovalsProps {
     approvals: LiffLeaveApprovalsResponse;
     isLoading: boolean;
+    /** The card that was tapped, until its detail opens or fails to load. */
+    openingRequestId?: string | null;
     onOpenDetail: (requestId: string) => void;
     onAction: (action: ApproverLeaveAction, request: LiffLeaveApprovalItem) => void;
     canUseAction?: (action: ApproverLeaveAction) => boolean;
@@ -48,91 +48,70 @@ interface LiffLeaveApprovalsProps {
 export function LiffLeaveApprovals({
     approvals,
     isLoading,
+    openingRequestId = null,
     onOpenDetail,
     onAction,
     onPageChange,
     canUseAction = () => true,
 }: LiffLeaveApprovalsProps): ReactElement {
-    const total = approvals.metadata.pending.totalItems
-        + approvals.metadata.notTakenPending.totalItems
-        + approvals.metadata.cancellationPending.totalItems;
-
-    if (total === 0) {
+    if (countWaitingApprovals(approvals) === 0) {
+        // Before the first answer nothing is known, so it must not say that all is done.
+        if (isLoading) return <LoadingState compact label="กำลังโหลดรายการรอพิจารณา…" />;
         return (
             <div className="border-y border-status-success-border bg-status-success-surface px-1 py-8 text-center">
                 <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-status-success-surface-strong text-status-success-strong">
                     <Check className="size-6" aria-hidden="true" />
                 </div>
-                <h2 className="mt-3 font-bold text-status-success-strong">
-                    ไม่มีรายการรอพิจารณา
-                </h2>
-                <p className="mt-1 text-sm leading-6 text-content-secondary">
-                    คุณดำเนินการรายการที่ได้รับมอบหมายครบแล้ว
-                </p>
+                <h2 className="mt-3 font-bold text-status-success-strong">พิจารณาครบแล้ว</h2>
             </div>
         );
     }
 
     return (
         <div className={`space-y-6 ${isLoading ? "opacity-60" : ""}`} aria-busy={isLoading}>
-            <ApprovalSection
-                title="รออนุมัติคำขอลา"
-                description="ตรวจรายละเอียดก่อนอนุมัติหรือไม่อนุมัติ"
-                items={approvals.pending}
-                metadata={approvals.metadata.pending}
-                disabled={isLoading}
-                category="pending"
-                onOpenDetail={onOpenDetail}
-                onAction={onAction}
-                onPageChange={onPageChange}
-                canUseAction={canUseAction}
-            />
-            <ApprovalSection
-                title="รอยืนยันไม่ได้ใช้วันลา"
-                description="ยืนยันแล้วระบบจะคืนโควต้าตามคำขอเดิม"
-                items={approvals.notTakenPending}
-                metadata={approvals.metadata.notTakenPending}
-                disabled={isLoading}
-                category="notTakenPending"
-                onOpenDetail={onOpenDetail}
-                onAction={onAction}
-                onPageChange={onPageChange}
-                canUseAction={canUseAction}
-            />
-            <ApprovalSection
-                title="รอยืนยันยกเลิกวันลา"
-                description="ยืนยันเพื่อยกเลิกและคืนโควต้า หรือปฏิเสธเพื่อคงวันลาเดิม"
-                items={approvals.cancellationPending}
-                metadata={approvals.metadata.cancellationPending}
-                disabled={isLoading}
-                category="cancellationPending"
-                onOpenDetail={onOpenDetail}
-                onAction={onAction}
-                onPageChange={onPageChange}
-                canUseAction={canUseAction}
-            />
+            <p role="status" className="sr-only">
+                {openingRequestId ? "กำลังเปิดรายละเอียดคำขอลา" : ""}
+            </p>
+            {GROUPS.map(({ category, kind, title }) => (
+                <ApprovalSection
+                    key={category}
+                    title={title}
+                    kind={kind}
+                    items={approvals[category]}
+                    metadata={approvals.metadata[category]}
+                    disabled={isLoading}
+                    category={category}
+                    openingRequestId={openingRequestId}
+                    onOpenDetail={onOpenDetail}
+                    onAction={onAction}
+                    onPageChange={onPageChange}
+                    canUseAction={canUseAction}
+                />
+            ))}
         </div>
     );
 }
 
 function ApprovalSection({
     title,
-    description,
+    kind,
     items,
     metadata,
     disabled,
     category,
+    openingRequestId,
     onOpenDetail,
     onAction,
     onPageChange,
     canUseAction,
 }: {
     title: string;
-    description: string;
+    kind: ApprovalRequestKind;
     items: LiffLeaveApprovalItem[];
     metadata: LeavePaginationMetadata;
     disabled: boolean;
     category: ApprovalCategory;
+    openingRequestId: string | null;
     onOpenDetail: (requestId: string) => void;
     onAction: (action: ApproverLeaveAction, request: LiffLeaveApprovalItem) => void;
     onPageChange: LiffLeaveApprovalsProps["onPageChange"];
@@ -152,32 +131,24 @@ function ApprovalSection({
 
     return (
         <section ref={anchorRef} className={cn(LIFF_SCROLL_ANCHOR_CLASS, "space-y-3")}>
-            <div>
-                <div className="flex items-center justify-between gap-3">
-                    <h2 className="text-lg font-bold tracking-tight text-content-heading">
-                        {title}
-                    </h2>
-                    <span className="rounded-full bg-module-leave-badge-surface px-2.5 py-1 text-xs font-bold tabular-nums text-module-leave-badge-foreground">
-                        {metadata.totalItems}
-                    </span>
-                </div>
-                <p className="mt-1 text-sm leading-6 text-content-secondary">
-                    {description}
-                </p>
-            </div>
-            <div className="divide-y divide-border-subtle border-y border-border-subtle">
+            <h2 className="text-base/7 font-bold text-content-heading">
+                {title}{" "}
+                <span className="font-normal tabular-nums text-content-secondary">{metadata.totalItems}</span>
+            </h2>
+            <ul className="space-y-3">
                 {items.map((item) => (
                     <ApprovalCard
                         key={item.id}
                         item={item}
-                        kind={REQUEST_KIND[category]}
+                        kind={kind}
                         disabled={disabled}
+                        isOpening={item.id === openingRequestId}
                         onOpenDetail={onOpenDetail}
                         onAction={onAction}
                         canUseAction={canUseAction}
                     />
                 ))}
-            </div>
+            </ul>
             {metadata.totalPages > 1 ? (
                 <div className="flex items-center justify-between gap-3 pt-1">
                     <Button
@@ -213,6 +184,7 @@ function ApprovalCard({
     item,
     kind,
     disabled,
+    isOpening,
     onOpenDetail,
     onAction,
     canUseAction,
@@ -220,120 +192,119 @@ function ApprovalCard({
     item: LiffLeaveApprovalItem;
     kind: ApprovalRequestKind;
     disabled: boolean;
+    isOpening: boolean;
     onOpenDetail: (requestId: string) => void;
     onAction: (action: ApproverLeaveAction, request: LiffLeaveApprovalItem) => void;
     canUseAction: (action: ApproverLeaveAction) => boolean;
 }): ReactElement {
-    const employeeName = `${item.employee.firstName} ${item.employee.lastName}${item.employee.nickname ? ` (${item.employee.nickname})` : ""}`;
-    const hasWarning = Boolean(
-        item.emergencyReason || item.specialReason || item.overQuotaDays > 0,
-    );
+    const nameId = useId();
+    const { title, dates } = describeApprovalLeave(item);
+    const reason = getApprovalReason(kind, item);
+    const outcome = describeApprovalOutcome(kind, item);
     const availableActions = item.availableActions.filter(canUseAction);
 
     return (
-        <article className="py-4 first:pt-0 last:pb-0">
-            <div className="min-w-0">
-                <h3 className="break-words font-bold tracking-tight text-content-heading">
-                    {employeeName}
-                </h3>
-                <p className="mt-0.5 break-words text-xs leading-5 text-content-muted">
-                    {item.employee.position} · {item.employee.dept?.name ?? "ไม่ระบุแผนก"}
-                </p>
-            </div>
-            <div className="mt-3 border-y border-module-leave-border px-3 py-3">
-                <p className="font-semibold text-content-heading">
-                    {getLeaveTypeLabel(item.leaveType)} · {formatLeaveDays(item.durationDays)} วัน
-                </p>
-                <p className="mt-1 text-sm leading-6 text-content-secondary">
-                    {formatLeaveDateRange(item.startDate, item.endDate)} · {getLeavePeriodLabel(item.period)}
-                </p>
-                <LeaveStoredDurationExplanation {...item} />
-            </div>
-            <p className="mt-3 line-clamp-3 break-words text-sm leading-6 text-content-body">
-                {getApprovalReason(kind, item)}
-            </p>
-            {item.status === "PENDING" && needsVacationApprovalNotice(item.leaveType) ? (
-                <div className="mt-3 flex items-start gap-2 border-y border-status-warning-border bg-status-warning-surface px-3 py-2 text-xs font-medium leading-5 text-status-warning-strong">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                    {VACATION_APPROVAL_NOTICE}
+        <li className="overflow-hidden rounded-xl border border-border-subtle bg-surface-raised">
+            {/* The button covers this part, so a tap anywhere above the decisions opens the detail. */}
+            <div
+                className={cn(
+                    "relative flex items-start gap-2 px-3.5 pb-3 pt-3.5 text-sm/6 transition-colors has-[button:active]:bg-surface-subtle",
+                    isOpening && "bg-surface-subtle",
+                )}
+            >
+                <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]">
+                    <div className="text-content-secondary">
+                        <h3 className="inline font-semibold text-content-heading">
+                            <button
+                                type="button"
+                                disabled={disabled}
+                                aria-busy={isOpening}
+                                onClick={() => {
+                                    if (!isOpening) onOpenDetail(item.id);
+                                }}
+                                className="text-left font-semibold outline-none after:absolute after:inset-0 after:rounded-t-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+                            >
+                                <span id={nameId}>{getEmployeeDisplayName(item.employee)}</span>{" "}
+                                <span className="sr-only">ดูรายละเอียด</span>
+                            </button>
+                        </h3>
+                        {" · "}{item.employee.dept?.name ?? "ไม่ระบุแผนก"}
+                    </div>
+                    <p className="font-semibold text-content-heading">{title}</p>
+                    <p className="tabular-nums text-content-body">{dates}</p>
+                    {reason ? <p className="line-clamp-3 text-content-body">{reason}</p> : null}
+                    <ApprovalWarnings warnings={listApprovalWarnings(kind, item)} />
+                    {outcome ? <p className="text-content-secondary">{outcome}</p> : null}
+                    {item.attachments.length > 0 ? (
+                        <p className="font-medium text-module-leave-badge-foreground">
+                            แนบ {item.attachments.length} ไฟล์ แตะเพื่อเปิดดู
+                        </p>
+                    ) : null}
                 </div>
-            ) : null}
-            {hasWarning ? (
-                <div className="mt-3 flex items-start gap-2 border-y border-status-warning-border bg-status-warning-surface px-3 py-2 text-xs font-medium leading-5 text-status-warning-strong">
-                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                    {item.overQuotaDays > 0
-                        ? `มีเงื่อนไขพิเศษและเกินสิทธิ์ ${formatLeaveDays(item.overQuotaDays)} วัน`
-                        : "มีเหตุผลฉุกเฉินหรือเหตุผลพิเศษ กรุณาตรวจรายละเอียด"}
-                </div>
-            ) : null}
-            {item.attachments.length > 0 ? (
-                <p className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-content-muted">
-                    <Paperclip className="size-3.5" aria-hidden="true" />
-                    หลักฐาน {item.attachments.length} ไฟล์
-                </p>
-            ) : null}
-            <div className="mt-4 grid grid-cols-2 gap-2 border-t border-border-subtle pt-3">
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="col-span-2"
+                {isOpening ? (
+                    <Loader2 className="mt-1 size-4 shrink-0 animate-spin text-module-leave-icon" aria-hidden="true" />
+                ) : (
+                    <ChevronRight className="mt-1 size-4 shrink-0 text-content-muted" aria-hidden="true" />
+                )}
+            </div>
+            {availableActions.length > 0 ? (
+                <LiffApproverActions
+                    className="px-3.5 pb-3.5"
+                    actions={availableActions}
                     disabled={disabled}
-                    onClick={() => onOpenDetail(item.id)}
-                >
-                    ดูรายละเอียด
-                </Button>
-                {availableActions.map((action) => (
-                    <ApprovalActionButton
-                        key={action}
-                        action={action}
-                        disabled={disabled}
-                        fullWidth={availableActions.length === 1}
-                        onClick={() => onAction(action, item)}
-                    />
-                ))}
-            </div>
-        </article>
+                    describedBy={nameId}
+                    onAction={(action) => onAction(action, item)}
+                />
+            ) : null}
+        </li>
     );
 }
 
-function ApprovalActionButton({
-    action,
-    disabled,
-    fullWidth,
-    onClick,
+/** From left to right: the refusal first, the confirmation last. */
+const ACTION_ORDER: readonly ApproverLeaveAction[] = [
+    "REJECT",
+    "REJECT_CANCELLATION",
+    "APPROVE",
+    "CONFIRM_CANCELLATION",
+    "CONFIRM_NOT_TAKEN",
+];
+
+const ACTION_CLASS: Record<ApproverLeaveAction, string> = {
+    APPROVE: "bg-module-leave-solid text-content-on-brand hover:bg-module-leave-solid-hover",
+    CONFIRM_CANCELLATION: "bg-module-leave-solid text-content-on-brand hover:bg-module-leave-solid-hover",
+    CONFIRM_NOT_TAKEN: "bg-module-leave-solid text-content-on-brand hover:bg-module-leave-solid-hover",
+    REJECT: "border border-status-danger-border bg-surface-raised text-status-danger-strong hover:bg-status-danger-surface",
+    REJECT_CANCELLATION: "border border-border-strong bg-surface-raised text-content-body hover:bg-surface-subtle",
+};
+
+/** The decisions on a request, the same on the card and in its detail. */
+export function LiffApproverActions({
+    actions,
+    disabled = false,
+    describedBy,
+    className,
+    onAction,
 }: {
-    action: ApproverLeaveAction;
-    disabled: boolean;
-    fullWidth: boolean;
-    onClick: () => void;
+    actions: readonly ApproverLeaveAction[];
+    disabled?: boolean;
+    describedBy?: string;
+    className?: string;
+    onAction: (action: ApproverLeaveAction) => void;
 }): ReactElement {
-    const isPositive = action === "APPROVE"
-        || action === "CONFIRM_NOT_TAKEN"
-        || action === "CONFIRM_CANCELLATION";
-    const label: Record<ApproverLeaveAction, string> = {
-        APPROVE: "อนุมัติ",
-        REJECT: "ไม่อนุมัติ",
-        CONFIRM_NOT_TAKEN: "ยืนยันคืนโควต้า",
-        CONFIRM_CANCELLATION: "ยืนยันยกเลิก",
-        REJECT_CANCELLATION: "ปฏิเสธยกเลิก",
-    };
-    const Icon = action === "CONFIRM_NOT_TAKEN"
-        ? RotateCcw
-        : isPositive
-            ? Check
-            : X;
     return (
-        <Button
-            type="button"
-            size="sm"
-            variant={isPositive ? "default" : "outline"}
-            className={`${fullWidth ? "col-span-2" : ""} min-h-11 ${isPositive ? "bg-module-leave-solid text-content-on-brand hover:bg-module-leave-solid-hover" : "border-status-danger-border text-status-danger-strong"}`}
-            disabled={disabled}
-            onClick={onClick}
-        >
-            <Icon aria-hidden="true" />
-            {label[action]}
-        </Button>
+        <div className={cn("flex gap-2", className)}>
+            {ACTION_ORDER.filter((action) => actions.includes(action)).map((action) => (
+                <Button
+                    key={action}
+                    type="button"
+                    className={cn("min-h-12 min-w-0 flex-1", ACTION_CLASS[action])}
+                    aria-describedby={describedBy}
+                    disabled={disabled}
+                    onClick={() => onAction(action)}
+                >
+                    {APPROVER_ACTION_COPY[action].label}
+                </Button>
+            ))}
+        </div>
     );
 }

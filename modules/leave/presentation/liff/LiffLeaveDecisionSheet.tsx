@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useState, type ReactElement } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -13,8 +13,8 @@ import {
     SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
-import { VACATION_APPROVAL_NOTICE, needsVacationApprovalNotice } from "../../domain/vacation-approval-notice";
-import type { LiffLeaveApprovalItem } from "../types";
+import { APPROVER_ACTION_COPY } from "../approval-request";
+import { ApprovalWarnings } from "../ApprovalWarnings";
 import type { LiffLeaveAvailableAction } from "./LiffLeaveRequestDetail";
 
 export interface LiffLeaveMutationIntent {
@@ -22,8 +22,12 @@ export interface LiffLeaveMutationIntent {
     action: LiffLeaveAvailableAction;
     title: string;
     summary: string;
-    leaveType?: LiffLeaveApprovalItem["leaveType"];
-    hasWarnings?: boolean;
+    /** Whose request the approver decides on. */
+    employeeName?: string;
+    /** What the decision does, for an approver. */
+    effect?: string | null;
+    /** Shown in full before an approval. */
+    warnings?: readonly string[];
     specialReason?: string | null;
 }
 
@@ -41,7 +45,7 @@ const MINIMUM_LONG_REASON_LENGTH = 5;
 
 const ACTION_CONTENT: Record<LiffLeaveAvailableAction, {
     heading: string;
-    consequence: string;
+    consequence?: string;
     confirmLabel: string;
     reasonLabel?: string;
     reasonPlaceholder?: string;
@@ -71,36 +75,30 @@ const ACTION_CONTENT: Record<LiffLeaveAvailableAction, {
         reasonRule: "REQUIRED_LONG",
     },
     APPROVE: {
-        heading: "อนุมัติคำขอลา?",
-        consequence: "ระบบจะบันทึกการอนุมัติและตัดโควต้าตามกฎของคำขอนี้",
-        confirmLabel: "ยืนยันอนุมัติ",
+        heading: APPROVER_ACTION_COPY.APPROVE.question,
+        confirmLabel: APPROVER_ACTION_COPY.APPROVE.label,
     },
     REJECT: {
-        heading: "ไม่อนุมัติคำขอลา?",
-        consequence: "พนักงานจะได้รับผลการพิจารณาพร้อมเหตุผลที่ระบุ",
-        confirmLabel: "ยืนยันไม่อนุมัติ",
+        heading: APPROVER_ACTION_COPY.REJECT.question,
+        confirmLabel: APPROVER_ACTION_COPY.REJECT.label,
         reasonLabel: "เหตุผลที่ไม่อนุมัติ",
-        reasonPlaceholder: "ระบุเหตุผลให้พนักงานทราบ",
+        reasonPlaceholder: "พนักงานจะเห็นข้อความนี้",
         reasonRule: "REQUIRED",
         destructive: true,
     },
     CONFIRM_NOT_TAKEN: {
-        heading: "ยืนยันไม่ได้ใช้วันลา?",
-        consequence: "ระบบจะเปลี่ยนสถานะเป็นไม่ได้ใช้วันลาและคืนโควต้าตามคำขอเดิม",
-        confirmLabel: "ยืนยันและคืนโควต้า",
+        heading: APPROVER_ACTION_COPY.CONFIRM_NOT_TAKEN.question,
+        confirmLabel: APPROVER_ACTION_COPY.CONFIRM_NOT_TAKEN.label,
     },
     CONFIRM_CANCELLATION: {
-        heading: "ยืนยันยกเลิกวันลา?",
-        consequence: "ระบบจะยกเลิกวันลาที่อนุมัติแล้วและคืนโควต้าตามกฎเดิม",
-        confirmLabel: "ยืนยันยกเลิก",
+        heading: APPROVER_ACTION_COPY.CONFIRM_CANCELLATION.question,
+        confirmLabel: APPROVER_ACTION_COPY.CONFIRM_CANCELLATION.label,
     },
     REJECT_CANCELLATION: {
-        heading: "ปฏิเสธคำขอยกเลิก?",
-        consequence: "คำขอลาฉบับเดิมจะยังคงสถานะอนุมัติ และพนักงานจะไม่สามารถขอยกเลิกซ้ำ",
-        confirmLabel: "คงวันลาเดิม",
+        heading: APPROVER_ACTION_COPY.REJECT_CANCELLATION.question,
+        confirmLabel: APPROVER_ACTION_COPY.REJECT_CANCELLATION.label,
         reasonLabel: "เหตุผล (ไม่บังคับ)",
         reasonPlaceholder: "ระบุเหตุผลให้พนักงานทราบ",
-        destructive: true,
     },
 };
 
@@ -171,28 +169,21 @@ function LiffLeaveDecisionSession({
                     <>
                         <SheetHeader className="shrink-0 border-b border-border-subtle bg-surface px-4 py-4 pr-12 text-left">
                             <SheetTitle className="text-xl">{content.heading}</SheetTitle>
-                            <SheetDescription className="leading-6">
+                            <SheetDescription className="leading-6 [overflow-wrap:anywhere]">
+                                {intent.employeeName ? (
+                                    <span className="block text-content-heading">{intent.employeeName}</span>
+                                ) : null}
                                 {intent.title} · {intent.summary}
                             </SheetDescription>
                         </SheetHeader>
-                        <SheetScrollArea className="space-y-4 px-4 py-4 scroll-pb-4">
-                            <div className="border-y border-border-subtle py-3 text-sm leading-6 text-content-body">
-                                {content.consequence}
-                            </div>
-                            {intent.action === "APPROVE" && intent.leaveType && needsVacationApprovalNotice(intent.leaveType) ? (
-                                <div className="flex items-start gap-2 border-y border-status-warning-border bg-status-warning-surface px-3 py-3 text-sm leading-6 text-status-warning-strong">
-                                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                                    {VACATION_APPROVAL_NOTICE}
+                        <SheetScrollArea className="space-y-4 px-4 py-4 scroll-pb-4 empty:hidden">
+                            {content.consequence ?? intent.effect ? (
+                                <div className="border-y border-border-subtle py-3 text-sm leading-6 text-content-body">
+                                    {content.consequence ?? intent.effect}
                                 </div>
                             ) : null}
-                            {intent.specialReason && intent.action === "APPROVE" ? <p className="break-words border-y border-status-warning-border bg-status-warning-surface px-3 py-3 text-sm leading-6 text-status-warning-strong">
-                                <span className="font-semibold">เหตุผลพิเศษจากผู้ยื่นคำขอ: </span>{intent.specialReason}
-                            </p> : null}
-                            {intent.hasWarnings ? (
-                                <div className="flex items-start gap-2 border-y border-status-warning-border bg-status-warning-surface px-3 py-3 text-sm leading-6 text-status-warning-strong">
-                                    <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                                    คำขอนี้มีเหตุผลฉุกเฉิน เหตุผลพิเศษ หรือวันลาเกินสิทธิ์ กรุณาตรวจรายละเอียดก่อนยืนยัน
-                                </div>
+                            {intent.action === "APPROVE" ? (
+                                <ApprovalWarnings warnings={intent.warnings ?? []} />
                             ) : null}
                             {content.reasonLabel ? (
                                 <label className="grid gap-2 text-sm font-medium text-content-heading">

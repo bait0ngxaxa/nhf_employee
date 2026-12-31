@@ -1,8 +1,9 @@
 import { toDateOnlyString } from "../domain/business-date";
+import { isBeforeLeaveStart } from "../domain/utils";
 import { VACATION_APPROVAL_NOTICE, needsVacationApprovalNotice } from "../domain/vacation-approval-notice";
 import { formatShortThaiRange } from "./holiday-display";
 import { formatLeaveTitle } from "./leave-request-row";
-import type { ApproverLeaveAction, LeaveApprovalItem } from "./types";
+import type { ApproverLeaveAction, EmployeeLeaveAction, LeaveApprovalItem } from "./types";
 
 /** What the approver is asked: a new leave, or a change of one that was approved. */
 export type ApprovalRequestKind = "LEAVE" | "CANCELLATION" | "NOT_TAKEN";
@@ -21,12 +22,24 @@ export const APPROVER_ACTION_COPY: Record<ApproverLeaveAction, { label: string; 
     CONFIRM_NOT_TAKEN: { label: "ยืนยันคืนวันลา", question: "ยืนยันว่าไม่ได้ใช้วันลา?" },
 };
 
+export function isApproverAction(action: ApproverLeaveAction | EmployeeLeaveAction): action is ApproverLeaveAction {
+    return action in APPROVER_ACTION_COPY;
+}
+
+export function isEmployeeAction(action: ApproverLeaveAction | EmployeeLeaveAction): action is EmployeeLeaveAction {
+    return !isApproverAction(action);
+}
+
 /** What a decision does besides what its name says. */
 export function describeDecisionEffect(action: ApproverLeaveAction, durationDays: number): string | null {
     if (action === "CONFIRM_CANCELLATION" || action === "CONFIRM_NOT_TAKEN") {
-        return `ระบบจะคืนวันลา ${durationDays} วันให้พนักงาน`;
+        return describeReturnedDays(durationDays);
     }
     return action === "REJECT_CANCELLATION" ? "พนักงานจะขอยกเลิกใบนี้ซ้ำอีกไม่ได้" : null;
+}
+
+function describeReturnedDays(durationDays: number): string {
+    return `ระบบจะคืนวันลา ${durationDays} วันให้พนักงาน`;
 }
 
 /** "ลาพักร้อน 3 วัน" and "จ. 22 มี.ค. – พ. 24 มี.ค. 2570" */
@@ -49,6 +62,18 @@ export function getApprovalReason(
     return request.cancellationReason
         ? `เหตุผลที่ขอยกเลิก: ${request.cancellationReason}`
         : "ไม่ได้ระบุเหตุผลที่ขอยกเลิก";
+}
+
+/** What the confirmation of a cancellation or "not taken" does, or why it is impossible. */
+export function describeApprovalOutcome(
+    kind: ApprovalRequestKind,
+    { startDate, durationDays }: Pick<LeaveApprovalItem, "startDate" | "durationDays">,
+): string | null {
+    if (kind === "LEAVE") return null;
+    if (kind === "CANCELLATION" && !isBeforeLeaveStart(startDate)) {
+        return "วันลาเริ่มแล้ว ไม่สามารถยืนยันการยกเลิกและคืนโควต้าได้";
+    }
+    return `ถ้ายืนยัน ${describeReturnedDays(durationDays)}`;
 }
 
 /** What the approver must see before deciding, always in full. */

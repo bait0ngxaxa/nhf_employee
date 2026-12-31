@@ -72,7 +72,47 @@ function EmployeeLeaveDashboardSkeletonContent(): ReactElement {
     );
 }
 
-function ApprovalGroupSkeleton({ large = false }: { large?: boolean }): ReactElement {
+function ApprovalCardsSkeleton({ count }: { count: number }): ReactElement {
+    return (
+        <div className="@container">
+            <div className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-surface-raised">
+                {Array.from({ length: count }).map((_, index) => (
+                    <div
+                        key={index}
+                        className="flex flex-col gap-3 px-5 py-4 @3xl:flex-row @3xl:items-center @3xl:justify-between"
+                    >
+                        <div className="min-w-0 flex-1 space-y-2">
+                            <Skeleton className="h-5 w-56 max-w-full" />
+                            <Skeleton className="h-5 w-72 max-w-full" />
+                            <Skeleton className="h-5 w-40 max-w-full" />
+                        </div>
+                        <div className="flex gap-2">
+                            <Skeleton className="h-11 flex-1 @3xl:w-24" />
+                            <Skeleton className="h-11 flex-1 @3xl:w-24" />
+                        </div>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+function ManagerApprovalDashboardSkeletonContent(): ReactElement {
+    return (
+        <div className="space-y-5">
+            <div className="flex flex-wrap gap-2">
+                <Skeleton className="h-11 w-32 rounded-full" />
+                <Skeleton className="h-11 w-40 rounded-full" />
+            </div>
+            <div className="space-y-3">
+                <Skeleton className="h-7 w-32" />
+                <ApprovalCardsSkeleton count={3} />
+            </div>
+        </div>
+    );
+}
+
+function RecoveryGroupSkeleton(): ReactElement {
     return (
         <div className="space-y-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
@@ -82,36 +122,7 @@ function ApprovalGroupSkeleton({ large = false }: { large?: boolean }): ReactEle
                 </div>
                 <Skeleton className="h-8 w-24 rounded-full" />
             </div>
-            <div className="rounded-xl border border-border-subtle bg-surface-raised p-5 shadow-sm">
-                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                    <div className="min-w-0 flex-1 space-y-3">
-                        <Skeleton className="h-6 w-64 max-w-full" />
-                        <Skeleton className="h-5 w-80 max-w-full" />
-                        {large ? (
-                            <div className="grid gap-4 rounded-xl border border-border-subtle p-4 sm:grid-cols-2">
-                                <Skeleton className="h-14 w-full" />
-                                <Skeleton className="h-14 w-full" />
-                            </div>
-                        ) : null}
-                        <Skeleton className="h-10 w-full rounded-lg" />
-                    </div>
-                    <div className="flex gap-2 lg:w-40 lg:flex-col">
-                        <Skeleton className="h-10 flex-1" />
-                        <Skeleton className="h-10 flex-1" />
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-}
-
-function ManagerApprovalDashboardSkeletonContent(): ReactElement {
-    return (
-        <div className="space-y-6">
-            <ApprovalGroupSkeleton large />
-            <ApprovalGroupSkeleton />
-            <ApprovalGroupSkeleton />
-            <ApprovalGroupSkeleton />
+            <ApprovalCardsSkeleton count={1} />
         </div>
     );
 }
@@ -120,8 +131,8 @@ function AdminLeaveRecoveryDashboardSkeletonContent(): ReactElement {
     return (
         <div className="space-y-6">
             <Skeleton className="h-24 w-full rounded-lg" />
-            <ApprovalGroupSkeleton large />
-            <ApprovalGroupSkeleton />
+            <RecoveryGroupSkeleton />
+            <RecoveryGroupSkeleton />
         </div>
     );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { PendingSpecialReasonEditor } from "../PendingSpecialReasonEditor";
-import { AlertTriangle, Check, RotateCcw, X } from "lucide-react";
+import { AlertTriangle, RotateCcw, X } from "lucide-react";
 import type { ReactElement } from "react";
 
 import { RequestStatusBadge } from "@/components/dashboard/shared/RequestStatusBadge";
@@ -15,11 +15,14 @@ import {
     SheetScrollArea,
     SheetTitle,
 } from "@/components/ui/sheet";
+import { getEmployeeDisplayName } from "@/modules/employee/client";
 import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
 import { VACATION_APPROVAL_NOTICE, needsVacationApprovalNotice } from "../../domain/vacation-approval-notice";
 import type { ApproverLeaveAction, EmployeeLeaveAction, LiffLeaveRequestDetail as LiffLeaveRequestDetailData } from "../types";
 
 import { LeaveStoredDurationExplanation } from "../LeaveStoredDurationExplanation";
+import { isApproverAction, isEmployeeAction } from "../approval-request";
+import { LiffApproverActions } from "./LiffLeaveApprovals";
 import { LiffLeaveAttachments } from "./LiffLeaveAttachments";
 import {
     formatLeaveDateRange,
@@ -50,6 +53,8 @@ export function LiffLeaveRequestDetail({
     canUseAction = () => true,
 }: LiffLeaveRequestDetailProps): ReactElement {
     const availableActions = detail?.availableActions.filter(canUseAction) ?? [];
+    const approverActions = availableActions.filter(isApproverAction);
+    const employeeActions = availableActions.filter(isEmployeeAction);
     const hasAuthorizedApproveIntent = Boolean(
         actionIntent === "approve"
         && detail?.viewerRole === "APPROVER"
@@ -100,10 +105,13 @@ export function LiffLeaveRequestDetail({
                             ) : null}
                             <section className="space-y-0">
                                 {detail.employee ? (
-                                    <DetailRow
-                                        label="พนักงาน"
-                                        value={`${detail.employee.firstName} ${detail.employee.lastName}${detail.employee.nickname ? ` (${detail.employee.nickname})` : ""}`}
-                                    />
+                                    <>
+                                        <DetailRow label="พนักงาน" value={getEmployeeDisplayName(detail.employee)} />
+                                        <DetailRow
+                                            label="ตำแหน่งและแผนก"
+                                            value={`${detail.employee.position} · ${detail.employee.dept?.name ?? "ไม่ระบุแผนก"}`}
+                                        />
+                                    </>
                                 ) : null}
                                 <DetailRow label="เหตุผล" value={detail.reason} />
                                 {detail.emergencyReason ? (
@@ -137,11 +145,16 @@ export function LiffLeaveRequestDetail({
                         {availableActions.length > 0 ? (
                             <div className="shrink-0 border-t border-border-subtle bg-surface px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3">
                                 <section className="space-y-2" aria-label="การดำเนินการคำขอลา">
-                                    {availableActions.map((action) => (
+                                    {approverActions.length > 0 ? (
+                                        <LiffApproverActions
+                                            actions={approverActions}
+                                            onAction={(action) => onAction(action, detail)}
+                                        />
+                                    ) : null}
+                                    {employeeActions.map((action) => (
                                         <ActionButton
                                             key={action}
                                             action={action}
-                                            emphasized={hasAuthorizedApproveIntent && action === "APPROVE"}
                                             onClick={() => onAction(action, detail)}
                                         />
                                     ))}
@@ -181,30 +194,23 @@ function DetailRow({
 
 function ActionButton({
     action,
-    emphasized,
     onClick,
 }: {
-    action: LiffLeaveAvailableAction;
-    emphasized: boolean;
+    action: EmployeeLeaveAction;
     onClick: () => void;
 }): ReactElement {
-    const config: Record<LiffLeaveAvailableAction, { label: string; icon: typeof Check; destructive?: boolean }> = {
+    const config: Record<EmployeeLeaveAction, { label: string; icon: typeof X; destructive?: boolean }> = {
         CANCEL: { label: "ยกเลิกคำขอลา", icon: X, destructive: true },
         REQUEST_CANCELLATION: { label: "ขอยกเลิกวันลา", icon: X, destructive: true },
         REQUEST_NOT_TAKEN: { label: "แจ้งไม่ได้ใช้วันลา", icon: RotateCcw },
-        APPROVE: { label: "อนุมัติ", icon: Check },
-        REJECT: { label: "ไม่อนุมัติ", icon: X, destructive: true },
-        CONFIRM_NOT_TAKEN: { label: "ยืนยันไม่ได้ใช้วันลา", icon: RotateCcw },
-        CONFIRM_CANCELLATION: { label: "ยืนยันยกเลิกและคืนโควต้า", icon: Check },
-        REJECT_CANCELLATION: { label: "ไม่ยืนยันการยกเลิก", icon: X, destructive: true },
     };
     const item = config[action];
     const Icon = item.icon;
     return (
         <Button
             type="button"
-            variant={emphasized ? "default" : "outline"}
-            className={`min-h-12 w-full justify-start ${emphasized ? "bg-module-leave-solid text-content-on-brand hover:bg-module-leave-solid-hover" : item.destructive ? "border-status-danger-border text-status-danger-strong" : ""}`}
+            variant="outline"
+            className={`min-h-12 w-full justify-start ${item.destructive ? "border-status-danger-border text-status-danger-strong" : ""}`}
             onClick={onClick}
         >
             <Icon className="size-4" aria-hidden="true" />

@@ -118,8 +118,7 @@ describe("ManagerApprovalDashboard decisions", () => {
 
     async function openDecision(button: string) {
         const view = render(ui({}));
-        // The quick filter of the history can have the same name; the card comes first.
-        fireEvent.click((await screen.findAllByRole("button", { name: button }))[0]);
+        fireEvent.click(await screen.findByRole("button", { name: button }));
         return { ...view, dialog: within(screen.getByRole("dialog")) };
     }
 
@@ -184,6 +183,8 @@ describe("ManagerApprovalDashboard decisions", () => {
         });
         await waitFor(() => expect(apiGet).toHaveBeenCalledTimes(2));
 
+        // The card behind the dialog already shows the new reason.
+        expect(screen.getByText("เกินสิทธิ์ 1 วัน เหตุผลพิเศษ: เหตุผลที่แก้ทีหลัง")).toBeInTheDocument();
         expect(dialog.getByText(shown)).toBeInTheDocument();
         fireEvent.click(dialog.getByRole("button", { name: "อนุมัติ" }));
         await waitFor(() => expect(api.submitLeaveDecision).toHaveBeenCalledWith(

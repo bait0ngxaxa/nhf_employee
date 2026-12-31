@@ -31,9 +31,11 @@ import {
 } from "@/modules/line/client";
 import type { LeaveHistoryFilters } from "../../application/queries/history-filters";
 import type { LeavePresentationCapabilities } from "../../application/types";
+import { getEmployeeDisplayName } from "@/modules/employee/client";
+import { describeApprovalLeave, describeDecisionEffect, isApproverAction, listApprovalWarnings } from "../approval-request";
 import type { ApproverLeaveAction, EmployeeLeaveAction, LiffLeaveApprovalItem, LiffLeaveApprovalsResponse, LiffLeaveProfileResponse, LiffLeaveRequestDetail as LiffLeaveRequestDetailData } from "../types";
 
-import { LiffLeaveApprovals } from "./LiffLeaveApprovals";
+import { LiffLeaveApprovals, countWaitingApprovals } from "./LiffLeaveApprovals";
 import {
     LiffLeaveDecisionSheet,
     type LiffLeaveMutationIntent,
@@ -42,10 +44,6 @@ import { LiffLeaveHistory } from "./LiffLeaveHistory";
 import { LiffLeaveOverview } from "./LiffLeaveOverview";
 import { LiffLeaveRequestDetail } from "./LiffLeaveRequestDetail";
 import { LiffLeaveRequestForm } from "./LiffLeaveRequestForm";
-import {
-    formatLeaveDateRange,
-    getLeaveTypeLabel,
-} from "./leave-format";
 import type { LiffHomeResponse } from "@/modules/line/client";
 
 type LeaveViewState = "LOADING" | "READY" | "ERROR";
@@ -497,17 +495,18 @@ export function LiffLeaveApp(): ReactElement {
         setSelectedDetailActionIntent(null);
         setMutationFromDetail(fromDetail);
         setMutationError(null);
+        const { title, dates } = describeApprovalLeave(request);
         setMutationIntent({
             requestId: request.id,
             action,
-            title: getLeaveTypeLabel(request.leaveType),
-            leaveType: request.leaveType,
+            title,
+            summary: dates,
             specialReason: request.specialReason,
-            summary: formatLeaveDateRange(request.startDate, request.endDate),
-            hasWarnings: Boolean(
-                "overQuotaDays" in request
-                && (request.overQuotaDays > 0 || request.emergencyReason || request.specialReason),
-            ),
+            ...(isApproverAction(action) ? {
+                employeeName: request.employee ? getEmployeeDisplayName(request.employee) : undefined,
+                effect: describeDecisionEffect(action, request.durationDays),
+                warnings: listApprovalWarnings("LEAVE", request),
+            } : {}),
         });
     }, [selectedDetail, startDetailSequence]);
 
@@ -621,6 +620,7 @@ export function LiffLeaveApp(): ReactElement {
     const canCreateOwnRequests = leaveCapabilities?.canCreateOwnRequests === true;
     const showApprovalTab = canReadAssignedApprovals
         && (hadApprovalWork || approvals.hasActionableWork);
+    const waitingCount = countWaitingApprovals(approvals);
     const hasMineTab = canReadOwnRequests && profile !== null;
     const effectiveActiveTab = activeTab === "approvals" && showApprovalTab
         ? "approvals"
@@ -653,10 +653,7 @@ export function LiffLeaveApp(): ReactElement {
                             <TabsList className={`grid w-full ${hasMineTab ? "grid-cols-2" : "grid-cols-1"} bg-surface-muted p-1`}>
                                 {hasMineTab ? <TabsTrigger value="mine">วันลาของฉัน</TabsTrigger> : null}
                                 <TabsTrigger value="approvals">
-                                    รอพิจารณา
-                                    {approvals.hasActionableWork ? (
-                                        <span className="ml-1 size-2 rounded-full bg-status-attention-icon" aria-label="มีรายการรอพิจารณา" />
-                                    ) : null}
+                                    รอพิจารณา{waitingCount > 0 ? ` ${waitingCount}` : ""}
                                 </TabsTrigger>
                             </TabsList>
                         ) : null}
@@ -692,7 +689,9 @@ export function LiffLeaveApp(): ReactElement {
                         {showApprovalTab ? (
                             <TabsContent value="approvals" className="mt-5 space-y-4">
                                 <WorkspaceHeading asset="leave" size="liff">
-                                    <h1 className="text-2xl font-bold tracking-tight text-content-heading">Leave</h1>
+                                    <h1 className="text-lg/8 font-bold tracking-tight text-content-heading">
+                                        คำขอที่รอคุณพิจารณา
+                                    </h1>
                                 </WorkspaceHeading>
                                 {approvalError ? (
                                     <ErrorState
@@ -708,6 +707,7 @@ export function LiffLeaveApp(): ReactElement {
                                     <LiffLeaveApprovals
                                         approvals={approvals}
                                         isLoading={isApprovalsLoading}
+                                        openingRequestId={openingRequestId}
                                         onOpenDetail={(requestId) => void openDetail(requestId)}
                                         onAction={startAction}
                                         canUseAction={(action) => canUseLiffLeaveAction(action, leaveCapabilities)}
