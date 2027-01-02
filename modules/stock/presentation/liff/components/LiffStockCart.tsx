@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2, Minus, Plus, ShoppingCart, Trash2 } from "lucide-react";
-import type { ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 
 import type { BrowseCartItem } from "../../dashboard/components/stockVariant.shared";
 import {
@@ -13,6 +13,8 @@ import {
     Dialog,
     DialogContent,
     DialogDescription,
+    DialogFooter,
+    DialogHeader,
     DialogScrollArea,
     DialogTitle,
 } from "@/components/ui/dialog";
@@ -48,6 +50,8 @@ export function LiffStockCart({
     onSubmit,
     canCreateRequests,
 }: LiffStockCartProps): ReactElement {
+    const titleRef = useRef<HTMLHeadingElement>(null);
+    const [clearQuestionOpen, setClearQuestionOpen] = useState(false);
     const canSubmit = canCreateRequests
         && items.length > 0
         && projectCode.trim().length > 0;
@@ -64,9 +68,18 @@ export function LiffStockCart({
                 scrollMode="area"
                 className="bottom-0 left-0 top-auto max-h-[90vh] supports-[height:100dvh]:max-h-[90dvh] max-w-none translate-x-0 translate-y-0 gap-0 rounded-b-none rounded-t-xl border-x-0 border-b-0 p-0 sm:left-1/2 sm:max-w-lg sm:-translate-x-1/2"
                 aria-busy={submitting}
+                onOpenAutoFocus={(event) => {
+                    // The first button removes an item.
+                    event.preventDefault();
+                    titleRef.current?.focus();
+                }}
             >
                 <div className="shrink-0 border-b border-border-subtle bg-module-stock-badge-surface px-4 py-4 pr-12">
-                    <DialogTitle className="flex items-center gap-2 text-lg leading-7 text-content-heading">
+                    <DialogTitle
+                        ref={titleRef}
+                        tabIndex={-1}
+                        className="flex items-center gap-2 rounded-sm text-lg leading-7 text-content-heading outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
                         <ShoppingCart className="size-5 text-module-stock-solid" aria-hidden="true" />
                         ตะกร้าเบิกวัสดุ
                     </DialogTitle>
@@ -176,8 +189,8 @@ export function LiffStockCart({
                         <Button
                             type="button"
                             variant="ghost"
-                            onClick={onClear}
-                        disabled={submitting || !canCreateRequests}
+                            onClick={() => setClearQuestionOpen(true)}
+                            disabled={submitting || !canCreateRequests}
                             className="min-h-11 w-full text-status-danger-foreground"
                         >
                             ล้างตะกร้าทั้งหมด
@@ -204,6 +217,45 @@ export function LiffStockCart({
                         )}
                     </Button>
                 </div>
+
+                {/* Inside the content, so that a press on the question does not close the cart. */}
+                <Dialog open={clearQuestionOpen} onOpenChange={setClearQuestionOpen}>
+                    <DialogContent
+                        scrollMode="content"
+                        className="sm:max-w-md"
+                        fallbackFocusRef={titleRef}
+                    >
+                        <DialogHeader>
+                            <DialogTitle className="text-status-danger-strong">
+                                ล้างตะกร้า?
+                            </DialogTitle>
+                            <DialogDescription>
+                                ลบทั้ง {items.length} รายการและชื่อย่อโครงการออกจากตะกร้า ย้อนกลับไม่ได้
+                            </DialogDescription>
+                        </DialogHeader>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setClearQuestionOpen(false)}
+                                className="min-h-11"
+                            >
+                                ไม่ล้าง
+                            </Button>
+                            <Button
+                                type="button"
+                                variant="destructive"
+                                onClick={() => {
+                                    onClear();
+                                    setClearQuestionOpen(false);
+                                }}
+                                className="min-h-11"
+                            >
+                                ล้างตะกร้า
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
             </DialogContent>
         </Dialog>
     );

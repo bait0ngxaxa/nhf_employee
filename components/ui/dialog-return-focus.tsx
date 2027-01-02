@@ -44,6 +44,17 @@ export function DialogOpenerProvider({
 }
 
 /**
+ * Nothing useful has the focus. When the opener disappears inside an outer
+ * dialog, Radix puts the focus on the frame of that dialog.
+ */
+function isFocusLost(): boolean {
+  const focused = document.activeElement
+  return focused === null
+    || focused === document.body
+    || focused.matches('[role="dialog"], [role="alertdialog"]')
+}
+
+/**
  * Gives the focus back when the dialog closes, unless the caller's handler
  * prevents it or the focus already went to another control. It does not prevent
  * the event, so that Radix still returns to a real trigger.
@@ -59,7 +70,7 @@ export function useDialogReturnFocus(
     if (event.defaultPrevented) return
     // The browser ignores focus() on a control that is gone, hidden or disabled.
     for (const target of [opener, fallbackFocusRef?.current]) {
-      if (document.activeElement !== document.body) return
+      if (!isFocusLost()) return
       target?.focus({ preventScroll: true })
     }
   }
