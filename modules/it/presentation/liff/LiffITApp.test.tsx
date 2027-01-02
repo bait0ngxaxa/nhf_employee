@@ -681,6 +681,37 @@ describe("LiffITApp requester experience", () => {
         },
     );
 
+    it.each([401, 403, 404, 409] as const)(
+        "keeps the retry of an unknown message when the refresh gets %s, without the stale Ticket",
+        async (status) => {
+            mocks.fetchTicket
+                .mockResolvedValueOnce(TICKET_DETAIL)
+                .mockRejectedValueOnce(new LiffApiError(`ตรวจสอบสถานะไม่ได้ (${status})`, status));
+            mocks.postComment.mockRejectedValueOnce(new LiffApiError("Ticket มีการเปลี่ยนแปลง", 409))
+                .mockResolvedValueOnce({
+                    comment: {
+                        id: "requester-note", createdAt: "2026-09-26T04:00:00.000Z", authorDisplayName: "พนักงาน",
+                        authorSide: "REQUESTER", body: "ขออัปเดต", attachments: [],
+                    },
+                    replayed: true,
+                });
+            render(<LiffITApp ticketId="42" />);
+            fireEvent.change(await screen.findByRole("textbox", { name: "ตอบกลับ" }), { target: { value: "ขออัปเดต" } });
+            fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
+            fireEvent.click(await screen.findByRole("button", { name: "โหลดสถานะคำขอล่าสุด" }));
+
+            expect(await screen.findByText(`ตรวจสอบสถานะไม่ได้ (${status})`)).toBeInTheDocument();
+            expect(screen.queryByRole("heading", { name: TICKET.title })).not.toBeInTheDocument();
+            expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+            expect(screen.getByText(/ยังไม่รู้ว่าข้อความนี้ส่งสำเร็จหรือไม่/)).toBeInTheDocument();
+            fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความเดิมอีกครั้ง" }));
+
+            expect(await screen.findByText("ข้อความนี้ส่งเรียบร้อยแล้ว")).toBeInTheDocument();
+            expect(await screen.findByRole("heading", { name: TICKET.title })).toBeInTheDocument();
+            expect(mocks.postComment.mock.calls[1]).toEqual(mocks.postComment.mock.calls[0]);
+        },
+    );
+
     it("retains Ticket and conversation content after a transient refresh failure and applies the next confirmed status", async () => {
         const refresh = deferred<typeof TICKET_DETAIL>();
         const existingComment = {

@@ -221,17 +221,17 @@ describe("LiffITConversation", () => {
         },
     );
 
-    it("reuses a failed comment key for the same body and creates a new one when the body changes", async () => {
+    it("reuses a refused comment key for the same body and creates a new one when the body changes", async () => {
         mocks.postComment
-            .mockRejectedValueOnce(new LiffApiError("ระบบ Ticket ขัดข้องชั่วคราว กรุณาลองอีกครั้ง", 503))
-            .mockRejectedValueOnce(new LiffApiError("ระบบ Ticket ขัดข้องชั่วคราว กรุณาลองอีกครั้ง", 503))
+            .mockRejectedValueOnce(new LiffApiError("ข้อมูลข้อความหรือรูปภาพไม่ถูกต้อง", 400))
+            .mockRejectedValueOnce(new LiffApiError("ข้อมูลข้อความหรือรูปภาพไม่ถูกต้อง", 400))
             .mockResolvedValueOnce({ comment: COMMENT, replayed: false });
         renderConversation();
         await screen.findByRole("textbox", { name: "ตอบกลับ" });
         const composer = screen.getByRole("textbox", { name: "ตอบกลับ" });
         fireEvent.change(composer, { target: { value: "ข้อความเดิม" } });
         fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
-        expect(await screen.findByRole("alert")).toHaveTextContent("ระบบ Ticket ขัดข้องชั่วคราว");
+        expect(await screen.findByRole("alert")).toHaveTextContent("ข้อมูลข้อความหรือรูปภาพไม่ถูกต้อง");
         fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
         await waitFor(() => expect(mocks.postComment).toHaveBeenCalledTimes(2));
         expect(mocks.postComment.mock.calls[0]?.[3]).toBe("comment-attempt-1");
@@ -258,7 +258,7 @@ describe("LiffITConversation", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
         expect(await screen.findByRole("alert")).toHaveTextContent("ระบบ Ticket ขัดข้องชั่วคราว");
-        fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
+        fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความเดิมอีกครั้ง" }));
 
         await waitFor(() => expect(mocks.postComment).toHaveBeenCalledTimes(2));
         const firstKey = mocks.postComment.mock.calls[0]?.[3];
@@ -266,10 +266,10 @@ describe("LiffITConversation", () => {
         expect(mocks.postComment.mock.calls[1]?.[3]).toBe(firstKey);
     });
 
-    it("keeps selected evidence in a failed retry signature and changes the attempt after selection changes", async () => {
+    it("keeps selected evidence in the signature after a refusal and changes the attempt after selection changes", async () => {
         mocks.postComment
-            .mockRejectedValueOnce(new LiffApiError("ระบบ Ticket ขัดข้องชั่วคราว กรุณาลองอีกครั้ง", 503))
-            .mockRejectedValueOnce(new LiffApiError("ระบบ Ticket ขัดข้องชั่วคราว กรุณาลองอีกครั้ง", 503))
+            .mockRejectedValueOnce(new LiffApiError("ข้อมูลข้อความหรือรูปภาพไม่ถูกต้อง", 400))
+            .mockRejectedValueOnce(new LiffApiError("ข้อมูลข้อความหรือรูปภาพไม่ถูกต้อง", 400))
             .mockResolvedValueOnce({ comment: COMMENT, replayed: false });
         renderConversation();
         fireEvent.change(await screen.findByRole("textbox", { name: "ตอบกลับ" }), {
@@ -533,8 +533,8 @@ describe("LiffITConversation", () => {
             const view = await openAndType();
             fireEvent.click(button("ส่งและเปิดงานอีกครั้ง"));
             expect(await screen.findByRole("alert")).toHaveTextContent("เชื่อมต่อไม่ได้");
-            await waitFor(() => expect(button("ส่งและเปิดงานอีกครั้ง")).toBeEnabled());
-            fireEvent.click(button("ส่งและเปิดงานอีกครั้ง"));
+            await waitFor(() => expect(button("ส่งข้อความเดิมอีกครั้ง")).toBeEnabled());
+            fireEvent.click(button("ส่งข้อความเดิมอีกครั้ง"));
             const confirmation = await screen.findByText("ส่งข้อความแล้ว คำขอกลับไปเป็น “กำลังดำเนินการ”");
             expect(mocks.postComment.mock.calls).toEqual([
                 [42, "ยังเปิดไม่ติด", [], "comment-attempt-1", true],
@@ -567,6 +567,201 @@ describe("LiffITConversation", () => {
             fireEvent.click(button("ส่งและเปิดงานอีกครั้ง"));
             expect(await screen.findByText("บัญชีนี้ส่งข้อความไม่ได้")).toBeInTheDocument();
             expect(screen.queryByRole("button", { name: /ยังไม่หาย|ส่งและเปิด/ })).not.toBeInTheDocument();
+        });
+    });
+
+    describe("while the result of a message is unknown", () => {
+        const RETRY = "ส่งข้อความเดิมอีกครั้ง";
+        const NOTICE = 'ยังไม่รู้ว่าข้อความนี้ส่งสำเร็จหรือไม่ กรุณากด "ส่งข้อความเดิมอีกครั้ง" เพื่อยืนยันผล ระบบจะไม่สร้างข้อความซ้ำ';
+        const RESOLUTION = { resolvedAt: "2026-09-26T04:00:00.000Z", loadedAtMs: Date.parse("2026-09-27T04:00:00.000Z") };
+        const FILE = new File(["evidence"], "หลักฐาน.png", { type: "image/png" });
+        const onTicketRefresh = vi.fn();
+        const failure = (status: number | undefined, details?: unknown, recovered = false): LiffApiError =>
+            new LiffApiError(`ล้มเหลว ${status}`, status, details, recovered ? { recovered: true, replayed: false } : undefined);
+        const conversation = (status: ITTicketStatus, refreshVersion = 0, ticketRefreshing = false) => (
+            <LiffITConversation
+                ticketId={42}
+                status={status}
+                refreshVersion={refreshVersion}
+                ticketRefreshing={ticketRefreshing}
+                resolution={status === "RESOLVED" ? RESOLUTION : { ...RESOLUTION, resolvedAt: null }}
+                onTicketRefresh={onTicketRefresh}
+            />
+        );
+        const press = async (name: string): Promise<void> => {
+            await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+        };
+        const field = (): HTMLElement => screen.getByRole("textbox", { name: "ตอบกลับ" });
+        const expectUnconfirmed = (): void => {
+            expect(screen.getByText(NOTICE)).toBeInTheDocument();
+            expect(screen.getByRole("button", { name: RETRY })).toBeEnabled();
+            expect(screen.queryByText("ข้อความนี้ยังไม่ได้ส่ง")).not.toBeInTheDocument();
+        };
+        const expectOneMessage = (count: number, reopen = false, files: readonly File[] = []): void => {
+            expect(mocks.postComment.mock.calls).toEqual(
+                Array.from({ length: count }, () => [42, "ข้อความเดิม", files, "comment-attempt-1", reopen]),
+            );
+        };
+        async function send(answer: LiffApiError, status: ITTicketStatus = "IN_PROGRESS", withFile = false) {
+            mocks.postComment.mockRejectedValueOnce(answer);
+            const view = render(conversation(status));
+            await screen.findByText("ยังไม่มีข้อความในบทสนทนา");
+            const reopens = status === "RESOLVED";
+            if (reopens) fireEvent.click(screen.getByRole("button", { name: "ยังไม่หาย" }));
+            fireEvent.change(screen.getByRole("textbox"), { target: { value: " ข้อความเดิม " } });
+            if (withFile) fireEvent.change(screen.getByLabelText("รูปภาพประกอบ (ไม่บังคับ)"), { target: { files: [FILE] } });
+            await press(reopens ? "ส่งและเปิดงานอีกครั้ง" : "ส่งข้อความ");
+            // Selected files are read before the request.
+            await waitFor(() => expect(mocks.postComment).toHaveBeenCalledOnce());
+            await act(async () => undefined);
+            return view;
+        }
+
+        beforeEach(() => {
+            mocks.postComment.mockReset();
+            mocks.postComment.mockResolvedValue({ comment: COMMENT, replayed: true });
+        });
+
+        it.each([undefined, 500, 503, 409])("locks text and images after %s and sends the same attempt again", async (status) => {
+            await send(failure(status), "IN_PROGRESS", true);
+            expectUnconfirmed();
+            if (status !== 409) {
+                expect(field()).toBeDisabled();
+                expect(screen.getByLabelText("รูปภาพประกอบ (ไม่บังคับ)")).toBeDisabled();
+                expect(screen.getByRole("button", { name: "นำรูปภาพ หลักฐาน.png ออก" })).toBeDisabled();
+                fireEvent.change(field(), { target: { value: "ข้อความอื่น" } });
+                expect(field()).toHaveValue(" ข้อความเดิม ");
+                expect(screen.queryByRole("button", { name: "ส่งข้อความ" })).not.toBeInTheDocument();
+            }
+            await press(RETRY);
+
+            expectOneMessage(2, false, [FILE]);
+            expect(screen.getByText("ข้อความนี้ส่งเรียบร้อยแล้ว")).toBeInTheDocument();
+            expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+            expect(field()).toBeEnabled();
+            expect(field()).toHaveValue("");
+            expect(screen.queryByRole("list", { name: "รูปภาพที่เลือก" })).not.toBeInTheDocument();
+        });
+
+        it.each([
+            ["401", failure(401)],
+            ["401 after LINE connected again", failure(401, undefined, true)],
+            ["403", failure(403)],
+            ["429", failure(429)],
+        ])("keeps the attempt when a retry gets %s", async (_name, answer) => {
+            await send(failure(undefined));
+            mocks.postComment.mockRejectedValueOnce(answer);
+            await press(RETRY);
+            expectUnconfirmed();
+            await press(RETRY);
+            expectOneMessage(3);
+            expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+            expect(field()).toBeEnabled();
+        });
+
+        it.each([
+            ["400", failure(400)],
+            ["401", failure(401)],
+            ["401 after LINE connected again", failure(401, undefined, true)],
+            ["429", failure(429)],
+        ])("unlocks after %s on a first attempt", async (_name, answer) => {
+            await send(answer);
+            expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+            expect(field()).toBeEnabled();
+            fireEvent.change(field(), { target: { value: "ข้อความใหม่" } });
+            await press("ส่งข้อความ");
+            expect(mocks.postComment.mock.calls[1]?.slice(1, 4)).toEqual(["ข้อความใหม่", [], "comment-attempt-2"]);
+        });
+
+        it("offers the text as unsent after 403 on a first attempt", async () => {
+            await send(failure(403));
+            expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+            expect(screen.getByRole("textbox", { name: "ข้อความนี้ยังไม่ได้ส่ง" })).toHaveValue("ข้อความเดิม");
+        });
+
+        it("unlocks the text when a retry is refused", async () => {
+            await send(failure(undefined));
+            mocks.postComment.mockRejectedValueOnce(failure(409, { code: "TICKET_NOT_COMMENTABLE" }));
+            await press(RETRY);
+            expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+            expect(field()).toBeEnabled();
+            expect(field()).toHaveValue(" ข้อความเดิม ");
+            expect(onTicketRefresh).toHaveBeenCalledOnce();
+        });
+
+        it("keeps the notice and the retry after 403 and 409, during a refresh and on a closed Ticket", async () => {
+            const view = await send(failure(409));
+            expect(screen.getByRole("button", { name: "โหลดสถานะคำขอล่าสุด" })).toBeEnabled();
+            mocks.postComment.mockRejectedValueOnce(failure(403));
+            await press(RETRY);
+            expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+            expectUnconfirmed();
+            view.rerender(conversation("IN_PROGRESS", 1, true));
+            expectUnconfirmed();
+            for (const status of ["CANCELLED", "CLOSED"] as const) {
+                view.rerender(conversation(status, 2));
+                expectUnconfirmed();
+            }
+            await press(RETRY);
+            expectOneMessage(3);
+            expect(screen.getByText("ข้อความนี้ส่งเรียบร้อยแล้ว")).toBeInTheDocument();
+        });
+
+        it("keeps the notice when the conversation itself can no longer be read", async () => {
+            const view = await send(failure(undefined));
+            mocks.fetchConversation.mockRejectedValueOnce(failure(404));
+            view.rerender(conversation("IN_PROGRESS", 1));
+            await screen.findByRole("alert");
+            expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+            expectUnconfirmed();
+        });
+
+        it("repeats a lost reopen with its flag after the Ticket shows IN_PROGRESS", async () => {
+            const view = await send(failure(undefined), "RESOLVED");
+            expect(screen.queryByRole("button", { name: "ไม่ส่งแล้ว" })).not.toBeInTheDocument();
+            view.rerender(conversation("IN_PROGRESS", 1, true));
+            view.rerender(conversation("IN_PROGRESS", 1));
+            expectUnconfirmed();
+            expect(field()).toBeDisabled();
+            await press(RETRY);
+            expectOneMessage(2, true);
+            expect(onTicketRefresh).toHaveBeenCalledOnce();
+            expect(field()).toHaveValue("");
+        });
+
+        it("does not offer another reopen beside an unknown one", async () => {
+            const view = await send(failure(undefined), "RESOLVED");
+            mocks.postComment.mockRejectedValueOnce(failure(403));
+            await press(RETRY);
+            expectUnconfirmed();
+            view.rerender(conversation("RESOLVED", 1, true));
+            expect(screen.queryByRole("button", { name: "ยังไม่หาย" })).not.toBeInTheDocument();
+            expectUnconfirmed();
+        });
+
+        it("retries without reading the files again, and sends nothing when the first read fails", async () => {
+            await send(failure(undefined), "IN_PROGRESS", true);
+            vi.mocked(crypto.subtle.digest).mockRejectedValue(new Error("unreadable"));
+            await press(RETRY);
+            expectOneMessage(2, false, [FILE]);
+
+            fireEvent.change(field(), { target: { value: "ข้อความใหม่" } });
+            fireEvent.change(screen.getByLabelText("รูปภาพประกอบ (ไม่บังคับ)"), { target: { files: [FILE] } });
+            await press("ส่งข้อความ");
+            expect(await screen.findByRole("alert")).toHaveTextContent("อ่านรูปภาพที่เลือกไม่ได้");
+            expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+            expect(mocks.postComment).toHaveBeenCalledTimes(2);
+        });
+
+        it("moves the focus to the retry, and to the result after it", async () => {
+            mocks.postComment.mockRejectedValueOnce(failure(undefined));
+            render(conversation("IN_PROGRESS"));
+            fireEvent.change(await screen.findByRole("textbox"), { target: { value: "ข้อความเดิม" } });
+            screen.getByRole("button", { name: "ส่งข้อความ" }).focus();
+            await press("ส่งข้อความ");
+            await waitFor(() => expect(screen.getByRole("button", { name: RETRY })).toHaveFocus());
+            await press(RETRY);
+            await waitFor(() => expect(screen.getByText("ข้อความนี้ส่งเรียบร้อยแล้ว").parentElement).toHaveFocus());
         });
     });
 

@@ -4,6 +4,7 @@
 
 import { WorkspaceHeading } from "@/components/ui/workspace-heading";
 import {
+    useCallback,
     useEffect,
     useRef,
     useState,
@@ -82,7 +83,12 @@ type TicketState =
         readonly loadedAtMs: number;
         readonly refreshError?: string;
     }
-    | { readonly kind: "error"; readonly message: string };
+    | {
+        readonly kind: "error";
+        readonly message: string;
+        /** Keeps a message with an unknown result on the screen; the Ticket itself is not shown. */
+        readonly unresolvedTicket: ITRequesterTicketDetail | null;
+    };
 
 function getErrorMessage(error: unknown, fallback: string): string {
     return error instanceof LiffApiError ? error.message : fallback;
@@ -583,6 +589,10 @@ function LiffITTicketDetail({ ticketId }: { readonly ticketId: string }): ReactE
     const [refreshVersion, setRefreshVersion] = useState(0);
     const [refreshing, setRefreshing] = useState(false);
     const [ticketState, setTicketState] = useState<TicketState | null>(null);
+    const messageUnresolvedRef = useRef(false);
+    const handleUnresolvedChange = useCallback((unresolved: boolean): void => {
+        messageUnresolvedRef.current = unresolved;
+    }, []);
 
     useEffect(() => {
         if (!validId) return;
@@ -603,17 +613,22 @@ function LiffITTicketDetail({ ticketId }: { readonly ticketId: string }): ReactE
                     || status === 408
                     || status === 429
                     || status >= 500;
+                const messageUnresolved = messageUnresolvedRef.current;
                 setTicketState((current) => {
                     if (current?.kind === "loaded" && transientFailure) {
                         return { ...current, refreshError: message };
                     }
-                    return { kind: "error", message };
+                    const unresolvedTicket = current?.kind === "error"
+                        ? current.unresolvedTicket
+                        : messageUnresolved ? current?.ticket ?? null : null;
+                    return { kind: "error", message, unresolvedTicket };
                 });
             });
         return () => controller.abort();
     }, [numericId, refreshVersion, validId]);
 
     const ticket = ticketState?.kind === "loaded" ? ticketState.ticket : null;
+    const conversationTicket = ticketState?.kind === "error" ? ticketState.unresolvedTicket : ticket;
     const error = ticketState?.kind === "error" ? ticketState.message : null;
     const loadedAtMs = ticketState?.kind === "loaded" ? ticketState.loadedAtMs : 0;
     const refreshError = ticketState?.kind === "loaded" ? ticketState.refreshError ?? null : null;
@@ -661,75 +676,79 @@ function LiffITTicketDetail({ ticketId }: { readonly ticketId: string }): ReactE
                 </div>
             ) : null}
             {ticket ? (
-                <>
-                    <article className="space-y-5 rounded-xl border border-border-neutral bg-surface-raised p-4">
-                        <header className="space-y-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <p className="text-sm font-semibold tabular-nums text-content-muted">คำขอ #{ticket.id}</p>
-                                <ITTicketStatusBadge status={ticket.status} />
-                            </div>
-                            <div className="space-y-1">
-                                <p className="text-sm text-content-secondary">{IT_TICKET_TYPE_LABELS[ticket.type]}</p>
-                                <h1 className="break-words text-xl font-bold leading-7 tracking-tight text-content-heading">{ticket.title}</h1>
-                            </div>
-                        </header>
-                        <section aria-labelledby="liff-it-ticket-description-heading" className="space-y-2 border-t border-border-neutral pt-4">
-                            <h2 id="liff-it-ticket-description-heading" className="text-sm font-semibold text-content-heading">รายละเอียด</h2>
-                            <p className="whitespace-pre-wrap break-words text-sm leading-7 text-content-body">{ticket.description}</p>
-                            <ITTicketInitialAttachments
-                                attachments={ticket.initialAttachments}
-                                loadBlob={fetchLiffITAttachment}
-                            />
-                        </section>
-                        <dl className="grid grid-cols-1 gap-3 border-t border-border-neutral pt-4 text-sm sm:grid-cols-2">
-                            <div className="space-y-1">
-                                <dt className="text-xs font-medium text-content-muted">สร้างเมื่อ</dt>
-                                <dd><time dateTime={ticket.createdAt}>{formatITTicketDate(ticket.createdAt)}</time></dd>
-                            </div>
-                            <div className="space-y-1">
-                                <dt className="text-xs font-medium text-content-muted">ปรับปรุงล่าสุด</dt>
-                                <dd><time dateTime={ticket.updatedAt}>{formatITTicketDate(ticket.updatedAt)}</time></dd>
-                            </div>
-                            {ticket.resolvedAt ? (
-                                <div className="space-y-1 sm:col-span-2">
-                                    <dt className="text-xs font-medium text-content-muted">ดำเนินการเสร็จสิ้น</dt>
-                                    <dd><time dateTime={ticket.resolvedAt}>{formatITTicketDate(ticket.resolvedAt)}</time></dd>
-                                </div>
-                            ) : null}
-                        </dl>
-                    </article>
-                    <section aria-labelledby="liff-it-conversation-heading" className="space-y-3">
-                        <header className="space-y-1">
-                            <h2 id="liff-it-conversation-heading" className="flex items-center gap-2 text-lg font-semibold text-content-heading">
-                                <MessageSquareText aria-hidden="true" className="size-5 text-brand-foreground" />
-                                การสนทนา
-                            </h2>
-                            <p className="text-sm leading-6 text-content-secondary">ข้อความระหว่างคุณกับเจ้าหน้าที่ IT</p>
-                        </header>
-                        <LiffITConversation
-                            key={ticket.id}
-                            ticketId={ticket.id}
-                            status={ticket.status}
-                            refreshVersion={refreshVersion}
-                            ticketRefreshing={refreshing || refreshError !== null}
-                            resolution={{ resolvedAt: ticket.resolvedAt, loadedAtMs }}
-                            onTicketRefresh={() => {
-                                setRefreshing(true);
-                                setRefreshVersion((value) => value + 1);
-                            }}
+                <article className="space-y-5 rounded-xl border border-border-neutral bg-surface-raised p-4">
+                    <header className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-sm font-semibold tabular-nums text-content-muted">คำขอ #{ticket.id}</p>
+                            <ITTicketStatusBadge status={ticket.status} />
+                        </div>
+                        <div className="space-y-1">
+                            <p className="text-sm text-content-secondary">{IT_TICKET_TYPE_LABELS[ticket.type]}</p>
+                            <h1 className="break-words text-xl font-bold leading-7 tracking-tight text-content-heading">{ticket.title}</h1>
+                        </div>
+                    </header>
+                    <section aria-labelledby="liff-it-ticket-description-heading" className="space-y-2 border-t border-border-neutral pt-4">
+                        <h2 id="liff-it-ticket-description-heading" className="text-sm font-semibold text-content-heading">รายละเอียด</h2>
+                        <p className="whitespace-pre-wrap break-words text-sm leading-7 text-content-body">{ticket.description}</p>
+                        <ITTicketInitialAttachments
+                            attachments={ticket.initialAttachments}
+                            loadBlob={fetchLiffITAttachment}
                         />
                     </section>
-                    <ITTicketActivity
-                        key={`activity:${ticket.id}`}
-                        ticketId={ticket.id}
-                        ticketCreatedAt={ticket.createdAt}
-                        audience="REQUESTER"
-                        surface="LIFF"
-                        revision={refreshVersion}
-                        collapsible
-                        pageLoader={fetchLiffITTicketActivity}
+                    <dl className="grid grid-cols-1 gap-3 border-t border-border-neutral pt-4 text-sm sm:grid-cols-2">
+                        <div className="space-y-1">
+                            <dt className="text-xs font-medium text-content-muted">สร้างเมื่อ</dt>
+                            <dd><time dateTime={ticket.createdAt}>{formatITTicketDate(ticket.createdAt)}</time></dd>
+                        </div>
+                        <div className="space-y-1">
+                            <dt className="text-xs font-medium text-content-muted">ปรับปรุงล่าสุด</dt>
+                            <dd><time dateTime={ticket.updatedAt}>{formatITTicketDate(ticket.updatedAt)}</time></dd>
+                        </div>
+                        {ticket.resolvedAt ? (
+                            <div className="space-y-1 sm:col-span-2">
+                                <dt className="text-xs font-medium text-content-muted">ดำเนินการเสร็จสิ้น</dt>
+                                <dd><time dateTime={ticket.resolvedAt}>{formatITTicketDate(ticket.resolvedAt)}</time></dd>
+                            </div>
+                        ) : null}
+                    </dl>
+                </article>
+            ) : null}
+            {conversationTicket ? (
+                <section aria-labelledby="liff-it-conversation-heading" className="space-y-3">
+                    <header className="space-y-1">
+                        <h2 id="liff-it-conversation-heading" className="flex items-center gap-2 text-lg font-semibold text-content-heading">
+                            <MessageSquareText aria-hidden="true" className="size-5 text-brand-foreground" />
+                            การสนทนา
+                        </h2>
+                        <p className="text-sm leading-6 text-content-secondary">ข้อความระหว่างคุณกับเจ้าหน้าที่ IT</p>
+                    </header>
+                    <LiffITConversation
+                        key={conversationTicket.id}
+                        ticketId={conversationTicket.id}
+                        status={conversationTicket.status}
+                        refreshVersion={refreshVersion}
+                        ticketRefreshing={refreshing || refreshError !== null}
+                        ticketUnavailable={ticket === null}
+                        resolution={{ resolvedAt: conversationTicket.resolvedAt, loadedAtMs }}
+                        onTicketRefresh={() => {
+                            setRefreshing(true);
+                            setRefreshVersion((value) => value + 1);
+                        }}
+                        onUnresolvedChange={handleUnresolvedChange}
                     />
-                </>
+                </section>
+            ) : null}
+            {ticket ? (
+                <ITTicketActivity
+                    key={`activity:${ticket.id}`}
+                    ticketId={ticket.id}
+                    ticketCreatedAt={ticket.createdAt}
+                    audience="REQUESTER"
+                    surface="LIFF"
+                    revision={refreshVersion}
+                    collapsible
+                    pageLoader={fetchLiffITTicketActivity}
+                />
             ) : null}
         </main>
     );
