@@ -178,9 +178,10 @@ Links: the requester's LINE message opens LIFF, and the requester's Inbox and em
 
 ## Operator queue
 
-- The order is priority, then oldest first, then ID. Filtering and search run in SQL.
+- The order is priority, then oldest first, then ID. The history (`HISTORY`, `CLOSED`, `CANCELLED`) lists the last updated Ticket first, then the higher ID. Filtering and search run in SQL.
+- Each order has its own cursor. A cursor of the other order is refused.
 - The view "mine" is resolved on the server. A view, a filter or a cursor narrows the result and grants nothing.
-- Priority can change while someone reads the queue. If the Ticket that a cursor points to has moved, the server answers `409` with `QUEUE_CURSOR_STALE` and the client starts again from the first page.
+- Priority and the update time can change while someone reads the queue. If the Ticket that a cursor points to has moved, the server answers `409` with `QUEUE_CURSOR_STALE` and the client starts again from the first page.
 - This is not a snapshot. Other Tickets that move between pages can be missed until the queue is reloaded.
 - The numbers on the views ignore the active filters on purpose.
 

@@ -34,6 +34,7 @@ import {
     findOperatorITTickets,
     findRequesterITTicketDetailById,
     findRequesterITTickets,
+    type ITOperatorQueueOrder,
 } from "../infrastructure/persistence/ticket-query-repository";
 import {
     IT_TICKET_LIST_DEFAULT_LIMIT,
@@ -47,6 +48,7 @@ import {
     isValidITTicketId,
     normalizeITOperatorQueueSearch,
     splitITOperatorQueueSearchTerms,
+    usesITOperatorQueueHistoryOrder,
     type ITAssignableOperator,
     type ITOperatorReferenceData,
     type ITOperatorTicket,
@@ -144,17 +146,31 @@ function resolveITOperatorQueueAssignee(
     };
 }
 
-const ticketQueueCursorSchema = z.object({
-    priority: z.nativeEnum(ITTicketPriority),
-    createdAt: z.string().datetime({ offset: true }),
-    id: positiveSafeInteger,
-    filtersKey: z.string().regex(/^[a-f0-9]{64}$/),
-}).strict();
+/** Accepts only the exact text that `encodeITOperatorQueueCursor` wrote. */
+const cursorDateSchema = z.string().datetime({ offset: true })
+    .refine((value) => new Date(value).toISOString() === value)
+    .transform((value) => new Date(value));
+const cursorFiltersKeySchema = z.string().regex(/^[a-f0-9]{64}$/);
 
-interface ParsedITOperatorQueueCursor {
-    readonly priority: ITTicketPriority;
-    readonly createdAt: Date;
-    readonly id: number;
+const workQueueCursorSchema = z.object({
+    priority: z.nativeEnum(ITTicketPriority),
+    createdAt: cursorDateSchema,
+    id: positiveSafeInteger,
+    filtersKey: cursorFiltersKeySchema,
+}).strict().transform((cursor) => ({ ...cursor, order: "WORK" as const }));
+
+const historyQueueCursorSchema = z.object({
+    updatedAt: cursorDateSchema,
+    id: positiveSafeInteger,
+    filtersKey: cursorFiltersKeySchema,
+}).strict().transform((cursor) => ({ ...cursor, order: "HISTORY" as const }));
+
+type ParsedITOperatorQueueCursor =
+    | z.output<typeof workQueueCursorSchema>
+    | z.output<typeof historyQueueCursorSchema>;
+
+function getITOperatorQueueOrder(input: ITOperatorQueueQuery): ITOperatorQueueOrder {
+    return usesITOperatorQueueHistoryOrder(input.status) ? "HISTORY" : "WORK";
 }
 
 const IT_TICKET_PRIORITY_ORDER = ["P0", "P1", "P2", "P3"] as const satisfies
@@ -194,31 +210,28 @@ function decodeITOperatorQueueCursor(
         const json = Buffer.from(value, "base64url").toString("utf8");
         if (Buffer.from(json, "utf8").toString("base64url") !== value) return null;
         const parsedPayload: unknown = JSON.parse(json);
-        const parsed = ticketQueueCursorSchema.safeParse(parsedPayload);
-        if (!parsed.success) return null;
-        if (parsed.data.filtersKey !== getQueueCursorFiltersKey(input)) {
-            return null;
-        }
-
-        const createdAt = new Date(parsed.data.createdAt);
-        if (createdAt.toISOString() !== parsed.data.createdAt) return null;
-        return {
-            priority: parsed.data.priority,
-            createdAt,
-            id: parsed.data.id,
-        };
+        // Each order has its own shape, so a cursor of the other order does not parse.
+        const schema = getITOperatorQueueOrder(input) === "HISTORY"
+            ? historyQueueCursorSchema
+            : workQueueCursorSchema;
+        const parsed = schema.safeParse(parsedPayload);
+        return parsed.success && parsed.data.filtersKey === getQueueCursorFiltersKey(input)
+            ? parsed.data
+            : null;
     } catch {
         return null;
     }
 }
 
 function encodeITOperatorQueueCursor(
-    ticket: Pick<ITOperatorTicket, "id" | "priority" | "createdAt">,
+    ticket: Pick<ITOperatorTicket, "id" | "priority" | "createdAt" | "updatedAt">,
     input: ITOperatorQueueQuery,
 ): string {
+    const sortKeys = getITOperatorQueueOrder(input) === "HISTORY"
+        ? { updatedAt: ticket.updatedAt }
+        : { priority: ticket.priority, createdAt: ticket.createdAt };
     return Buffer.from(JSON.stringify({
-        priority: ticket.priority,
-        createdAt: ticket.createdAt,
+        ...sortKeys,
         id: ticket.id,
         filtersKey: getQueueCursorFiltersKey(input),
     }), "utf8").toString("base64url");
@@ -261,6 +274,29 @@ function createOperatorTicketSearchWhere(search: string): Prisma.ITTicketWhereIn
         : text;
 }
 
+/** The rows after the cursor in the order of the cursor. */
+function createCursorBoundary(cursor: ParsedITOperatorQueueCursor): Prisma.ITTicketWhereInput {
+    if (cursor.order === "HISTORY") {
+        return {
+            OR: [
+                { updatedAt: { lt: cursor.updatedAt } },
+                { updatedAt: cursor.updatedAt, id: { lt: cursor.id } },
+            ],
+        };
+    }
+    const cursorPriorityIndex = IT_TICKET_PRIORITY_ORDER.indexOf(cursor.priority);
+    const lowerPriorities = IT_TICKET_PRIORITY_ORDER.slice(cursorPriorityIndex + 1);
+    return {
+        OR: [
+            ...(lowerPriorities.length === 0
+                ? []
+                : [{ priority: { in: [...lowerPriorities] } }]),
+            { priority: cursor.priority, createdAt: { gt: cursor.createdAt } },
+            { priority: cursor.priority, createdAt: cursor.createdAt, id: { gt: cursor.id } },
+        ],
+    };
+}
+
 function createOperatorTicketWhere(
     input: ITOperatorQueueQuery,
     cursor: ParsedITOperatorQueueCursor | null,
@@ -290,19 +326,7 @@ function createOperatorTicketWhere(
     }
     if (input.search !== undefined) conditions.push(createOperatorTicketSearchWhere(input.search));
     if (conditions.length > 0) where.AND = conditions;
-    if (cursor !== null) {
-        const cursorPriorityIndex = IT_TICKET_PRIORITY_ORDER.indexOf(cursor.priority);
-        const lowerPriorities = IT_TICKET_PRIORITY_ORDER.slice(cursorPriorityIndex + 1);
-        const cursorBoundary: Prisma.ITTicketWhereInput[] = [
-            ...(lowerPriorities.length === 0
-                ? []
-                : [{ priority: { in: [...lowerPriorities] } }]),
-            { priority: cursor.priority, createdAt: { gt: cursor.createdAt } },
-            { priority: cursor.priority, createdAt: cursor.createdAt, id: { gt: cursor.id } },
-        ];
-        return { AND: [where, { OR: cursorBoundary }] };
-    }
-    return where;
+    return cursor === null ? where : { AND: [where, createCursorBoundary(cursor)] };
 }
 
 function assertRequesterReadScope(scopes: readonly string[], capability: string): void {
@@ -381,8 +405,8 @@ async function findEligibleITOperatorUserIds(
 }
 
 /**
- * Priority is a mutable sort key. A cursor is only continued while its anchor
- * Ticket still has the priority and creation time it was issued with; otherwise
+ * Priority and the update time are mutable sort keys. A cursor is only continued
+ * while its anchor Ticket still has the sort keys it was issued with; otherwise
  * the keyset boundary no longer describes the client's loaded rows.
  */
 async function assertITOperatorQueueCursorAnchorIsCurrent(
@@ -390,18 +414,16 @@ async function assertITOperatorQueueCursorAnchorIsCurrent(
     cursor: ParsedITOperatorQueueCursor,
 ): Promise<void> {
     const anchor = await findOperatorITTicketQueueAnchor(tx, cursor.id);
-    if (
-        anchor === null
-        || anchor.priority !== cursor.priority
-        || anchor.createdAt.getTime() !== cursor.createdAt.getTime()
-    ) {
-        throw new ITTicketQueueCursorStaleError();
-    }
+    const isCurrent = anchor !== null && (cursor.order === "HISTORY"
+        ? anchor.updatedAt.getTime() === cursor.updatedAt.getTime()
+        : anchor.priority === cursor.priority
+            && anchor.createdAt.getTime() === cursor.createdAt.getTime());
+    if (!isCurrent) throw new ITTicketQueueCursorStaleError();
 }
 
 /**
- * Lists a bounded organization-wide queue with priority/createdAt/id keyset
- * pagination. Each page is consistent; across pages a moved anchor is rejected
+ * Lists a bounded organization-wide queue with keyset pagination: by
+ * priority/createdAt/id, or by updatedAt/id for finished Tickets. Each page is consistent; across pages a moved anchor is rejected
  * as stale, but other concurrent changes can still move unseen rows across the
  * boundary until the client reloads from the first page.
  */
@@ -436,6 +458,7 @@ export async function listITOperatorTickets(
         const records = await findOperatorITTickets(
             tx,
             createOperatorTicketWhere(query, cursor, eligibleOperatorUserIds),
+            getITOperatorQueueOrder(query),
             query.limit + 1,
         );
         const hasMore = records.length > query.limit;

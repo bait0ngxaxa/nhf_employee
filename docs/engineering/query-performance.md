@@ -92,6 +92,7 @@ No change was made. The measurements explain why:
 These paths can become slow when data grows. Nobody has measured them:
 
 - Routine summary and Routine export read all candidate occurrences of the selected tasks.
+- IT Ticket history sorts all matching closed and cancelled Tickets by update time without an index.
 - Audit search uses substrings across relations, counts all matches and uses offset pages.
 - Leave approval tabs run up to nine queries for one page.
 - Employee search uses substrings, and employee statistics run six counts.

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 
+import { usesITOperatorQueueHistoryOrder } from "../../contracts";
 import { ITOperatorQueueList } from "./ITOperatorQueueList";
 import { ITOperatorQueueToolbar } from "./ITOperatorQueueToolbar";
 import { ITOperatorQueueViews } from "./ITOperatorQueueViews";
@@ -196,7 +197,9 @@ export function ITTicketOperatorQueue({
                             {heading?.title ?? view?.label ?? UNMATCHED_VIEW_LABEL}
                             {heading?.more ? <span className="ml-2 text-sm font-normal text-content-secondary">{heading.more}</span> : null}
                         </h2>
-                        <p className="text-sm text-content-secondary">เรียงตาม Priority แล้วงานเก่าก่อน</p>
+                        <p className="text-sm text-content-secondary">
+                            {usesITOperatorQueueHistoryOrder(filters.status) ? "เรียงตามอัปเดตล่าสุด" : "เรียงตาม Priority แล้วงานเก่าก่อน"}
+                        </p>
                     </div>
                     {/* A new child per completed load makes equal results announce again. */}
                     <p role="status" className="sr-only">
