@@ -21,6 +21,11 @@ export interface EmailRequestContextValue {
     formData: EmailRequestFormData;
     isFormLoading: boolean;
     hasUnresolvedSubmission: boolean;
+    /** The last retry got 401 or 403, so the person may never be able to confirm the request. */
+    canLeaveUnresolvedSubmission: boolean;
+    /** The person accepted the risk and may leave the page. */
+    unresolvedExitAcknowledged: boolean;
+    acknowledgeUnresolvedExit: () => void;
     formError: string | null;
     fieldErrors: Partial<Record<keyof EmailRequestFormData, string>>;
     handleInputChange: (e: ChangeEvent<HTMLInputElement>) => void;

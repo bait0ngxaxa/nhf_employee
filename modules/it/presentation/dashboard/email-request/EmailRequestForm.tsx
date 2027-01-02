@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
 import { AlertCircle, Loader2, Send } from "lucide-react";
+import { ITUnconfirmedSubmissionExit } from "../../ITUnconfirmedSubmissionExit";
 import { EmailRequestAccessFields } from "./EmailRequestAccessFields";
 import { useEmailRequestContext } from "./EmailRequestContext";
 import type { EmailRequestFormData } from "./types";
@@ -95,6 +96,9 @@ export function EmailRequestForm({ onCancel, onSuccess }: EmailRequestFormProps)
         formData,
         isFormLoading: isLoading,
         hasUnresolvedSubmission,
+        canLeaveUnresolvedSubmission,
+        unresolvedExitAcknowledged,
+        acknowledgeUnresolvedExit,
         formError: error,
         fieldErrors,
         handleInputChange,
@@ -131,9 +135,10 @@ export function EmailRequestForm({ onCancel, onSuccess }: EmailRequestFormProps)
                     )}
 
                     <form
-                        data-navigation-dirty={Object.values(formData).some((value) => Array.isArray(value) ? value.length > 0 : value !== "" && value !== "UNDECIDED")}
+                        // Leaving was confirmed once already, so the guard does not ask about the same content again.
+                        data-navigation-dirty={!unresolvedExitAcknowledged && Object.values(formData).some((value) => Array.isArray(value) ? value.length > 0 : value !== "" && value !== "UNDECIDED")}
                         data-navigation-submitting={isLoading}
-                        data-navigation-unresolved={hasUnresolvedSubmission}
+                        data-navigation-unresolved={hasUnresolvedSubmission && !unresolvedExitAcknowledged}
                         data-navigation-recovery="ยังยืนยันผลคำร้องไม่ได้ แบบฟอร์มถูกล็อกไว้ กรุณาส่งข้อมูลชุดเดิมอีกครั้งด้วยรหัสเดิมก่อนเปลี่ยนหน้า"
                         onSubmit={submitEmailRequest}
                         className="space-y-8"
@@ -245,6 +250,17 @@ export function EmailRequestForm({ onCancel, onSuccess }: EmailRequestFormProps)
                                 ยังยืนยันผลคำร้องไม่ได้ ระบบจะส่งข้อมูลชุดเดิมด้วยรหัสเดิมอีกครั้ง กรุณาอย่าแก้ไขข้อมูลจนกว่าจะได้รับผลยืนยัน
                             </p>
                         ) : null}
+                        {canLeaveUnresolvedSubmission ? (
+                            <div className="space-y-3 text-sm leading-6 text-content-secondary">
+                                <p>หากเข้าสู่ระบบใหม่หรือได้รับสิทธิ์คืนไม่ได้ กรุณาสอบถามทีม IT ว่าได้รับคำร้องนี้แล้วหรือไม่ก่อนส่งคำร้องใหม่</p>
+                                <ITUnconfirmedSubmissionExit
+                                    acknowledged={unresolvedExitAcknowledged}
+                                    acknowledgedMessage="รับทราบผลที่ยังไม่ยืนยันแล้ว คุณสามารถออกจากหน้านี้ได้ ระบบไม่ได้ยืนยันว่าคำร้องถูกส่งสำเร็จ"
+                                    confirmMessage="ผลการส่งคำร้องยังไม่ยืนยัน หากออกจากหน้านี้จะสูญเสียข้อมูลสำหรับลองส่งคำร้องเดิม กรุณาตรวจสอบกับทีม IT ก่อนส่งซ้ำ ต้องการอนุญาตให้ออกจากหน้านี้หรือไม่?"
+                                    onAcknowledge={acknowledgeUnresolvedExit}
+                                />
+                            </div>
+                        ) : null}
 
                         <div className="flex flex-col-reverse gap-3 border-t border-border-subtle pt-5 sm:flex-row sm:justify-end">
                             {onCancel && (
@@ -253,7 +269,7 @@ export function EmailRequestForm({ onCancel, onSuccess }: EmailRequestFormProps)
                                     variant="outline"
                                     onClick={() => { if (allowDashboardNavigation()) onCancel(); }}
                                     className="h-11 rounded-xl px-6"
-                                    disabled={isLoading || hasUnresolvedSubmission}
+                                    disabled={isLoading || (hasUnresolvedSubmission && !unresolvedExitAcknowledged)}
                                 >
                                     ยกเลิก
                                 </Button>

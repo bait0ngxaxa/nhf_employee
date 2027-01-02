@@ -17,6 +17,7 @@ import { apiPost } from "@/lib/client/api-client";
 import { API_ROUTES } from "@/lib/ssot/routes";
 import { emailRequestSchema } from "../../../domain/email-request/validation";
 import type { EmailRequestPresentationCapabilities } from "../../../domain/email-request/contracts";
+import { isAnsweredBeforeIdempotencyKey, isSubmissionAccessDenied } from "../../unconfirmed-submission";
 import { EmailRequestContext } from "./EmailRequestContext";
 import {
     type EmailRequestFormData,
@@ -128,6 +129,8 @@ export function EmailRequestProvider({
         useState<EmailRequestFormData>(initialFormData);
     const [isFormLoading, setIsFormLoading] = useState(false);
     const [hasUnresolvedSubmission, setHasUnresolvedSubmission] = useState(false);
+    const [canLeaveUnresolvedSubmission, setCanLeaveUnresolvedSubmission] = useState(false);
+    const [unresolvedExitAcknowledged, setUnresolvedExitAcknowledged] = useState(false);
     const [formError, setFormError] = useState<string | null>(null);
     const [fieldErrors, setFieldErrors] = useState<
         Partial<Record<keyof EmailRequestFormData, string>>
@@ -215,6 +218,8 @@ export function EmailRequestProvider({
         [hasUnresolvedSubmission, isFormLoading],
     );
 
+    const acknowledgeUnresolvedExit = useCallback(() => setUnresolvedExitAcknowledged(true), []);
+
     const handleSubmit = useCallback(
         async (e: FormEvent): Promise<boolean> => {
             e.preventDefault();
@@ -249,6 +254,8 @@ export function EmailRequestProvider({
             }
 
             setIsFormLoading(true);
+            setCanLeaveUnresolvedSubmission(false);
+            setUnresolvedExitAcknowledged(false);
             setFormError(null);
             setFieldErrors({});
 
@@ -275,13 +282,14 @@ export function EmailRequestProvider({
                 } else {
                     // 4xx except 409 (including malformed JSON → 400) is rejected before side effects;
                     // 5xx/409 means the outcome is unknown, so retain the attempt for retry.
-                    // 429 is also rejected before side effects, but it says nothing about an earlier
-                    // uncertain attempt: that one stays unresolved and keeps its key.
+                    // 401, 403 and 429 say nothing about an earlier uncertain attempt: that one stays
+                    // unresolved and keeps its key.
                     const unresolved = response.status === undefined
                         || response.status >= 500
                         || response.status === 409
-                        || (response.status === 429 && hasUnresolvedSubmission);
+                        || (hasUnresolvedSubmission && isAnsweredBeforeIdempotencyKey(response.status));
                     setHasUnresolvedSubmission(unresolved);
+                    setCanLeaveUnresolvedSubmission(unresolved && isSubmissionAccessDenied(response.status));
                     if (!unresolved) pendingAttemptRef.current = null;
                     setFormError(response.error || "เกิดข้อผิดพลาด");
                     return false;
@@ -309,6 +317,9 @@ export function EmailRequestProvider({
             formData,
             isFormLoading,
             hasUnresolvedSubmission,
+            canLeaveUnresolvedSubmission,
+            unresolvedExitAcknowledged,
+            acknowledgeUnresolvedExit,
             formError,
             fieldErrors,
             handleInputChange,
@@ -325,6 +336,9 @@ export function EmailRequestProvider({
             formData,
             isFormLoading,
             hasUnresolvedSubmission,
+            canLeaveUnresolvedSubmission,
+            unresolvedExitAcknowledged,
+            acknowledgeUnresolvedExit,
             formError,
             fieldErrors,
             handleInputChange,
