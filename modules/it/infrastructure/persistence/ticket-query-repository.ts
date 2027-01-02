@@ -182,16 +182,24 @@ export async function findRequesterITTicketDetailById(
     });
 }
 
+export type ITOperatorQueueOrder = "WORK" | "HISTORY";
+
+const OPERATOR_QUEUE_ORDER_BY = {
+    WORK: [{ priority: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    HISTORY: [{ updatedAt: "desc" }, { id: "desc" }],
+} satisfies Record<ITOperatorQueueOrder, Prisma.ITTicketOrderByWithRelationInput[]>;
+
 /** Operator rows are queried only after the application checks read ALL. */
 export async function findOperatorITTickets(
     tx: ITTicketReadPersistenceContext,
     where: Prisma.ITTicketWhereInput,
+    order: ITOperatorQueueOrder,
     take: number,
 ): Promise<ITOperatorTicketRecord[]> {
     return tx.iTTicket.findMany({
         where,
         select: IT_OPERATOR_TICKET_SELECT,
-        orderBy: [{ priority: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+        orderBy: OPERATOR_QUEUE_ORDER_BY[order],
         take,
     });
 }
@@ -256,10 +264,14 @@ export async function countOperatorITTicketQueueViews(
 export async function findOperatorITTicketQueueAnchor(
     tx: ITTicketReadPersistenceContext,
     ticketId: number,
-): Promise<{ readonly priority: ITTicketPriority; readonly createdAt: Date } | null> {
+): Promise<{
+    readonly priority: ITTicketPriority;
+    readonly createdAt: Date;
+    readonly updatedAt: Date;
+} | null> {
     return tx.iTTicket.findUnique({
         where: { id: ticketId },
-        select: { priority: true, createdAt: true },
+        select: { priority: true, createdAt: true, updatedAt: true },
     });
 }
 

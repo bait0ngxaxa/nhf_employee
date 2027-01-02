@@ -54,10 +54,21 @@ import {
     readITRequesterError,
 } from "./ticket-presentation";
 import { ITTicketStatusBadge } from "../ITTicketBadges";
+import { IT_PAGE_BUTTON_CLASS, useITPagedList } from "../useITPagedList";
 
-type ITRequesterListState =
-    | { readonly key: string; readonly kind: "loaded"; readonly list: ITRequesterTicketList }
-    | { readonly key: string; readonly kind: "error"; readonly message: string };
+async function fetchRequesterTickets(page: number, signal: AbortSignal): Promise<ITRequesterTicketList> {
+    const query = new URLSearchParams({ page: String(page), limit: String(IT_TICKET_LIST_DEFAULT_LIMIT) });
+    const response = await fetch(`${API_ROUTES.itTickets.list}?${query}`, { signal });
+    const payload: unknown = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(readITRequesterError(payload, response.status, "list"));
+    const parsed = parseITRequesterTicketList(payload);
+    if (parsed === null) throw new Error("ข้อมูลรายการคำขอ ไม่ถูกต้อง กรุณาลองอีกครั้ง");
+    return parsed;
+}
+
+function getListErrorMessage(error: unknown): string {
+    return error instanceof Error ? error.message : "ไม่สามารถโหลดรายการคำขอได้ กรุณาลองอีกครั้ง";
+}
 
 function TicketListSkeleton(): ReactElement {
     return (
@@ -79,9 +90,14 @@ export function ITTicketSelfService({
     capabilities: ITPresentationCapabilities;
     readonly embedded?: boolean;
 }): ReactElement {
-    const [listState, setListState] = useState<ITRequesterListState | null>(null);
-    const [page, setPage] = useState(1);
-    const [refreshKey, setRefreshKey] = useState(0);
+    const {
+        page, list, pagination, loading, refreshing, error: listError, loadPage, refresh,
+    } = useITPagedList({
+        enabled: capabilities.canReadOwnTickets,
+        fetchPage: fetchRequesterTickets,
+        getErrorMessage: getListErrorMessage,
+    });
+    const listHeadingRef = useRef<HTMLHeadingElement>(null);
     const [dialogOpen, setDialogOpen] = useState(false);
     const [ticketType, setTicketType] = useState<ITTicketType>("INCIDENT");
     const [title, setTitle] = useState("");
@@ -105,15 +121,10 @@ export function ITTicketSelfService({
         }
     }, []);
 
-    const requestKey = `${capabilities.canReadOwnTickets}:${page}:${refreshKey}`;
-    const currentListState = listState?.key === requestKey ? listState : null;
-    const list = currentListState?.kind === "loaded" ? currentListState.list : null;
-    const listError = currentListState?.kind === "error" ? currentListState.message : null;
-    const loading = capabilities.canReadOwnTickets && currentListState === null;
     const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLElement>({
         currentPage: page,
-        totalPages: list?.pagination.totalPages ?? 1,
-        onPageChange: setPage,
+        totalPages: pagination?.totalPages ?? 1,
+        onPageChange: loadPage,
     });
 
     const handleAttachmentSelection = (event: ChangeEvent<HTMLInputElement>): void => {
@@ -145,42 +156,6 @@ export function ITTicketSelfService({
         attemptRef.current = null;
         updateSelectedAttachments(current.filter((attachment) => attachment.previewUrl !== previewUrl));
     };
-
-    useEffect(() => {
-        if (!capabilities.canReadOwnTickets) return;
-        const controller = new AbortController();
-        const query = new URLSearchParams({
-            page: String(page),
-            limit: String(IT_TICKET_LIST_DEFAULT_LIMIT),
-        });
-        void fetch(`${API_ROUTES.itTickets.list}?${query}`, { signal: controller.signal })
-            .then(async (response) => {
-                const payload: unknown = await response.json().catch(() => null);
-                if (!response.ok) throw new Error(readITRequesterError(payload, response.status, "list"));
-                const parsed = parseITRequesterTicketList(payload);
-                if (parsed === null) throw new Error("ข้อมูลรายการคำขอ ไม่ถูกต้อง กรุณาลองอีกครั้ง");
-                if (controller.signal.aborted) return;
-                setListState({ key: requestKey, kind: "loaded", list: parsed });
-            })
-            .catch((error: unknown) => {
-                if (controller.signal.aborted) return;
-                setListState({
-                    key: requestKey,
-                    kind: "error",
-                    message: error instanceof Error
-                        ? error.message
-                        : "ไม่สามารถโหลดรายการคำขอได้ กรุณาลองอีกครั้ง",
-                });
-            });
-
-        return () => controller.abort();
-    }, [capabilities.canReadOwnTickets, page, refreshKey, requestKey]);
-
-    /*
-     * Loading is derived from the current request key. A new page or retry is
-     * immediately represented as loading without synchronously setting state
-     * from an effect.
-     */
 
     const handleCreate = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
         event.preventDefault();
@@ -253,8 +228,7 @@ export function ITTicketSelfService({
             updateSelectedAttachments([]);
             setDialogOpen(false);
             setCreatedMessage(`ส่งคำขอ #${createdTicket.id} เรียบร้อยแล้ว`);
-            setPage(1);
-            setRefreshKey((current) => current + 1);
+            loadPage(1);
         } catch (error) {
             setCreateError(error instanceof Error
                 ? error.message
@@ -305,12 +279,17 @@ export function ITTicketSelfService({
                     >
                         <div className="flex items-end justify-between gap-3">
                             <div>
-                                <h2 id="it-ticket-list-heading" className="text-lg font-semibold text-content-heading">
+                                <h2
+                                    ref={listHeadingRef}
+                                    id="it-ticket-list-heading"
+                                    tabIndex={-1}
+                                    className="rounded-sm text-lg font-semibold text-content-heading outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                                >
                                     รายการคำขอ
                                 </h2>
-                                {list ? (
+                                {pagination ? (
                                     <p className="mt-1 text-sm text-content-secondary">
-                                        ทั้งหมด {list.pagination.total} รายการ
+                                        ทั้งหมด {pagination.total} รายการ
                                     </p>
                                 ) : null}
                             </div>
@@ -319,7 +298,11 @@ export function ITTicketSelfService({
                                     type="button"
                                     size="sm"
                                     variant="outline"
-                                    onClick={() => setRefreshKey((current) => current + 1)}
+                                    onClick={() => {
+                                        // This button disappears while the page loads again.
+                                        listHeadingRef.current?.focus();
+                                        refresh();
+                                    }}
                                 >
                                     <RefreshCw aria-hidden="true" />
                                     ลองอีกครั้ง
@@ -328,14 +311,14 @@ export function ITTicketSelfService({
                         </div>
 
                         {loading ? <Card><TicketListSkeleton /></Card> : null}
-                        {!loading && listError ? (
+                        {listError ? (
                             <div role="alert" className="flex gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100">
                                 <CircleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0" />
                                 <p>{listError}</p>
                             </div>
                         ) : null}
-                        {!loading && !listError && list?.tickets.length === 0 ? (
-                            <div className="rounded-xl border border-dashed border-border-neutral bg-surface-subtle px-5 py-10 text-center">
+                        {list?.tickets.length === 0 ? (
+                            <div aria-busy={refreshing} className={cn(refreshing && "opacity-60", "rounded-xl border border-dashed border-border-neutral bg-surface-subtle px-5 py-10 text-center")}>
                                 <TicketCheck aria-hidden="true" className="mx-auto size-8 text-content-muted" />
                                 <h3 className="mt-3 font-semibold text-content-heading">ยังไม่มีคำขอ</h3>
                                 <p className="mx-auto mt-1 max-w-[52ch] text-sm leading-6 text-content-secondary">
@@ -343,8 +326,8 @@ export function ITTicketSelfService({
                                 </p>
                             </div>
                         ) : null}
-                        {!loading && !listError && list && list.tickets.length > 0 ? (
-                            <Card className="gap-0 overflow-hidden py-0">
+                        {list && list.tickets.length > 0 ? (
+                            <Card aria-busy={refreshing} className={cn("gap-0 overflow-hidden py-0", refreshing && "opacity-60")}>
                                 <CardContent className="px-0 py-0">
                                     <ul aria-label="คำขอของฉัน" className="divide-y divide-border-neutral">
                                         {list.tickets.map((ticket) => (
@@ -373,26 +356,28 @@ export function ITTicketSelfService({
                             </Card>
                         ) : null}
 
-                        {!loading && !listError && list && list.pagination.totalPages > 1 ? (
+                        {pagination && pagination.totalPages > 1 ? (
                             <nav aria-label="แบ่งหน้ารายการคำขอ" className="flex items-center justify-between gap-3 pt-2">
                                 <Button
                                     type="button"
                                     size="sm"
                                     variant="outline"
-                                    disabled={list.pagination.page <= 1}
+                                    aria-disabled={page <= 1}
+                                    className={IT_PAGE_BUTTON_CLASS}
                                     onClick={() => goToPage(page - 1)}
                                 >
                                     <ArrowLeft aria-hidden="true" />
                                     ก่อนหน้า
                                 </Button>
                                 <span aria-live="polite" className="text-sm text-content-secondary">
-                                    หน้า {list.pagination.page} จาก {list.pagination.totalPages}
+                                    หน้า {page} จาก {pagination.totalPages}
                                 </span>
                                 <Button
                                     type="button"
                                     size="sm"
                                     variant="outline"
-                                    disabled={list.pagination.page >= list.pagination.totalPages}
+                                    aria-disabled={page >= pagination.totalPages}
+                                    className={IT_PAGE_BUTTON_CLASS}
                                     onClick={() => goToPage(page + 1)}
                                 >
                                     ถัดไป

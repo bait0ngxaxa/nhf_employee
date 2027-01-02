@@ -582,6 +582,43 @@ describe("IT operator queue heading", () => {
     });
 });
 
+describe("IT operator queue history", () => {
+    const finished = [
+        buildTicket({ id: 1, priority: "P3", status: "CLOSED", updatedAt: "2026-12-22T03:00:00.000Z" }),
+        buildTicket({ id: 2, priority: "P0", status: "CANCELLED", updatedAt: "2026-12-22T02:00:00.000Z" }),
+        buildTicket({ id: 3, priority: "P3", status: "CLOSED", updatedAt: "2026-12-22T01:00:00.000Z" }),
+    ];
+    const titles = (container: HTMLElement): (string | null)[] =>
+        within(container).getAllByRole("link").map((link) => link.textContent);
+
+    it.each(["HISTORY", "CLOSED", "CANCELLED"] as const)("shows %s as one list in server order with the priority on each row", async (status) => {
+        answerQueue(() => page(finished));
+        await renderQueue({ status });
+
+        expect(screen.getByText("เรียงตามอัปเดตล่าสุด")).toBeInTheDocument();
+        expect(screen.queryByText("เรียงตาม Priority แล้วงานเก่าก่อน")).not.toBeInTheDocument();
+        const table = screen.getByRole("table");
+        const cards = screen.getByRole("list");
+        const expected = ["งานหมายเลข 1", "งานหมายเลข 2", "งานหมายเลข 3"];
+        expect(titles(table)).toEqual(expected);
+        expect(titles(cards)).toEqual(expected);
+        expect(table.querySelectorAll("tbody")).toHaveLength(1);
+        expect(within(table).queryByRole("rowheader")).not.toBeInTheDocument();
+        expect(screen.queryByRole("heading", { level: 3 })).not.toBeInTheDocument();
+        for (const rows of [within(table).getAllByRole("row").slice(1), within(cards).getAllByRole("listitem")]) {
+            expect(rows.map((row) => /P\d/.exec(row.textContent ?? "")?.[0])).toEqual(["P3", "P0", "P3"]);
+        }
+    });
+
+    it.each(["ACTIVE", "RESOLVED", "ALL"] as const)("keeps the priority groups of %s", async (status) => {
+        answerQueue(() => page([buildTicket({ id: 1, priority: "P0" }), buildTicket({ id: 2, priority: "P2" })]));
+        await renderQueue({ status });
+        expect(screen.getByText("เรียงตาม Priority แล้วงานเก่าก่อน")).toBeInTheDocument();
+        expect(screen.getByRole("table").querySelectorAll("tbody")).toHaveLength(2);
+        expect(screen.getAllByRole("heading", { level: 3 })).toHaveLength(2);
+    });
+});
+
 describe("IT operator queue rows", () => {
     const untriaged = { isTriaged: false, triagedAt: null, triagedBy: null } as const;
     const tickets = [

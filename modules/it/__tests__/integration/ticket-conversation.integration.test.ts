@@ -935,7 +935,7 @@ describe.sequential("IT5A Ticket conversation with real MySQL", () => {
             const where = { id: { in: ticketIds } };
             const { comments: _comments, ...withoutComments } = IT_OPERATOR_TICKET_SELECT;
             const before = await count(() => client.iTTicket.findMany({ where, select: withoutComments }));
-            const after = await count(() => findOperatorITTickets(client, where, 100));
+            const after = await count(() => findOperatorITTickets(client, where, "WORK", 100));
             expect(after).toHaveLength(before.length + 1);
             const commentQueries = after.filter((query) => query.includes("it_ticket_comments"));
             expect(commentQueries).toHaveLength(1);

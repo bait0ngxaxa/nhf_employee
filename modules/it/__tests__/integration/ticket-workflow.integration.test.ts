@@ -926,6 +926,52 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         expect(historicalIds).toContain(cancelled.ticket.id);
     });
 
+    it("lists the history by the last update and rejects a cursor whose anchor changed", async () => {
+        const fixture = await createFixture("queue-history");
+        await grant(fixture.operator.userId, "it.ticket.read");
+        const ids: number[] = [];
+        for (const label of ["a", "b", "c", "d", "e", "open"]) {
+            ids.push((await createTicket(fixture.requester, nextFixtureKey(`queue-history-${label}`))).ticket.id);
+        }
+        const [a, b, c, d, e] = ids;
+        if (a === undefined || b === undefined || c === undefined || d === undefined || e === undefined) {
+            throw new Error("Expected five finished fixtures");
+        }
+        // Priority and age would give another order; b and c share the update time.
+        for (const [id, status, priority, updatedAt] of [
+            [a, "CLOSED", "P0", "2026-06-01T00:00:00.000Z"],
+            [b, "CANCELLED", "P1", "2026-06-02T00:00:00.000Z"],
+            [c, "CLOSED", "P3", "2026-06-02T00:00:00.000Z"],
+            [d, "CLOSED", "P2", "2026-06-03T00:00:00.000Z"],
+            [e, "CANCELLED", "P3", "2026-06-04T00:00:00.000Z"],
+        ] as const) {
+            await prisma.iTTicket.update({ where: { id }, data: { status, priority, updatedAt: new Date(updatedAt) } });
+        }
+        const page = (status: "HISTORY" | "CLOSED" | "CANCELLED" | "ALL", cursor?: string | null) =>
+            listITOperatorTickets(fixture.operator.context, { status, limit: 2, ...(cursor ? { cursor } : {}) });
+        const readAll = async (status: "HISTORY" | "CLOSED" | "CANCELLED"): Promise<number[]> => {
+            const result: number[] = [];
+            let cursor: string | null = null;
+            do {
+                const next: Awaited<ReturnType<typeof page>> = await page(status, cursor);
+                result.push(...next.tickets.map(({ id }) => id));
+                cursor = next.nextCursor;
+            } while (cursor !== null);
+            return result;
+        };
+        expect(await readAll("HISTORY")).toEqual([e, d, c, b, a]);
+        expect(await readAll("CLOSED")).toEqual([d, c, a]);
+        expect(await readAll("CANCELLED")).toEqual([e, b]);
+
+        const first = await page("HISTORY");
+        await expect(page("ALL", first.nextCursor)).rejects.toBeInstanceOf(ITTicketInputValidationError);
+
+        // The last Ticket of page 1 changes, so it is now the newest.
+        await prisma.iTTicket.update({ where: { id: d }, data: { updatedAt: new Date("2026-06-05T00:00:00.000Z") } });
+        await expect(page("HISTORY", first.nextCursor)).rejects.toBeInstanceOf(ITTicketQueueCursorStaleError);
+        expect(await readAll("HISTORY")).toEqual([d, e, c, b, a]);
+    });
+
     it("keeps keyset pages stable for static data and rejects a cursor whose anchor moved", async () => {
         const fixture = await createFixture("queue-concurrency");
         await grant(fixture.operator.userId, "it.ticket.read");

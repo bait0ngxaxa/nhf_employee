@@ -410,7 +410,7 @@ describe("IT requester Ticket queries", () => {
             .rejects.toBeInstanceOf(ITTicketQueueCursorStaleError);
         expect(mocks.findUnique).toHaveBeenLastCalledWith({
             where: { id: 18 },
-            select: { priority: true, createdAt: true },
+            select: { priority: true, createdAt: true, updatedAt: true },
         });
 
         mocks.findUnique.mockResolvedValueOnce(null);
@@ -422,6 +422,70 @@ describe("IT requester Ticket queries", () => {
         mocks.findMany.mockResolvedValueOnce([]);
         await expect(listITOperatorTickets(actorContext, { limit: 1, cursor }))
             .resolves.toMatchObject({ tickets: [], nextCursor: null });
+    });
+
+    describe("history order", () => {
+        const closed = { ...ticket, status: "CLOSED" as const };
+        const historyOrder = [{ updatedAt: "desc" }, { id: "desc" }];
+        const workOrder = [{ priority: "asc" }, { createdAt: "asc" }, { id: "asc" }];
+
+        beforeEach(() => mocks.authorize.mockResolvedValue({ scopes: ["ALL"] }));
+
+        it.each([
+            ["HISTORY", historyOrder],
+            ["CLOSED", historyOrder],
+            ["CANCELLED", historyOrder],
+            ["ACTIVE", workOrder],
+            ["ACTIONABLE", workOrder],
+            ["ALL", workOrder],
+            ["OPEN", workOrder],
+            ["IN_PROGRESS", workOrder],
+            ["WAITING_REQUESTER", workOrder],
+            ["RESOLVED", workOrder],
+        ])("sorts %s in its own order", async (status, orderBy) => {
+            await listITOperatorTickets(actorContext, { status });
+            expect(mocks.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ orderBy }));
+        });
+
+        it.each(["HISTORY", "CLOSED", "CANCELLED"])("continues %s after the update time and the ID", async (status) => {
+            mocks.findMany.mockResolvedValueOnce([closed, { ...closed, id: 18 }]);
+            mocks.findUnique.mockResolvedValue({ priority: "P0", createdAt: updatedAt, updatedAt });
+            const { nextCursor } = await listITOperatorTickets(actorContext, { status, limit: 1 });
+            await listITOperatorTickets(actorContext, { status, limit: 1, cursor: nextCursor ?? undefined });
+
+            expect(mocks.findMany).toHaveBeenCalledTimes(2);
+            expect(mocks.findMany.mock.calls[1]?.[0].where.AND[1]).toEqual({
+                OR: [{ updatedAt: { lt: updatedAt } }, { updatedAt, id: { lt: 19 } }],
+            });
+        });
+
+        it("rejects the cursor of a Ticket that changed between two pages", async () => {
+            mocks.findMany.mockResolvedValueOnce([closed, { ...closed, id: 18 }]);
+            const { nextCursor } = await listITOperatorTickets(actorContext, { status: "HISTORY", limit: 1 });
+            const next = { status: "HISTORY", limit: 1, cursor: nextCursor ?? undefined };
+
+            // Only the update time moved, as after a category change.
+            mocks.findUnique.mockResolvedValueOnce({ priority: "P2", createdAt, updatedAt: new Date(updatedAt.getTime() + 1) });
+            await expect(listITOperatorTickets(actorContext, next)).rejects.toBeInstanceOf(ITTicketQueueCursorStaleError);
+            expect(mocks.findMany).toHaveBeenCalledTimes(1);
+        });
+
+        it.each([
+            ["HISTORY", { priority: "P2", createdAt: createdAt.toISOString() }],
+            ["ACTIVE", { updatedAt: updatedAt.toISOString() }],
+        ])("refuses in %s a cursor of the other order, even with the right filters", async (status, otherKeys) => {
+            mocks.findMany.mockResolvedValueOnce([closed, { ...closed, id: 18 }]);
+            const { nextCursor } = await listITOperatorTickets(actorContext, { status, limit: 1 });
+            const { id, filtersKey } = JSON.parse(Buffer.from(nextCursor ?? "", "base64url").toString("utf8")) as {
+                readonly id: number;
+                readonly filtersKey: string;
+            };
+            const cursor = Buffer.from(JSON.stringify({ ...otherKeys, id, filtersKey }), "utf8").toString("base64url");
+
+            await expect(listITOperatorTickets(actorContext, { status, limit: 1, cursor }))
+                .rejects.toBeInstanceOf(ITTicketInputValidationError);
+            expect(mocks.findUnique).not.toHaveBeenCalled();
+        });
     });
 
     it("checks read ALL before revealing whether a cursor anchor is stale", async () => {

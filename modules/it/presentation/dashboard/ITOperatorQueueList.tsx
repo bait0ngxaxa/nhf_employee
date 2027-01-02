@@ -6,7 +6,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 
-import { IT_TICKET_TYPE_LABELS, type ITOperatorTicket } from "../../contracts";
+import { IT_TICKET_TYPE_LABELS, usesITOperatorQueueHistoryOrder, type ITOperatorTicket } from "../../contracts";
 import { IT_TICKET_ACTIONABLE_STATUSES, isActiveWorkITTicketStatus } from "../../domain/ticket-workflow";
 import { ITTicketPriorityBadge, ITTicketStatusBadge } from "../ITTicketBadges";
 import { WordSafeName } from "../WordSafeName";
@@ -20,7 +20,8 @@ import {
 } from "./ticket-presentation";
 
 interface TicketGroup {
-    readonly priority: ITTicketPriority;
+    /** `null` for the history: one list in time order, where each row shows its own priority. */
+    readonly priority: ITTicketPriority | null;
     readonly tickets: readonly ITOperatorTicket[];
 }
 
@@ -155,7 +156,9 @@ export function ITOperatorQueueList({ tickets, filters, nowMs, claim }: {
     readonly claim?: ITOperatorQueueClaim;
 }): ReactElement {
     const headingId = useId();
-    const groups = groupByPriority(tickets);
+    const groups: readonly TicketGroup[] = usesITOperatorQueueHistoryOrder(filters.status)
+        ? [{ priority: null, tickets }]
+        : groupByPriority(tickets);
     const viewId = findITOperatorQueueView(filters)?.id ?? null;
     const timeHeading = getTimeHeading(viewId);
 
@@ -174,12 +177,14 @@ export function ITOperatorQueueList({ tickets, filters, nowMs, claim }: {
                             </tr>
                         </thead>
                         {groups.map((group) => (
-                            <tbody key={group.priority} className="border-b border-border-neutral-default last:border-b-0">
-                                <tr className="bg-surface-subtle">
-                                    <th scope="rowgroup" colSpan={claim ? 5 : 4} className="px-4 py-1 font-normal">
-                                        <ITTicketPriorityBadge priority={group.priority} />
-                                    </th>
-                                </tr>
+                            <tbody key={group.priority ?? "history"} className="border-b border-border-neutral-default last:border-b-0">
+                                {group.priority === null ? null : (
+                                    <tr className="bg-surface-subtle">
+                                        <th scope="rowgroup" colSpan={claim ? 5 : 4} className="px-4 py-1 font-normal">
+                                            <ITTicketPriorityBadge priority={group.priority} />
+                                        </th>
+                                    </tr>
+                                )}
                                 {group.tickets.map((ticket) => (
                                     <tr key={ticket.id} className="border-t border-border-neutral-default align-top hover:bg-surface-subtle">
                                         <td className="relative break-words px-4 py-2">
@@ -193,6 +198,7 @@ export function ITOperatorQueueList({ tickets, filters, nowMs, claim }: {
                                         </td>
                                         <td className="space-y-1 px-3 py-2">
                                             <ITTicketStatusBadge status={ticket.status} />
+                                            {group.priority === null ? <div><ITTicketPriorityBadge priority={ticket.priority} /></div> : null}
                                             <RequesterMessageNotice ticket={ticket} />
                                             <UntriagedNotice ticket={ticket} />
                                         </td>
@@ -215,9 +221,11 @@ export function ITOperatorQueueList({ tickets, filters, nowMs, claim }: {
 
             <div className="space-y-5 @3xl:hidden">
                 {groups.map((group) => (
-                    <section key={group.priority} aria-labelledby={`${headingId}-${group.priority}`}>
-                        <h3 id={`${headingId}-${group.priority}`}><ITTicketPriorityBadge priority={group.priority} /></h3>
-                        <ul className="mt-2 space-y-3">
+                    <section key={group.priority ?? "history"} aria-labelledby={group.priority === null ? undefined : `${headingId}-${group.priority}`}>
+                        {group.priority === null ? null : (
+                            <h3 id={`${headingId}-${group.priority}`} className="mb-2"><ITTicketPriorityBadge priority={group.priority} /></h3>
+                        )}
+                        <ul className="space-y-3">
                             {group.tickets.map((ticket) => (
                                 <li key={ticket.id} className="relative rounded-xl border border-border-neutral-default bg-surface-raised p-4 hover:bg-surface-subtle">
                                     <Link href={buildITOperatorQueueTicketHref(ticket.id, filters)} prefetch={false} className={`${TITLE_LINK_CLASS} leading-6`}>
@@ -230,6 +238,7 @@ export function ITOperatorQueueList({ tickets, filters, nowMs, claim }: {
                                     </p>
                                     <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
                                         <ITTicketStatusBadge status={ticket.status} />
+                                        {group.priority === null ? <ITTicketPriorityBadge priority={ticket.priority} /> : null}
                                         <RequesterMessageNotice ticket={ticket} />
                                         <UntriagedNotice ticket={ticket} />
                                     </div>

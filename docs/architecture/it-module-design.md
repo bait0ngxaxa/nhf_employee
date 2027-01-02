@@ -130,6 +130,8 @@ Three separate records. Do not merge them or use one in place of another:
 
 Creating a Ticket and posting a comment need an `Idempotency-Key`. The key belongs to one user. The same key with the same content returns the first result. The same key with different content is a conflict. Image content and names are part of the comparison.
 
+The screens lock an attempt whose result is unknown and send it again with the same key and content. The server answers `401`, `403` and `429` before it looks at the key. On a first attempt they mean that nothing was saved. On a retry they say nothing about the first attempt, so it stays locked. After `401` or `403` the person can accept the risk and leave. This rule is in `modules/it/presentation/unconfirmed-submission.ts`, for the Dashboard conversation and the new employee form.
+
 The hash must stay stable across releases, because a retry can arrive after a deployment. New optional flags are added to the hash only when they are true.
 
 ## Permissions
@@ -178,9 +180,10 @@ Links: the requester's LINE message opens LIFF, and the requester's Inbox and em
 
 ## Operator queue
 
-- The order is priority, then oldest first, then ID. Filtering and search run in SQL.
+- The order is priority, then oldest first, then ID. The history (`HISTORY`, `CLOSED`, `CANCELLED`) lists the last updated Ticket first, then the higher ID. Filtering and search run in SQL.
+- Each order has its own cursor. A cursor of the other order is refused.
 - The view "mine" is resolved on the server. A view, a filter or a cursor narrows the result and grants nothing.
-- Priority can change while someone reads the queue. If the Ticket that a cursor points to has moved, the server answers `409` with `QUEUE_CURSOR_STALE` and the client starts again from the first page.
+- Priority and the update time can change while someone reads the queue. If the Ticket that a cursor points to has moved, the server answers `409` with `QUEUE_CURSOR_STALE` and the client starts again from the first page.
 - This is not a snapshot. Other Tickets that move between pages can be missed until the queue is reloaded.
 - The numbers on the views ignore the active filters on purpose.
 

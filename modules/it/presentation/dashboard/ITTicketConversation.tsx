@@ -32,6 +32,8 @@ import {
 } from "./ticket-attachment-client";
 import { isKeyboardFocusLost, useHiddenFormFocusRecovery } from "./focus-recovery";
 import { ITTicketUnsentMessage } from "../ITTicketUnsentMessage";
+import { ITUnconfirmedSubmissionExit } from "../ITUnconfirmedSubmissionExit";
+import { isAnsweredBeforeIdempotencyKey, isSubmissionAccessDenied } from "../unconfirmed-submission";
 import { useITTicketReopen, type ITTicketResolution } from "../useITTicketReopen";
 import {
     describeITTicketReopenPeriod,
@@ -198,6 +200,8 @@ export function ITTicketConversation({
     const { fieldRef: draftRef, buttonRef: reopenButtonRef, ...reopen } = useITTicketReopen(resolution?.resolvedAt ?? null);
     const reopening = canReopen && reopen.formOpen;
     const formVisible = canPost || reopening;
+    // The sign-in or the permission can come back, and only a retry tells whether the message was saved.
+    const canRetryAfterDenial = postingDenied && canComment && unresolvedPost;
     const headingRef = useRef<HTMLHeadingElement>(null);
     const outcomeRef = useRef<HTMLDivElement>(null);
     const submitRef = useRef<HTMLButtonElement>(null);
@@ -349,7 +353,7 @@ export function ITTicketConversation({
     };
 
     const submitMessage = async (requestedMode: ITTicketCommentMode): Promise<void> => {
-        if (!formVisible || postInFlight.current) return;
+        if ((!formVisible && !canRetryAfterDenial) || postInFlight.current) return;
         const existingAttempt = idempotencyAttempt.current;
         let retryAttempt: ITTicketCommentAttempt | null = null;
         let body = draft.trim();
@@ -417,12 +421,16 @@ export function ITTicketConversation({
             const payload: unknown = await response.json().catch(() => null);
             if (!response.ok) {
                 const refused = response.status === 409 && isITTicketMessageRefusal(payload);
-                if (response.status < 500 && (response.status !== 409 || refused)) {
+                const saysNothing = retryAttempt !== null && isAnsweredBeforeIdempotencyKey(response.status);
+                if (response.status < 500 && (response.status !== 409 || refused) && !saysNothing) {
                     setUnresolvedPost(false);
                 }
-                // Nothing was saved; the text stays for the status the Ticket has now.
-                if (refused) onTicketOutdated?.();
-                if (response.status === 401 || response.status === 403) setPostingDenied(true);
+                if (refused) {
+                    // Nothing was saved; the text stays for the status the Ticket has now.
+                    setPostingDenied(false);
+                    onTicketOutdated?.();
+                }
+                if (isSubmissionAccessDenied(response.status)) setPostingDenied(true);
                 throw new Error(refused && !operator
                     ? IT_TICKET_MESSAGE_REFUSED_MESSAGE
                     : readITTicketReadError(payload, response.status, operator, "comment"));
@@ -444,6 +452,7 @@ export function ITTicketConversation({
                 setConversationRetry((retry) => retry + 1);
             }
             setUnresolvedPost(false);
+            setPostingDenied(false);
             setDraft("");
             for (const attachment of selectedAttachmentsRef.current) {
                 URL.revokeObjectURL(attachment.previewUrl);
@@ -531,12 +540,21 @@ export function ITTicketConversation({
                 formVisible ? <p className="text-sm text-content-secondary">ยังยืนยันผลการส่งข้อความไม่ได้ ระบบจะลองส่งข้อความและไฟล์ชุดเดิมด้วยรหัสเดิม กรุณาส่งซ้ำเพื่อยืนยันผลก่อนเปลี่ยนหน้า</p> : (
                     <div className="space-y-3 text-sm text-content-secondary">
                         <p>ยังยืนยันไม่ได้ว่าข้อความเดิมถูกส่งแล้วหรือไม่ และขณะนี้ไม่สามารถตอบกลับได้ กรุณาตรวจสอบบทสนทนาหรือติดต่อเจ้าหน้าที่ IT ก่อนส่งข้อความซ้ำ การออกจากหน้านี้จะสูญเสียข้อมูลสำหรับลองส่งรายการเดิมอีกครั้ง</p>
-                        {recoveryExitAcknowledged ? <p role="status">รับทราบผลที่ยังไม่ยืนยันแล้ว คุณสามารถออกจากหน้านี้ได้ ระบบไม่ได้ยืนยันว่าข้อความถูกส่งสำเร็จ</p> : (
-                            <Button type="button" variant="outline" onClick={() => {
-                                if (postInFlight.current) return;
-                                if (window.confirm("ผลการส่งข้อความยังไม่ยืนยัน หากออกจากหน้านี้จะสูญเสียข้อมูลสำหรับลองส่งรายการเดิม กรุณาตรวจสอบกับเจ้าหน้าที่ IT ก่อนส่งซ้ำ ต้องการอนุญาตให้ออกจากหน้านี้หรือไม่?")) setRecoveryExitAcknowledged(true);
-                            }}>รับทราบความเสี่ยงและอนุญาตให้ออกจากหน้านี้</Button>
-                        )}
+                        {canRetryAfterDenial ? (
+                            <>
+                                <p>หากเข้าสู่ระบบใหม่หรือได้รับสิทธิ์คืนแล้ว กรุณาส่งข้อความเดิมอีกครั้งเพื่อยืนยันผล ระบบจะไม่สร้างข้อความซ้ำ</p>
+                                <Button type="button" className="h-auto min-h-11 whitespace-normal" onClick={() => void submitMessage("MESSAGE")}>
+                                    <Send aria-hidden="true" />
+                                    ส่งข้อความเดิมอีกครั้ง
+                                </Button>
+                            </>
+                        ) : null}
+                        <ITUnconfirmedSubmissionExit
+                            acknowledged={recoveryExitAcknowledged}
+                            acknowledgedMessage="รับทราบผลที่ยังไม่ยืนยันแล้ว คุณสามารถออกจากหน้านี้ได้ ระบบไม่ได้ยืนยันว่าข้อความถูกส่งสำเร็จ"
+                            confirmMessage="ผลการส่งข้อความยังไม่ยืนยัน หากออกจากหน้านี้จะสูญเสียข้อมูลสำหรับลองส่งรายการเดิม กรุณาตรวจสอบกับเจ้าหน้าที่ IT ก่อนส่งซ้ำ ต้องการอนุญาตให้ออกจากหน้านี้หรือไม่?"
+                            onAcknowledge={() => setRecoveryExitAcknowledged(true)}
+                        />
                     </div>
                 )
             ) : null}

@@ -65,6 +65,11 @@ export const IT_OPERATOR_QUEUE_STATUS_GROUPS = Object.freeze({
 });
 export type ITOperatorQueueStatusGroup = keyof typeof IT_OPERATOR_QUEUE_STATUS_GROUPS;
 export type ITOperatorQueueStatusFilter = ITOperatorQueueStatusGroup | "ALL" | ITTicketStatus;
+
+/** Finished Tickets list the last updated first; every other filter keeps the work order by priority. */
+export function usesITOperatorQueueHistoryOrder(status: ITOperatorQueueStatusFilter): boolean {
+    return status === "HISTORY" || status === "CLOSED" || status === "CANCELLED";
+}
 export const IT_OPERATOR_QUEUE_MAX_LIMIT = 100;
 
 /** Queue assignee filter value that the server resolves to the signed-in operator. */
