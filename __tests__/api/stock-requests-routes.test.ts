@@ -688,6 +688,37 @@ describe("Stock Request Routes", () => {
             expect(processOutbox).not.toHaveBeenCalled();
         });
 
+        it.each([
+            "ไม่พบรายการย่อยที่พร้อมใช้งาน",
+            "รายการย่อยไม่ตรงกับวัสดุที่เลือก",
+        ])("should refuse an unavailable item with 400: %s", async (message) => {
+            vi.mocked(getApiAuthSession).mockResolvedValue({
+                user: { id: "3", email: "user@test.com", role: "USER" },
+            } as never);
+            vi.mocked(buildUserContext).mockReturnValue({
+                id: 3,
+                email: "user@test.com",
+                role: "USER",
+                name: "User",
+            });
+            vi.mocked(stockService.createRequest).mockRejectedValue(new Error(message));
+
+            const response = await postRequestsRoute(
+                trustedNextRequest("http://localhost/api/stock/requests", {
+                    method: "POST",
+                    headers: { "Idempotency-Key": "stock-request-7001" },
+                    body: JSON.stringify({
+                        projectCode: "PRJ-2569/01",
+                        items: [{ itemId: 10, variantId: 101, quantity: 1 }],
+                    }),
+                }),
+            );
+
+            expect(response.status).toBe(400);
+            expect(await response.json()).toMatchObject({ error: message });
+            expect(processOutbox).not.toHaveBeenCalled();
+        });
+
         it("should return 409 when a key is reused with a different payload", async () => {
             vi.mocked(getApiAuthSession).mockResolvedValue({
                 user: { id: "3", email: "user@test.com", role: "USER" },
