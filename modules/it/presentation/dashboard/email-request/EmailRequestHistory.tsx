@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement } from "react";
 import type { EmailRequest } from "../../../domain/email-request/contracts";
 import { ACCESS_DECISION_LABELS, type AccessDecision } from "../../../domain/email-request/access-requirements";
 import { EmailRequestDetail } from "./EmailRequestDetail";
@@ -22,6 +22,7 @@ import {
     AlertCircle,
     RefreshCw,
 } from "lucide-react";
+import { IT_PAGE_BUTTON_CLASS } from "../../useITPagedList";
 import { useEmailRequestHistory } from "./useEmailRequestHistory";
 import { formatThaiDateTime } from "@/lib/helpers/date-helpers";
 import { useAuth } from "@/modules/auth/client";
@@ -63,6 +64,7 @@ export function EmailRequestHistory(): ReactElement | null {
         emailRequests,
         pagination,
         isLoading,
+        isRefreshing,
         error,
         currentPage,
         setCurrentPage,
@@ -74,11 +76,14 @@ export function EmailRequestHistory(): ReactElement | null {
         onPageChange: setCurrentPage,
     });
 
+    const titleRef = useRef<HTMLDivElement>(null);
+
     if (!user) {
         return null;
     }
 
-    const refreshIconClassName = isLoading
+    const busy = isLoading || isRefreshing;
+    const refreshIconClassName = busy
         ? "mr-2 h-4 w-4 animate-spin"
         : "mr-2 h-4 w-4";
 
@@ -90,7 +95,7 @@ export function EmailRequestHistory(): ReactElement | null {
             <CardHeader>
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0">
-                        <CardTitle className="text-xl [overflow-wrap:anywhere]">
+                        <CardTitle ref={titleRef} tabIndex={-1} className="rounded-sm text-xl outline-none [overflow-wrap:anywhere] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
                             ประวัติคำร้องพนักงานใหม่
                         </CardTitle>
                         <p className="text-sm leading-6 text-content-secondary [overflow-wrap:anywhere]">
@@ -101,10 +106,11 @@ export function EmailRequestHistory(): ReactElement | null {
                         type="button"
                         variant="outline"
                         size="sm"
-                        onClick={refresh}
-                        disabled={isLoading}
+                        onClick={() => { if (!busy) refresh(); }}
+                        // `disabled` would drop the focus of the button that was just pressed.
+                        aria-disabled={busy}
                         aria-label="รีเฟรชประวัติคำร้องพนักงานใหม่"
-                        className="h-11 shrink-0"
+                        className={cn(IT_PAGE_BUTTON_CLASS, "h-11 shrink-0")}
                     >
                         <RefreshCw className={refreshIconClassName} />
                         รีเฟรช
@@ -139,7 +145,7 @@ export function EmailRequestHistory(): ReactElement | null {
                         </div>
                     </div>
                 ) : error ? (
-                    <div className="flex flex-col items-center gap-4 rounded-xl border border-status-error-border bg-status-error-surface px-4 py-8 text-center text-status-error-foreground">
+                    <div role="alert" className="flex flex-col items-center gap-4 rounded-xl border border-status-error-border bg-status-error-surface px-4 py-8 text-center text-status-error-foreground">
                         <AlertCircle className="h-6 w-6 text-status-error-muted" />
                         <p className="max-w-xl text-sm leading-6 [overflow-wrap:anywhere]">
                             {error}
@@ -148,18 +154,22 @@ export function EmailRequestHistory(): ReactElement | null {
                             type="button"
                             variant="outline"
                             className="border-status-error-border bg-surface-raised text-status-error-foreground hover:bg-status-error-surface"
-                            onClick={refresh}
+                            onClick={() => {
+                                // This button disappears while the page loads again.
+                                titleRef.current?.focus();
+                                refresh();
+                            }}
                         >
                             <RefreshCw className="mr-2 h-4 w-4" />
                             โหลดใหม่
                         </Button>
                     </div>
                 ) : emailRequests.length === 0 ? (
-                    <div className="rounded-lg border border-dashed border-border-subtle px-4 py-12 text-center text-sm leading-6 text-content-secondary">
+                    <div aria-busy={isRefreshing} className={cn("rounded-lg border border-dashed border-border-subtle px-4 py-12 text-center text-sm leading-6 text-content-secondary", isRefreshing && "opacity-60")}>
                         ยังไม่มีรายการคำร้อง เมื่อส่งคำร้องแล้วรายการจะแสดงที่นี่
                     </div>
                 ) : (
-                    <>
+                    <div aria-busy={isRefreshing} className={isRefreshing ? "opacity-60" : undefined}>
                         <div className="hidden overflow-x-auto overscroll-x-contain rounded-lg border border-border-subtle xl:block">
                             <Table className="tabular-nums">
                                 <TableHeader><TableRow className="bg-surface-subtle">
@@ -192,44 +202,44 @@ export function EmailRequestHistory(): ReactElement | null {
                                 </li>
                             ))}
                         </ul>
+                    </div>
+                )}
 
-                        {pagination.totalPages > 1 && (
-                            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                                <p className="text-sm text-content-secondary">
-                                    แสดง {emailRequests.length.toLocaleString("th-TH")} จาก{" "}
-                                    {pagination.total.toLocaleString("th-TH")} รายการ
-                                </p>
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => goToPage(currentPage - 1)}
-                                        disabled={currentPage <= 1}
-                                    >
-                                        <ChevronLeft className="h-4 w-4" />
-                                        ก่อนหน้า
-                                    </Button>
-                                    <span className="text-sm text-content-secondary">
-                                        หน้า {currentPage.toLocaleString("th-TH")} /{" "}
-                                        {pagination.totalPages.toLocaleString("th-TH")}
-                                    </span>
-                                    <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => goToPage(currentPage + 1)}
-                                        disabled={
-                                            currentPage >= pagination.totalPages
-                                        }
-                                    >
-                                        ถัดไป
-                                        <ChevronRight className="h-4 w-4" />
-                                    </Button>
-                                </div>
-                            </div>
-                        )}
-                    </>
+                {pagination.totalPages > 1 && (
+                    <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-sm text-content-secondary">
+                            {error === null ? `แสดง ${emailRequests.length.toLocaleString("th-TH")} จาก ` : "ทั้งหมด "}
+                            {pagination.total.toLocaleString("th-TH")} รายการ
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => goToPage(currentPage - 1)}
+                                aria-disabled={currentPage <= 1}
+                                className={IT_PAGE_BUTTON_CLASS}
+                            >
+                                <ChevronLeft className="h-4 w-4" />
+                                ก่อนหน้า
+                            </Button>
+                            <span aria-live="polite" className="text-sm text-content-secondary">
+                                หน้า {currentPage.toLocaleString("th-TH")} /{" "}
+                                {pagination.totalPages.toLocaleString("th-TH")}
+                            </span>
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => goToPage(currentPage + 1)}
+                                aria-disabled={currentPage >= pagination.totalPages}
+                                className={IT_PAGE_BUTTON_CLASS}
+                            >
+                                ถัดไป
+                                <ChevronRight className="h-4 w-4" />
+                            </Button>
+                        </div>
+                    </div>
                 )}
                 {selected && <EmailRequestDetail key={selected.id} request={selected} onClose={() => setSelected(null)} onSaved={refresh} />}
             </CardContent>

@@ -1,25 +1,19 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
 import { apiGet } from "@/lib/client/api-client";
+import { API_ROUTES } from "@/lib/ssot/routes";
 import type { EmailRequest, Pagination } from "../../../domain/email-request/contracts";
+import { useITPagedList } from "../../useITPagedList";
 
-type SettledRequest =
-    | {
-          key: string;
-          status: "ready";
-          emailRequests: EmailRequest[];
-          pagination: Pagination;
-      }
-    | {
-          key: string;
-          status: "error";
-          error: string;
-          pagination: Pagination;
-      };
-
-interface UseEmailRequestHistoryReturn {
+interface EmailRequestPage {
     emailRequests: EmailRequest[];
     pagination: Pagination;
+}
+
+interface UseEmailRequestHistoryReturn extends EmailRequestPage {
+    /** The first load: there is nothing to show yet. */
     isLoading: boolean;
+    /** Another page or a refresh loads, and the previous rows are still shown. */
+    isRefreshing: boolean;
     error: string | null;
     currentPage: number;
     setCurrentPage: (page: number) => void;
@@ -33,83 +27,40 @@ const INITIAL_PAGINATION: Pagination = {
     totalPages: 0,
 };
 
+/** An answer of the API, whose message is safe to show. */
+class EmailRequestHistoryError extends Error {}
+
+async function fetchEmailRequests(page: number): Promise<EmailRequestPage> {
+    const params = new URLSearchParams({ page: page.toString(), limit: "10" });
+    const result = await apiGet<EmailRequestPage>(`${API_ROUTES.emailRequest.list}?${params}`);
+    if (!result.success) throw new EmailRequestHistoryError(result.error);
+    return result.data;
+}
+
+function getErrorMessage(error: unknown): string {
+    if (error instanceof EmailRequestHistoryError) return error.message;
+    console.error("Error fetching email requests:", error);
+    return "เกิดข้อผิดพลาดในการเชื่อมต่อ";
+}
+
 export function useEmailRequestHistory(): UseEmailRequestHistoryReturn {
-    const [currentPage, setCurrentPageState] = useState(1);
-    const [refreshGeneration, setRefreshGeneration] = useState(0);
-    const [settledRequest, setSettledRequest] = useState<SettledRequest | null>(null);
-    const requestKey = `page=${currentPage}&refresh=${refreshGeneration}`;
-    const currentResult = settledRequest?.key === requestKey ? settledRequest : null;
-    const pagination = settledRequest?.pagination ?? INITIAL_PAGINATION;
+    const { page, list, pagination: loadedPagination, loading, refreshing, error, loadPage, refresh } =
+        useITPagedList({ fetchPage: fetchEmailRequests, getErrorMessage });
+    const pagination = loadedPagination ?? INITIAL_PAGINATION;
 
-    useEffect(() => {
-        let cancelled = false;
-        const key = `page=${currentPage}&refresh=${refreshGeneration}`;
-        const params = new URLSearchParams({
-            page: currentPage.toString(),
-            limit: "10",
-        });
-
-        const load = async (): Promise<void> => {
-            try {
-                const result = await apiGet<{
-                    success: boolean;
-                    emailRequests: EmailRequest[];
-                    pagination: Pagination;
-                }>(`/api/email-request?${params}`);
-
-                if (cancelled) return;
-
-                if (result.success) {
-                    setSettledRequest({
-                        key,
-                        status: "ready",
-                        emailRequests: result.data.emailRequests,
-                        pagination: result.data.pagination,
-                    });
-                } else {
-                    setSettledRequest((previous) => ({
-                        key,
-                        status: "error",
-                        error: result.error,
-                        pagination: previous?.pagination ?? INITIAL_PAGINATION,
-                    }));
-                }
-            } catch (err) {
-                if (cancelled) return;
-
-                console.error("Error fetching email requests:", err);
-                setSettledRequest((previous) => ({
-                    key,
-                    status: "error",
-                    error: "เกิดข้อผิดพลาดในการเชื่อมต่อ",
-                    pagination: previous?.pagination ?? INITIAL_PAGINATION,
-                }));
-            }
-        };
-
-        void load();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [currentPage, refreshGeneration]);
-
-    const updateCurrentPage = useCallback((page: number): void => {
-        const maxPage = Math.max(1, pagination.totalPages || 1);
-        setCurrentPageState(Math.min(Math.max(1, page), maxPage));
-    }, [pagination.totalPages]);
-
-    const refresh = useCallback((): void => {
-        setRefreshGeneration((previous) => previous + 1);
-    }, []);
+    const setCurrentPage = useCallback((next: number): void => {
+        const maxPage = Math.max(1, pagination.totalPages);
+        loadPage(Math.min(Math.max(1, next), maxPage));
+    }, [loadPage, pagination.totalPages]);
 
     return {
-        emailRequests: currentResult?.status === "ready" ? currentResult.emailRequests : [],
+        emailRequests: list?.emailRequests ?? [],
         pagination,
-        isLoading: currentResult === null,
-        error: currentResult?.status === "error" ? currentResult.error : null,
-        currentPage,
-        setCurrentPage: updateCurrentPage,
+        isLoading: loading,
+        isRefreshing: refreshing,
+        error,
+        currentPage: page,
+        setCurrentPage,
         refresh,
     };
 }

@@ -91,35 +91,37 @@ describe("useEmailRequestHistory", () => {
 
         act(() => result.current.setCurrentPage(2));
         expect(result.current.currentPage).toBe(2);
-        expect(result.current.isLoading).toBe(true);
+        expect(result.current.isRefreshing).toBe(true);
+        expect(result.current.isLoading).toBe(false);
 
         await waitFor(() => expect(mocks.apiGet).toHaveBeenLastCalledWith(
             "/api/email-request?page=2&limit=10",
         ));
-        await waitFor(() => expect(result.current.isLoading).toBe(false));
+        await waitFor(() => expect(result.current.isRefreshing).toBe(false));
 
         act(() => result.current.setCurrentPage(99));
         expect(result.current.currentPage).toBe(3);
-        await waitFor(() => expect(result.current.isLoading).toBe(false));
+        await waitFor(() => expect(result.current.isRefreshing).toBe(false));
 
         act(() => result.current.setCurrentPage(0));
         expect(result.current.currentPage).toBe(1);
     });
 
-    it("keeps refresh on the current page and shows loading for a new refresh identity", async () => {
+    it("keeps the page and its rows while a refresh loads", async () => {
         const { result } = renderHook(() => useEmailRequestHistory());
         await waitFor(() => expect(result.current.isLoading).toBe(false));
 
         act(() => result.current.setCurrentPage(2));
-        await waitFor(() => expect(result.current.isLoading).toBe(false));
+        await waitFor(() => expect(result.current.isRefreshing).toBe(false));
         const refreshed = createDeferred<ReturnType<typeof createApiSuccess>>();
         mocks.apiGet.mockReturnValueOnce(refreshed.promise);
 
         act(() => result.current.refresh());
 
         expect(result.current.currentPage).toBe(2);
-        expect(result.current.isLoading).toBe(true);
-        expect(result.current.emailRequests).toEqual([]);
+        expect(result.current.isRefreshing).toBe(true);
+        expect(result.current.isLoading).toBe(false);
+        expect(result.current.emailRequests).toHaveLength(1);
         await waitFor(() => expect(mocks.apiGet).toHaveBeenLastCalledWith(
             "/api/email-request?page=2&limit=10",
         ));
@@ -128,7 +130,7 @@ describe("useEmailRequestHistory", () => {
             refreshed.resolve(createApiSuccess(2, 3, "รีเฟรชหน้า 2"));
         });
 
-        await waitFor(() => expect(result.current.isLoading).toBe(false));
+        await waitFor(() => expect(result.current.isRefreshing).toBe(false));
         expect(result.current.currentPage).toBe(2);
         expect(result.current.emailRequests[0]?.thaiName).toBe("รีเฟรชหน้า 2");
     });

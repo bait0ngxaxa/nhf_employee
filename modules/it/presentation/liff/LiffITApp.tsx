@@ -73,10 +73,7 @@ import {
 } from "../dashboard/ticket-attachment-client";
 import { formatITTicketDate } from "../dashboard/ticket-presentation";
 import { ITTicketStatusBadge } from "../ITTicketBadges";
-
-type ListState =
-    | { readonly key: string; readonly kind: "loaded"; readonly list: ITRequesterTicketList }
-    | { readonly key: string; readonly kind: "error"; readonly message: string };
+import { IT_PAGE_BUTTON_CLASS, useITPagedList } from "../useITPagedList";
 
 type TicketState =
     | {
@@ -89,6 +86,10 @@ type TicketState =
 
 function getErrorMessage(error: unknown, fallback: string): string {
     return error instanceof LiffApiError ? error.message : fallback;
+}
+
+function getListErrorMessage(error: unknown): string {
+    return getErrorMessage(error, "ไม่สามารถโหลดรายการคำขอได้ กรุณาลองอีกครั้ง");
 }
 
 function TicketListLoading(): ReactElement {
@@ -107,9 +108,13 @@ function TicketListLoading(): ReactElement {
 }
 
 function LiffITTicketList(): ReactElement {
-    const [listState, setListState] = useState<ListState | null>(null);
-    const [page, setPage] = useState(1);
-    const [retry, setRetry] = useState(0);
+    const {
+        page, list, pagination, loading, refreshing, error: listError, loadPage, refresh, updateList,
+    } = useITPagedList<ITRequesterTicketList>({
+        fetchPage: fetchLiffITTickets,
+        getErrorMessage: getListErrorMessage,
+    });
+    const listHeadingRef = useRef<HTMLHeadingElement>(null);
     const [creating, setCreating] = useState(false);
     const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
     const [ticketType, setTicketType] = useState<ITTicketType>("INCIDENT");
@@ -186,34 +191,16 @@ function LiffITTicketList(): ReactElement {
         closeCreateForm();
     };
 
-    const requestKey = `${page}:${retry}`;
-    const currentList = listState?.key === requestKey ? listState : null;
-    const loadedList = currentList?.kind === "loaded" ? currentList.list : null;
-    const listError = currentList?.kind === "error" ? currentList.message : null;
     const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLElement>({
         currentPage: page,
-        totalPages: loadedList?.pagination.totalPages ?? 1,
-        onPageChange: setPage,
+        totalPages: pagination?.totalPages ?? 1,
+        onPageChange: loadPage,
     });
-
-    useEffect(() => {
-        const controller = new AbortController();
-        void fetchLiffITTickets(page, controller.signal)
-            .then((list) => {
-                if (!controller.signal.aborted) {
-                    setListState({ key: requestKey, kind: "loaded", list });
-                }
-            })
-            .catch((error: unknown) => {
-                if (controller.signal.aborted) return;
-                setListState({
-                    key: requestKey,
-                    kind: "error",
-                    message: getErrorMessage(error, "ไม่สามารถโหลดรายการคำขอได้ กรุณาลองอีกครั้ง"),
-                });
-            });
-        return () => controller.abort();
-    }, [page, requestKey]);
+    const retryList = (): void => {
+        // The retry buttons disappear while the page loads again.
+        listHeadingRef.current?.focus();
+        refresh();
+    };
 
     const currentPayload = (): { readonly type: ITTicketType; readonly title: string; readonly description: string } => ({
         type: ticketType,
@@ -291,32 +278,24 @@ function LiffITTicketList(): ReactElement {
             setCreating(false);
             setCreatedTicket(created);
 
-            if (page !== 1) {
-                setPage(1);
-            } else if (loadedList !== null) {
-                setListState((current) => {
-                    if (current?.key !== requestKey || current.kind !== "loaded") return current;
-                    const alreadyPresent = current.list.tickets.some((ticket) => ticket.id === created.id);
-                    const tickets = [
-                        created,
-                        ...current.list.tickets.filter((ticket) => ticket.id !== created.id),
-                    ].slice(0, current.list.pagination.limit);
-                    const total = current.list.pagination.total + (alreadyPresent ? 0 : 1);
+            if (page === 1 && list !== null && !refreshing) {
+                updateList((current) => {
+                    const alreadyPresent = current.tickets.some((ticket) => ticket.id === created.id);
+                    const total = current.pagination.total + (alreadyPresent ? 0 : 1);
                     return {
-                        key: requestKey,
-                        kind: "loaded",
-                        list: {
-                            tickets,
-                            pagination: {
-                                ...current.list.pagination,
-                                total,
-                                totalPages: Math.ceil(total / current.list.pagination.limit),
-                            },
+                        tickets: [
+                            created,
+                            ...current.tickets.filter((ticket) => ticket.id !== created.id),
+                        ].slice(0, current.pagination.limit),
+                        pagination: {
+                            ...current.pagination,
+                            total,
+                            totalPages: Math.ceil(total / current.pagination.limit),
                         },
                     };
                 });
             } else {
-                setRetry((value) => value + 1);
+                loadPage(1);
             }
         } catch (error) {
             if (mountedRef.current) {
@@ -517,40 +496,40 @@ function LiffITTicketList(): ReactElement {
             >
                 <div className="flex items-end justify-between gap-3">
                     <div className="space-y-1">
-                        <h2 id="liff-it-ticket-list-heading" className="text-lg font-semibold text-content-heading">รายการคำขอ</h2>
-                        {loadedList ? <p className="text-sm text-content-secondary">ทั้งหมด {loadedList.pagination.total} รายการ</p> : null}
+                        <h2 ref={listHeadingRef} id="liff-it-ticket-list-heading" tabIndex={-1} className="rounded-sm text-lg font-semibold text-content-heading focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">รายการคำขอ</h2>
+                        {pagination ? <p className="text-sm text-content-secondary">ทั้งหมด {pagination.total} รายการ</p> : null}
                     </div>
                     {listError ? (
-                        <Button type="button" size="sm" variant="outline" onClick={() => setRetry((value) => value + 1)}>
+                        <Button type="button" size="sm" variant="outline" onClick={retryList}>
                             <RefreshCw aria-hidden="true" className="size-4" />
                             ลองอีกครั้ง
                         </Button>
                     ) : null}
                 </div>
 
-                {currentList === null ? <TicketListLoading /> : null}
+                {loading ? <TicketListLoading /> : null}
                 {listError ? (
                     <div role="alert" className="space-y-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm leading-6 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100">
                         <div className="flex items-start gap-2">
                             <CircleAlert aria-hidden="true" className="mt-1 size-4 shrink-0" />
                             <p>{listError}</p>
                         </div>
-                        <Button type="button" variant="outline" className="min-h-11 w-full" onClick={() => setRetry((value) => value + 1)}>
+                        <Button type="button" variant="outline" className="min-h-11 w-full" onClick={retryList}>
                             <RefreshCw aria-hidden="true" className="size-4" />
                             โหลดรายการอีกครั้ง
                         </Button>
                     </div>
                 ) : null}
-                {loadedList && loadedList.tickets.length === 0 ? (
-                    <div className="space-y-3 rounded-xl border border-dashed border-border-neutral bg-surface-raised px-5 py-8 text-center">
+                {list?.tickets.length === 0 ? (
+                    <div aria-busy={refreshing} className={cn("space-y-3 rounded-xl border border-dashed border-border-neutral bg-surface-raised px-5 py-8 text-center", refreshing && "opacity-60")}>
                         <TicketCheck aria-hidden="true" className="mx-auto size-8 text-content-muted" />
                         <h3 className="font-semibold text-content-heading">ยังไม่มีคำขอ</h3>
                         <p className="text-sm leading-6 text-content-secondary">เมื่อส่งคำขอแล้ว รายการและสถานะจะแสดงที่นี่</p>
                     </div>
                 ) : null}
-                {loadedList && loadedList.tickets.length > 0 ? (
-                    <ul className="space-y-3">
-                        {loadedList.tickets.map((ticket) => (
+                {list && list.tickets.length > 0 ? (
+                    <ul aria-busy={refreshing} className={cn("space-y-3", refreshing && "opacity-60")}>
+                        {list.tickets.map((ticket) => (
                             <li key={ticket.id}>
                                 <Link
                                     href={APP_ROUTES.line.itTicket(ticket.id)}
@@ -580,14 +559,14 @@ function LiffITTicketList(): ReactElement {
                     </ul>
                 ) : null}
 
-                {loadedList && loadedList.pagination.totalPages > 1 ? (
+                {pagination && pagination.totalPages > 1 ? (
                     <nav aria-label="แบ่งหน้ารายการคำขอ" className="flex items-center justify-between gap-3 pt-2">
-                        <Button type="button" variant="outline" className="min-h-11 flex-1" disabled={page <= 1} onClick={() => goToPage(page - 1)}>
+                        <Button type="button" variant="outline" className={cn(IT_PAGE_BUTTON_CLASS, "min-h-11 flex-1")} aria-disabled={page <= 1} onClick={() => goToPage(page - 1)}>
                             <ArrowLeft aria-hidden="true" className="size-4" />
                             ก่อนหน้า
                         </Button>
-                        <span aria-live="polite" className="shrink-0 text-sm tabular-nums text-content-secondary">หน้า {loadedList.pagination.page} จาก {loadedList.pagination.totalPages}</span>
-                        <Button type="button" variant="outline" className="min-h-11 flex-1" disabled={page >= loadedList.pagination.totalPages} onClick={() => goToPage(page + 1)}>
+                        <span aria-live="polite" className="shrink-0 text-sm tabular-nums text-content-secondary">หน้า {page} จาก {pagination.totalPages}</span>
+                        <Button type="button" variant="outline" className={cn(IT_PAGE_BUTTON_CLASS, "min-h-11 flex-1")} aria-disabled={page >= pagination.totalPages} onClick={() => goToPage(page + 1)}>
                             ถัดไป
                             <ArrowRight aria-hidden="true" className="size-4" />
                         </Button>
