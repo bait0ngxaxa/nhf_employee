@@ -120,7 +120,7 @@ export function PermissionEditor({
     };
 
     return (
-        <div className="space-y-3.5">
+        <div data-navigation-dirty={dirty} data-navigation-submitting={saving} className="space-y-3.5">
             <PermissionChecklist
                 title={`สิทธิ์ของ${targetName}`}
                 headingRef={headingRef}
