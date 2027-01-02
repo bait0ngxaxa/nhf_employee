@@ -802,20 +802,21 @@ describe("LIFF Stock app orchestration", () => {
         await waitFor(() => expect(mocks.submitRequest).toHaveBeenCalledTimes(1));
         expect(mocks.fetchAvailability).toHaveBeenCalledWith([101]);
         expect(mocks.fetchHome).toHaveBeenCalledTimes(2);
-        await waitFor(() => {
-            expect(screen.getByRole("button", { name: "ส่งคำขอเบิก 1 ชิ้น" }))
-                .not.toBeDisabled();
-        });
+        // The cart closed while the capabilities were read again.
+        fireEvent.click(await screen.findByRole("button", { name: /เปิดตะกร้า/ }));
+        expect(screen.getByRole("button", { name: "ส่งคำขอเบิก 1 ชิ้น" }))
+            .not.toBeDisabled();
         expect(screen.getByText(
             "เชื่อมต่อกับ LINE ใหม่เรียบร้อยแล้ว กรุณาตรวจสอบสถานะล่าสุดก่อนลองดำเนินการอีกครั้ง",
         )).toBeInTheDocument();
+        // A 401 on a first attempt proves that nothing was saved.
         const firstKey = mocks.submitRequest.mock.calls[0]?.[1];
         expect(firstKey).toBeTruthy();
         expect(screen.getByRole("button", { name: "ส่งคำขอเบิก 1 ชิ้น" })).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอเบิก 1 ชิ้น" }));
         await waitFor(() => expect(mocks.submitRequest).toHaveBeenCalledTimes(2));
-        expect(mocks.submitRequest.mock.calls[1]?.[1]).toBe(firstKey);
+        expect(mocks.submitRequest.mock.calls[1]?.[1]).not.toBe(firstKey);
     });
 
     it("terminates create surfaces and invalidates the processing tab across capability loss and re-grant", async () => {
@@ -923,11 +924,10 @@ describe("LIFF Stock app orchestration", () => {
         fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอเบิก 1 ชิ้น" }));
 
         await waitFor(() => expect(mocks.fetchHome).toHaveBeenCalledTimes(4));
-        fireEvent.click(screen.getByRole("button", { name: "ปิดตะกร้า" }));
         await waitFor(() => expect(screen.queryByRole("dialog", {
             name: "ตะกร้าเบิกวัสดุ",
         })).not.toBeInTheDocument());
-        expect(screen.getByRole("tab", { name: /รอดำเนินการ/ }))
+        expect(await screen.findByRole("tab", { name: /รอดำเนินการ/ }))
             .toBeInTheDocument();
         expect(screen.getByRole("heading", { name: "เลือกวัสดุที่ต้องการเบิก" }))
             .toBeInTheDocument();
@@ -988,14 +988,91 @@ describe("LIFF Stock app orchestration", () => {
         ));
         fireEvent.click(screen.getByRole("button", { name: /เปิดตะกร้า/ }));
 
-        expect(await screen.findByRole("button", { name: "ส่งคำขอเบิก 5 ชิ้น" }))
-            .toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอเบิก 5 ชิ้น" }));
+        expect(toast.info).not.toHaveBeenCalled();
+        fireEvent.click(await screen.findByRole("button", { name: "ส่งคำขอเดิมอีกครั้ง" }));
 
         await waitFor(() => expect(mocks.submitRequest).toHaveBeenCalledTimes(2));
         expect(mocks.submitRequest.mock.calls[1]?.[0]).toEqual(firstPayload);
         expect(mocks.submitRequest.mock.calls[1]?.[1]).toBe(firstKey);
         expect(mocks.fetchAvailability).not.toHaveBeenCalled();
+    });
+
+    it("keeps an unconfirmed cart when LINE connects again on its retry", async () => {
+        mocks.submitRequest
+            .mockRejectedValueOnce(new LiffApiError("เชื่อมต่อไม่ได้", undefined))
+            .mockRejectedValueOnce(new LiffApiError(
+                "เชื่อมต่อกับ LINE ใหม่เรียบร้อยแล้ว",
+                401,
+                undefined,
+                { recovered: true, replayed: false },
+            ))
+            .mockResolvedValueOnce(undefined);
+        // The saved request already reserved the stock.
+        mocks.fetchAvailability.mockResolvedValue([{ id: 101, availableQuantity: 0 }]);
+
+        render(<LiffStockApp />);
+        expect(await screen.findByText("กระดาษ A4")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "เพิ่มลงตะกร้า" }));
+        fireEvent.click(screen.getByRole("button", { name: /เปิดตะกร้า/ }));
+        fireEvent.change(screen.getByLabelText("ชื่อย่อโครงการ"), {
+            target: { value: "NHF-2569" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอเบิก 1 ชิ้น" }));
+        fireEvent.click(await screen.findByRole("button", { name: "ส่งคำขอเดิมอีกครั้ง" }));
+
+        await waitFor(() => expect(mocks.fetchAvailability).toHaveBeenCalledTimes(1));
+        fireEvent.click(await screen.findByRole("button", {
+            name: "เปิดตะกร้า · รอยืนยันผลการส่ง",
+        }));
+        expect(toast.info).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอเดิมอีกครั้ง" }));
+        await waitFor(() => expect(mocks.submitRequest).toHaveBeenCalledTimes(3));
+        expect(mocks.submitRequest.mock.calls[2]).toEqual(mocks.submitRequest.mock.calls[0]);
+        expect(mocks.submitRequest.mock.calls[1]).toEqual(mocks.submitRequest.mock.calls[0]);
+    });
+
+    it("adds nothing in the catalog while the result is unknown, and loads the requests again after clearing", async () => {
+        const multiVariantCatalog = {
+            ...CATALOG,
+            items: [CATALOG.items[0], {
+                ...CATALOG.items[0],
+                id: 20,
+                name: "เสื้อกิจกรรม",
+                defaultVariantId: 201,
+                variants: [201, 202].map((id) => ({ ...CATALOG.items[0].variants[0], id })),
+            }],
+        };
+        mocks.fetchItems.mockResolvedValue(multiVariantCatalog);
+        mocks.submitRequest.mockRejectedValueOnce(new LiffApiError("ขัดข้อง", 503));
+
+        render(<LiffStockApp />);
+        expect(await screen.findByText("เสื้อกิจกรรม")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "เพิ่มลงตะกร้า" }));
+        fireEvent.click(screen.getByRole("button", { name: /เปิดตะกร้า/ }));
+        fireEvent.change(screen.getByLabelText("ชื่อย่อโครงการ"), {
+            target: { value: "NHF-2569" },
+        });
+        fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอเบิก 1 ชิ้น" }));
+        await screen.findByRole("button", { name: "ส่งคำขอเดิมอีกครั้ง" });
+        fireEvent.click(screen.getByRole("button", { name: "ปิดตะกร้า" }));
+
+        const message = "ยังไม่รู้ผลการส่งคำขอเบิกเดิม กรุณายืนยันผลในตะกร้าก่อนเพิ่มรายการ";
+        vi.mocked(toast.error).mockClear();
+        for (const name of [/^เพิ่ม/, /^เลือก(?!ว)/]) {
+            fireEvent.click(screen.getAllByRole("button", { name })[0]);
+        }
+        expect(vi.mocked(toast.error).mock.calls).toEqual([[message], [message]]);
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: /รอยืนยันผลการส่ง/ }));
+        fireEvent.click(screen.getByRole("button", { name: "ล้างตะกร้าทั้งหมด" }));
+        mocks.fetchMyRequests.mockClear();
+        fireEvent.click(screen.getByRole("button", { name: "ล้างตะกร้า" }));
+        await waitFor(() => expect(mocks.fetchMyRequests).toHaveBeenCalledWith(
+            expect.objectContaining({ page: 1 }),
+        ));
+        expect(window.localStorage.getItem("stock:browse-cart:v1:user:7"))
+            .toContain('"pendingIdempotency":null');
     });
 
     it("refreshes all cart variants with targeted availability after a deterministic conflict", async () => {
@@ -1074,6 +1151,14 @@ describe("LIFF Stock app orchestration", () => {
 
         render(<LiffStockApp />);
         expect(await screen.findByText("กระดาษ A4")).toBeInTheDocument();
+        // The catalog that loads after the availability agrees with it.
+        mocks.fetchItems.mockResolvedValue({
+            ...CATALOG,
+            items: [{
+                ...CATALOG.items[0],
+                variants: [{ ...CATALOG.items[0].variants[0], availableQuantity: 4 }],
+            }],
+        });
         fireEvent.click(screen.getByRole("button", { name: "เพิ่มลงตะกร้า" }));
         fireEvent.click(screen.getByRole("button", { name: /เปิดตะกร้า/ }));
         fireEvent.change(screen.getByLabelText("ชื่อย่อโครงการ"), {

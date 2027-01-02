@@ -80,7 +80,7 @@ import {
     ITUnconfirmedTicketExitDialog,
     ITUnconfirmedTicketNotice,
 } from "../ITUnconfirmedTicket";
-import { isSubmissionUnconfirmed } from "../unconfirmed-submission";
+import { isSubmissionUnconfirmed } from "@/lib/client/unconfirmed-submission";
 import { IT_PAGE_BUTTON_CLASS, useITPagedList } from "../useITPagedList";
 
 type TicketState =

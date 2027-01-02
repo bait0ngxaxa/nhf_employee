@@ -58,8 +58,10 @@ export function StockBrowse() {
         projectCode,
         recentlyAddedItemId,
         submitting,
+        unconfirmed,
         addDirectItem,
         addVariantsToCart,
+        canAddToCart,
         clearCart,
         removeFromCart,
         setProjectCode,
@@ -119,6 +121,7 @@ export function StockBrowse() {
                     onAddDirect={addDirectItem}
                     recentlyAddedItemId={recentlyAddedItemId}
                     canCreateRequests={canCreateRequests}
+                    canAddToCart={canAddToCart}
                     addVariantsToCart={addVariantsToCart}
                 />
             )}
@@ -141,10 +144,15 @@ export function StockBrowse() {
                     cartCount={cartCount}
                     projectCode={projectCode}
                     submitting={submitting}
+                    unconfirmed={unconfirmed}
+                    canReadOwnRequests={stockCapabilities.canReadOwnRequests}
                     onProjectCodeChange={setProjectCode}
                     onRemove={removeFromCart}
                     onChangeQuantity={updateCartQuantity}
-                    onClear={clearCart}
+                    onClear={() => {
+                        clearCart();
+                        if (unconfirmed) refreshRequests();
+                    }}
                     onSubmit={() => void submitRequest()}
                 />
             )}
@@ -159,6 +167,7 @@ type StockBrowseVariantCapabilitySessionProps = {
     onAddDirect: (item: StockItem) => void;
     recentlyAddedItemId: number | null;
     canCreateRequests: boolean;
+    canAddToCart: () => boolean;
     addVariantsToCart: (
         item: StockBrowseItem,
         variants: ReadonlyArray<{
@@ -174,6 +183,7 @@ function StockBrowseVariantCapabilitySession({
     onAddDirect,
     recentlyAddedItemId,
     canCreateRequests,
+    canAddToCart,
     addVariantsToCart,
 }: StockBrowseVariantCapabilitySessionProps) {
     const [variantPickerItem, setVariantPickerItem] = useState<StockItem | null>(null);
@@ -185,7 +195,7 @@ function StockBrowseVariantCapabilitySession({
                 cartQuantityByItemId={cartQuantityByItemId}
                 onAddDirect={onAddDirect}
                 onOpenVariantPicker={(item) => {
-                    if (canCreateRequests) {
+                    if (canAddToCart()) {
                         setVariantPickerItem(item);
                     }
                 }}

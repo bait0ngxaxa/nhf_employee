@@ -297,7 +297,6 @@ export function LiffStockApp(): ReactElement {
         adjustedCount: 0,
         removedCount: 0,
     }));
-    const hasPendingSubmissionRef = useRef<() => boolean>(() => false);
     const refreshCartAvailabilityRef = useRef<() => Promise<void>>(
         () => Promise.resolve(),
     );
@@ -369,11 +368,9 @@ export function LiffStockApp(): ReactElement {
             if (sequence !== catalogRequestSequenceRef.current) return;
 
             setCatalog(nextCatalog);
-            if (!hasPendingSubmissionRef.current()) {
-                notifyCartAvailabilityReconciliation(
-                    reconcileCartAvailabilityRef.current(nextCatalog.items),
-                );
-            }
+            notifyCartAvailabilityReconciliation(
+                reconcileCartAvailabilityRef.current(nextCatalog.items),
+            );
         } catch (error) {
             if (sequence !== catalogRequestSequenceRef.current) return;
             setCatalogError(getStockError(error));
@@ -676,13 +673,14 @@ export function LiffStockApp(): ReactElement {
         projectCode,
         recentlyAddedItemId,
         submitting,
+        unconfirmed,
         addDirectItem,
         addVariantsToCart,
+        canAddToCart,
         clearCart,
         removeFromCart,
         reconcileVariantAvailability,
         reconcileAvailability,
-        hasPendingSubmission,
         setProjectCode,
         submitRequest,
         updateCartQuantity,
@@ -754,14 +752,19 @@ export function LiffStockApp(): ReactElement {
     useEffect(() => {
         reconcileCartAvailabilityRef.current = reconcileAvailability;
         reconcileCartVariantAvailabilityRef.current = reconcileVariantAvailability;
-        hasPendingSubmissionRef.current = hasPendingSubmission;
         refreshCartAvailabilityRef.current = refreshCartAvailability;
     }, [
-        hasPendingSubmission,
         reconcileAvailability,
         reconcileVariantAvailability,
         refreshCartAvailability,
     ]);
+
+    function handleClearCart(): void {
+        clearCart();
+        if (!unconfirmed) return;
+        setRequestPage(1);
+        void loadMyRequests({ page: 1, search: requestSearch, status: requestStatus });
+    }
 
     function startAction(
         action: LiffStockRequestAction,
@@ -1010,11 +1013,14 @@ export function LiffStockApp(): ReactElement {
                     totalQuantity={cartCount}
                     projectCode={projectCode}
                     submitting={submitting}
+                    unconfirmed={unconfirmed}
+                    canReadOwnRequests={canReadOwnRequests}
                     onProjectCodeChange={setProjectCode}
                     onChangeQuantity={updateCartQuantity}
                     onRemove={removeFromCart}
-                    onClear={clearCart}
+                    onClear={handleClearCart}
                     onSubmit={() => void submitRequest()}
+                    canAddToCart={canAddToCart}
                     addVariantsToCart={addVariantsToCart}
                 >
                     {({ onChooseVariant, onOpenCart }) => (
@@ -1066,6 +1072,7 @@ export function LiffStockApp(): ReactElement {
                             loading={catalogLoading}
                             error={catalogError}
                             cartCount={cartCount}
+                            unconfirmed={unconfirmed}
                             cartQuantityByItemId={cartQuantityByItemId}
                             recentlyAddedItemId={recentlyAddedItemId}
                             onSearchChange={(value) => {
@@ -1181,11 +1188,14 @@ type LiffStockCreateCapabilitySessionProps = {
     totalQuantity: number;
     projectCode: string;
     submitting: boolean;
+    unconfirmed: boolean;
+    canReadOwnRequests: boolean;
     onProjectCodeChange: (value: string) => void;
     onChangeQuantity: (variantId: number, delta: number) => void;
     onRemove: (variantId: number) => void;
     onClear: () => void;
     onSubmit: () => void;
+    canAddToCart: () => boolean;
     addVariantsToCart: (
         item: LiffStockCatalogItem,
         selections: ReadonlyArray<{
@@ -1205,11 +1215,14 @@ function LiffStockCreateCapabilitySession({
     totalQuantity,
     projectCode,
     submitting,
+    unconfirmed,
+    canReadOwnRequests,
     onProjectCodeChange,
     onChangeQuantity,
     onRemove,
     onClear,
     onSubmit,
+    canAddToCart,
     addVariantsToCart,
     children,
 }: LiffStockCreateCapabilitySessionProps): ReactElement {
@@ -1217,7 +1230,7 @@ function LiffStockCreateCapabilitySession({
     const [cartOpen, setCartOpen] = useState(false);
 
     function onChooseVariant(item: LiffStockCatalogItem): void {
-        if (canCreateRequests) {
+        if (canAddToCart()) {
             setVariantPickerItem(item);
         }
     }
@@ -1250,6 +1263,8 @@ function LiffStockCreateCapabilitySession({
                 totalQuantity={totalQuantity}
                 projectCode={projectCode}
                 submitting={submitting}
+                unconfirmed={unconfirmed}
+                canReadOwnRequests={canReadOwnRequests}
                 onOpenChange={(open) => {
                     if (!open || canCreateRequests) setCartOpen(open);
                 }}

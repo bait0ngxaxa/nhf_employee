@@ -454,7 +454,7 @@ describe("useStockBrowseCart idempotency", () => {
             });
     });
 
-    it("uses a new key after an intentional cart change following a network failure", async () => {
+    it("keeps the cart and the key when the user tries to change it after a network failure", async () => {
         window.localStorage.setItem(storageKey, JSON.stringify({
             projectCode: payload.projectCode,
             cartItems: [{
@@ -485,17 +485,14 @@ describe("useStockBrowseCart idempotency", () => {
         const firstKey = submitTransport.mock.calls[0]?.[1] as string;
 
         act(() => result.current.updateCartQuantity(101, -1));
-        await waitFor(() => expect(result.current.cartItems[0]?.qty).toBe(1));
+        expect(result.current.cartItems[0]?.qty).toBe(2);
 
         await act(async () => result.current.submitRequest());
-        expect(submitTransport.mock.calls[1]?.[0]).toEqual({
-            projectCode: payload.projectCode,
-            items: [{ itemId: 10, variantId: 101, quantity: 1 }],
-        });
-        expect(submitTransport.mock.calls[1]?.[1]).not.toBe(firstKey);
+        expect(submitTransport.mock.calls[1]?.[0]).toEqual(payload);
+        expect(submitTransport.mock.calls[1]?.[1]).toBe(firstKey);
     });
 
-    it("uses a new idempotency key after availability reconciliation changes the payload", async () => {
+    it("adjusts the cart after a proven refusal and sends it with a new key", async () => {
         const item = {
             id: 10,
             name: "กระดาษ",
@@ -515,7 +512,7 @@ describe("useStockBrowseCart idempotency", () => {
             variants: [{ ...item.variants[0], availableQuantity: 4 }],
         }];
         const submitTransport = vi.fn()
-            .mockRejectedValueOnce(new Error("Stock conflict"))
+            .mockRejectedValueOnce(Object.assign(new Error("Stock conflict"), { status: 409 }))
             .mockResolvedValueOnce(undefined);
         const { result } = renderHook(() => useStockBrowseCart({
             canCreateRequests: true,

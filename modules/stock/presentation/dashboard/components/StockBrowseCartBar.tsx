@@ -5,6 +5,7 @@ import type { RefObject } from "react";
 import { ChevronRight, ShoppingCart } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { STOCK_REQUEST_WAITING_LABEL } from "../../StockUnconfirmedRequest";
 import type { BrowseCartItem } from "./stockVariant.shared";
 import {
     StockBrowseCartPanel,
@@ -17,6 +18,8 @@ type StockBrowseCartBarProps = {
     cartCount: number;
     projectCode: string;
     submitting: boolean;
+    unconfirmed: boolean;
+    canReadOwnRequests: boolean;
     onProjectCodeChange: (value: string) => void;
     onRemove: (variantId: number) => void;
     onChangeQuantity: (variantId: number, delta: number) => void;
@@ -105,7 +108,9 @@ export function StockBrowseCartBar(props: StockBrowseCartBarProps) {
                                 รายการเบิก {props.cartSize} รายการ
                             </div>
                             <div className="truncate text-[13px] font-medium leading-5 text-action-primary-on-solid/85">
-                                รวม {props.cartCount} ชิ้น
+                                {props.unconfirmed
+                                    ? STOCK_REQUEST_WAITING_LABEL
+                                    : `รวม ${props.cartCount} ชิ้น`}
                             </div>
                         </div>
                     </div>

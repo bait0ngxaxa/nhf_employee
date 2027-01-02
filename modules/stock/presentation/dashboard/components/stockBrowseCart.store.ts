@@ -38,22 +38,43 @@ interface PersistedStockBrowseCartItem {
 export type StockBrowseCartSnapshot = {
     cart: Map<number, BrowseCartItem>;
     projectCode: string;
+    /** This cart was sent and its result is not known. It locks the cart. */
     pendingIdempotency: PendingRequestIdempotency | null;
+    /** A request of this page is running. It is not stored. */
+    sending: boolean;
 };
 
+export type StockSubmissionAttempt = {
+    key: string;
+    /** The cart was already sent before, with an unknown result. */
+    retry: boolean;
+};
+
+/** `refused` means that the server proved that the cart was not saved. */
+export type StockSubmissionResult = "saved" | "refused" | "unconfirmed";
+
 export type StockBrowseCartStore = {
+    /** Stores the key before the request is sent. `null` when nothing may be sent. */
+    beginSubmission: (payloadSignature: string) => StockSubmissionAttempt | null;
     ensureClientReady: () => void;
-    getOrCreatePendingIdempotency: (
-        payloadSignature: string,
-    ) => PendingRequestIdempotency | null;
+    isLocked: () => boolean;
+    /**
+     * Applies the answer to the attempt with this key. A late answer finds another
+     * key, or none, and changes nothing. Tells whether the answer was applied.
+     */
+    settleSubmission: (key: string, result: StockSubmissionResult) => boolean;
     getServerSnapshot: () => StockBrowseCartSnapshot;
     getSnapshot: () => StockBrowseCartSnapshot;
     setEmpty: () => void;
     clearPersisted: () => void;
     subscribe: (listener: () => void) => () => void;
+    /**
+     * Changes the cart or the project code. Changes nothing and returns `false`
+     * while the cart is locked.
+     */
     update: (
         updater: (snapshot: StockBrowseCartSnapshot) => StockBrowseCartSnapshot,
-    ) => void;
+    ) => boolean;
 };
 
 const EMPTY_CART = new Map<number, BrowseCartItem>();
@@ -61,6 +82,7 @@ const EMPTY_SNAPSHOT: StockBrowseCartSnapshot = {
     cart: EMPTY_CART,
     projectCode: "",
     pendingIdempotency: null,
+    sending: false,
 };
 
 const stores = new Map<string, StockBrowseCartStore>();
@@ -265,7 +287,7 @@ function createSnapshot(
         return EMPTY_SNAPSHOT;
     }
 
-    return { cart, projectCode, pendingIdempotency };
+    return { cart, projectCode, pendingIdempotency, sending: false };
 }
 
 function buildPersistedSnapshot(
@@ -275,8 +297,9 @@ function buildPersistedSnapshot(
     const payloadSignature = createPayloadSignature(
         buildStockRequestPayload(persistedState.projectCode, cart),
     );
-    const pendingIdempotency = persistedState.pendingIdempotency?.payloadSignature
-        === payloadSignature
+    // An empty cart shows no button that could confirm or clear it.
+    const pendingIdempotency = cart.size > 0
+        && persistedState.pendingIdempotency?.payloadSignature === payloadSignature
         ? persistedState.pendingIdempotency
         : null;
 
@@ -317,6 +340,7 @@ function areSnapshotsEqual(
     right: StockBrowseCartSnapshot,
 ): boolean {
     return left.projectCode === right.projectCode
+        && left.sending === right.sending
         && arePendingIdempotenciesEqual(
             left.pendingIdempotency,
             right.pendingIdempotency,
@@ -357,19 +381,28 @@ function createStore(storageKey: string | null): StockBrowseCartStore {
         notify();
     };
 
-    const getSnapshot = (): StockBrowseCartSnapshot => snapshot;
-    const getServerSnapshot = (): StockBrowseCartSnapshot => EMPTY_SNAPSHOT;
-
-    const update = (
-        updater: (currentSnapshot: StockBrowseCartSnapshot) => StockBrowseCartSnapshot,
-    ): void => {
-        if (storageKey === null || typeof window === "undefined") {
-            return;
+    /**
+     * A running request keeps the store, so that a screen that opens again shares
+     * it instead of reading a second copy that the late answer would overwrite.
+     */
+    const releaseWhenUnused = (): void => {
+        if (
+            storageKey !== null
+            && listeners.size === 0
+            && !snapshot.sending
+            && stores.get(storageKey) === store
+        ) {
+            stores.delete(storageKey);
         }
+    };
 
-        ensureClientReady();
-        const nextSnapshot = updater(snapshot);
-        if (areSnapshotsEqual(snapshot, nextSnapshot)) {
+    /** A released store must not write: another one may have changed the cart since. */
+    const isWritable = (): boolean => storageKey !== null
+        && typeof window !== "undefined"
+        && stores.get(storageKey) === store;
+
+    const commit = (nextSnapshot: StockBrowseCartSnapshot): void => {
+        if (storageKey === null || areSnapshotsEqual(snapshot, nextSnapshot)) {
             return;
         }
 
@@ -378,38 +411,62 @@ function createStore(storageKey: string | null): StockBrowseCartStore {
         notify();
     };
 
-    const getOrCreatePendingIdempotency = (
+    const getSnapshot = (): StockBrowseCartSnapshot => snapshot;
+    const getServerSnapshot = (): StockBrowseCartSnapshot => EMPTY_SNAPSHOT;
+
+    const update = (
+        updater: (currentSnapshot: StockBrowseCartSnapshot) => StockBrowseCartSnapshot,
+    ): boolean => {
+        if (!isWritable() || isLocked()) {
+            return false;
+        }
+
+        commit(updater(snapshot));
+        return true;
+    };
+
+    const isLocked = (): boolean => {
+        ensureClientReady();
+        return snapshot.pendingIdempotency !== null;
+    };
+
+    const beginSubmission = (
         payloadSignature: string,
-    ): PendingRequestIdempotency | null => {
-        if (storageKey === null || typeof window === "undefined") {
+    ): StockSubmissionAttempt | null => {
+        ensureClientReady();
+        if (!isWritable() || snapshot.sending) {
             return null;
         }
 
-        ensureClientReady();
-        const currentPending = snapshot.pendingIdempotency;
-        if (currentPending?.payloadSignature === payloadSignature) {
-            return currentPending;
+        const pending = snapshot.pendingIdempotency;
+        const attempt = pending ?? createPendingRequestIdempotency(payloadSignature);
+        commit({ ...snapshot, pendingIdempotency: attempt, sending: true });
+        return { key: attempt.key, retry: pending !== null };
+    };
+
+    const settleSubmission = (
+        key: string,
+        result: StockSubmissionResult,
+    ): boolean => {
+        if (!snapshot.sending || snapshot.pendingIdempotency?.key !== key) {
+            return false;
         }
 
-        const nextPending = createPendingRequestIdempotency(payloadSignature);
-        update((currentSnapshot) => ({
-            ...currentSnapshot,
-            pendingIdempotency: nextPending,
-        }));
-        return snapshot.pendingIdempotency;
+        commit(result === "saved" ? EMPTY_SNAPSHOT : {
+            ...snapshot,
+            pendingIdempotency: result === "refused"
+                ? null
+                : snapshot.pendingIdempotency,
+            sending: false,
+        });
+        releaseWhenUnused();
+        return true;
     };
 
     const setEmpty = (): void => {
-        if (storageKey === null || typeof window === "undefined") {
-            return;
-        }
-
         ensureClientReady();
-        const changed = !areSnapshotsEqual(snapshot, EMPTY_SNAPSHOT);
-        snapshot = EMPTY_SNAPSHOT;
-        writePersistedCart(storageKey, snapshot);
-        if (changed) {
-            notify();
+        if (isWritable() && !snapshot.sending) {
+            commit(EMPTY_SNAPSHOT);
         }
     };
 
@@ -429,27 +486,28 @@ function createStore(storageKey: string | null): StockBrowseCartStore {
         if (changed) {
             notify();
         }
+        releaseWhenUnused();
     };
 
     const subscribe = (listener: () => void): (() => void) => {
         ensureClientReady();
         listeners.add(listener);
+        // StrictMode unsubscribes and subscribes again with the same store.
+        if (storageKey !== null && !stores.has(storageKey)) {
+            stores.set(storageKey, store);
+        }
 
         return () => {
             listeners.delete(listener);
-            if (
-                listeners.size === 0
-                && storageKey !== null
-                && stores.get(storageKey) === store
-            ) {
-                stores.delete(storageKey);
-            }
+            releaseWhenUnused();
         };
     };
 
     const store: StockBrowseCartStore = {
+        beginSubmission,
         ensureClientReady,
-        getOrCreatePendingIdempotency,
+        isLocked,
+        settleSubmission,
         getServerSnapshot,
         getSnapshot,
         setEmpty,

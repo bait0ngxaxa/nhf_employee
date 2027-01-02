@@ -33,6 +33,7 @@ function renderBrowse(page: number, onPageChange: (page: number) => void): React
             loading={false}
             error={null}
             cartCount={0}
+            unconfirmed={false}
             cartQuantityByItemId={new Map<number, number>()}
             recentlyAddedItemId={null}
             onSearchChange={vi.fn()}

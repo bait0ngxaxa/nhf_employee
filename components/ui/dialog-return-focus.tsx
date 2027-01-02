@@ -47,7 +47,7 @@ export function DialogOpenerProvider({
  * Nothing useful has the focus. When the opener disappears inside an outer
  * dialog, Radix puts the focus on the frame of that dialog.
  */
-function isFocusLost(): boolean {
+export function isFocusLost(): boolean {
   const focused = document.activeElement
   return focused === null
     || focused === document.body

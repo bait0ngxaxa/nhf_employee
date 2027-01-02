@@ -14,6 +14,7 @@ import type {
     LiffStockCategory,
 } from "../../../contracts/liff";
 
+import { STOCK_REQUEST_WAITING_LABEL } from "../../StockUnconfirmedRequest";
 import { LiffStockFilters } from "./LiffStockFilters";
 import { LiffStockItemCard } from "./LiffStockItemCard";
 import { LiffStockPagination } from "./LiffStockPagination";
@@ -26,6 +27,8 @@ interface LiffStockBrowseProps {
     loading: boolean;
     error: string | null;
     cartCount: number;
+    /** The cart was sent and its result is not known. */
+    unconfirmed: boolean;
     cartQuantityByItemId: Map<number, number>;
     recentlyAddedItemId: number | null;
     onSearchChange: (value: string) => void;
@@ -46,6 +49,7 @@ export function LiffStockBrowse({
     loading,
     error,
     cartCount,
+    unconfirmed,
     cartQuantityByItemId,
     recentlyAddedItemId,
     onSearchChange,
@@ -148,7 +152,7 @@ export function LiffStockBrowse({
                         className="min-h-14 w-full bg-module-stock-solid px-4 text-base font-bold text-content-on-brand shadow-sm hover:bg-module-stock-solid-hover"
                     >
                         <ShoppingCart className="size-5" aria-hidden="true" />
-                        เปิดตะกร้า · {cartCount} ชิ้น
+                        เปิดตะกร้า · {unconfirmed ? STOCK_REQUEST_WAITING_LABEL : `${cartCount} ชิ้น`}
                     </Button>
                 </div>
             ) : null}

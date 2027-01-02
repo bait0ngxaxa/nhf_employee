@@ -52,7 +52,7 @@ import {
 } from "../dashboard/ticket-presentation";
 import { isKeyboardFocusLost, useHiddenFormFocusRecovery } from "../dashboard/focus-recovery";
 import { ITTicketUnsentMessage } from "../ITTicketUnsentMessage";
-import { isSubmissionUnconfirmed } from "../unconfirmed-submission";
+import { isSubmissionUnconfirmed } from "@/lib/client/unconfirmed-submission";
 import { useITTicketReopen, type ITTicketResolution } from "../useITTicketReopen";
 import {
     fetchLiffITAttachment,

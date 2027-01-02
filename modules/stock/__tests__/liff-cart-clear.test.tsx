@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState, type ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LiffStockCart } from "../presentation/liff/components/LiffStockCart";
 
@@ -13,7 +13,10 @@ const CLEAR_ALL = "ล้างตะกร้าทั้งหมด";
 const onClear = vi.fn();
 const onOpenChange = vi.fn();
 
-function Cart(): ReactElement {
+function Cart({ unconfirmed = false, canReadOwnRequests = true }: {
+    unconfirmed?: boolean;
+    canReadOwnRequests?: boolean;
+}): ReactElement {
     const [items, setItems] = useState([ITEM]);
     const [projectCode, setProjectCode] = useState("NHF-2570");
     return (
@@ -23,6 +26,8 @@ function Cart(): ReactElement {
             totalQuantity={items.length * 2}
             projectCode={projectCode}
             submitting={false}
+            unconfirmed={unconfirmed && items.length > 0}
+            canReadOwnRequests={canReadOwnRequests}
             onOpenChange={onOpenChange}
             onProjectCodeChange={setProjectCode}
             onChangeQuantity={vi.fn()}
@@ -97,6 +102,45 @@ describe("clearing the LIFF Stock cart", () => {
         expect(onClear).toHaveBeenCalledOnce();
         expect(onOpenChange).not.toHaveBeenCalled();
         expect(screen.getByText("ยังไม่มีวัสดุในตะกร้า")).toBeInTheDocument();
+        await waitFor(() => expect(cartTitle()).toHaveFocus());
+    });
+});
+
+describe("clearing a LIFF cart whose result is unknown", () => {
+    const unknownQuestion = (): HTMLElement =>
+        screen.getByRole("alertdialog", { name: "ยังไม่รู้ผลการส่งคำขอเบิก" });
+
+    beforeEach(() => vi.clearAllMocks());
+
+    it("asks another question, starts on the way back and keeps the cart", async () => {
+        render(<Cart unconfirmed />);
+        await press(CLEAR_ALL);
+        expect(unknownQuestion()).toHaveTextContent(
+            'คำขออาจถูกส่งแล้ว หากล้างตะกร้าจะยืนยันผลไม่ได้อีก กรุณาดูใน "คำขอของฉัน" ก่อนเบิกรายการเดิมอีกครั้ง',
+        );
+        expect(question()).not.toBeInTheDocument();
+        expect(button("กลับไปยืนยันผล")).toHaveFocus();
+        await press("กลับไปยืนยันผล");
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        expectFullCart();
+        await waitFor(() => expect(button(CLEAR_ALL)).toHaveFocus());
+    });
+
+    it("sends an account that cannot read its own requests to the staff", async () => {
+        render(<Cart unconfirmed canReadOwnRequests={false} />);
+        await press(CLEAR_ALL);
+        expect(unknownQuestion()).toHaveTextContent(
+            "คำขออาจถูกส่งแล้ว หากล้างตะกร้าจะยืนยันผลไม่ได้อีก กรุณาสอบถามเจ้าหน้าที่พัสดุก่อนเบิกรายการเดิมอีกครั้ง",
+        );
+    });
+
+    it("clears after the second press with the focus on the title", async () => {
+        render(<Cart unconfirmed />);
+        await press(CLEAR_ALL);
+        await press("ล้างตะกร้า");
+        expect(onClear).toHaveBeenCalledOnce();
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        expect(question()).not.toBeInTheDocument();
         await waitFor(() => expect(cartTitle()).toHaveFocus());
     });
 });

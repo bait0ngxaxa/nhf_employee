@@ -29,6 +29,8 @@ function createProps(overrides: Partial<BarProps> = {}): BarProps {
         cartCount: 7,
         projectCode: "",
         submitting: false,
+        unconfirmed: false,
+        canReadOwnRequests: true,
         onProjectCodeChange: vi.fn(),
         onRemove: vi.fn(),
         onChangeQuantity: vi.fn(),
@@ -73,6 +75,12 @@ describe("StockBrowseCartBar", () => {
         expect(trigger).toHaveTextContent("รวม 7 ชิ้น");
         expect(trigger).not.toHaveAttribute("aria-label");
         expect(screen.queryByText(/กดเพื่อเปิดตะกร้า/)).not.toBeInTheDocument();
+    });
+
+    it("says that the result is awaited in place of the number of pieces", () => {
+        render(<StockBrowseCartBar {...createProps({ unconfirmed: true })} />);
+        expect(getTrigger()).toHaveTextContent("รอยืนยันผลการส่ง");
+        expect(getTrigger()).not.toHaveTextContent("รวม 7 ชิ้น");
     });
 
     it("opens the Sheet as a dialog named ตะกร้ารายการเบิก", () => {

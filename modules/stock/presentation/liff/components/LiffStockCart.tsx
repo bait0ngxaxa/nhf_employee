@@ -8,6 +8,12 @@ import {
     getVariantAttributeSummary,
 } from "../../dashboard/components/stockVariant.shared";
 import { STOCK_PROJECT_CODE_MAX_LENGTH } from "../../dashboard/components/stockBrowseCart.shared";
+import {
+    STOCK_REQUEST_RETRY_LABEL,
+    StockUnconfirmedClearDialog,
+    StockUnconfirmedRequestNotice,
+    useRetryButtonFocus,
+} from "../../StockUnconfirmedRequest";
 import { Button } from "@/components/ui/button";
 import {
     Dialog,
@@ -27,6 +33,9 @@ interface LiffStockCartProps {
     totalQuantity: number;
     projectCode: string;
     submitting: boolean;
+    /** The cart may already be a saved request: it cannot change, only be sent again. */
+    unconfirmed: boolean;
+    canReadOwnRequests: boolean;
     onOpenChange: (open: boolean) => void;
     onProjectCodeChange: (value: string) => void;
     onChangeQuantity: (variantId: number, delta: number) => void;
@@ -42,6 +51,8 @@ export function LiffStockCart({
     totalQuantity,
     projectCode,
     submitting,
+    unconfirmed,
+    canReadOwnRequests,
     onOpenChange,
     onProjectCodeChange,
     onChangeQuantity,
@@ -52,6 +63,8 @@ export function LiffStockCart({
 }: LiffStockCartProps): ReactElement {
     const titleRef = useRef<HTMLHeadingElement>(null);
     const [clearQuestionOpen, setClearQuestionOpen] = useState(false);
+    const submitButtonRef = useRetryButtonFocus(submitting, unconfirmed);
+    const canEdit = canCreateRequests && !submitting && !unconfirmed;
     const canSubmit = canCreateRequests
         && items.length > 0
         && projectCode.trim().length > 0;
@@ -121,7 +134,7 @@ export function LiffStockCart({
                                                 variant="ghost"
                                                 size="icon"
                                                 onClick={() => onRemove(item.variant.id)}
-                                                disabled={submitting || !canCreateRequests}
+                                                disabled={!canEdit}
                                                 aria-label={`นำ ${item.item.name} ออกจากตะกร้า`}
                                                 className="size-11 shrink-0 text-status-danger-foreground"
                                             >
@@ -134,7 +147,7 @@ export function LiffStockCart({
                                                 variant="outline"
                                                 size="icon"
                                                 onClick={() => onChangeQuantity(item.variant.id, -1)}
-                                                disabled={submitting || !canCreateRequests}
+                                                disabled={!canEdit}
                                                 aria-label={`ลดจำนวน ${item.item.name}`}
                                                 className="size-11"
                                             >
@@ -149,8 +162,7 @@ export function LiffStockCart({
                                                 size="icon"
                                                 onClick={() => onChangeQuantity(item.variant.id, 1)}
                                                 disabled={
-                                                    submitting
-                                                    || !canCreateRequests
+                                                    !canEdit
                                                     || item.qty >= item.variant.availableQuantity
                                                 }
                                                 aria-label={`เพิ่มจำนวน ${item.item.name}`}
@@ -177,7 +189,7 @@ export function LiffStockCart({
                             onChange={(event) => onProjectCodeChange(event.target.value)}
                             maxLength={STOCK_PROJECT_CODE_MAX_LENGTH}
                             placeholder="เช่น NHF-2569"
-                            disabled={submitting || !canCreateRequests}
+                            disabled={!canEdit}
                             className="h-12 border-border-subtle bg-surface"
                         />
                         <p className="text-xs leading-5 text-content-muted">
@@ -198,8 +210,10 @@ export function LiffStockCart({
                     ) : null}
                 </DialogScrollArea>
 
-                <div className="shrink-0 border-t border-border-subtle bg-surface-raised px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
+                <div className="shrink-0 space-y-3 border-t border-border-subtle bg-surface-raised px-4 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
+                    {unconfirmed ? <StockUnconfirmedRequestNotice /> : null}
                     <Button
+                        ref={submitButtonRef}
                         type="button"
                         onClick={() => {
                             if (canCreateRequests) onSubmit();
@@ -212,6 +226,8 @@ export function LiffStockCart({
                                 <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                                 กำลังส่งคำขอ…
                             </>
+                        ) : unconfirmed ? (
+                            STOCK_REQUEST_RETRY_LABEL
                         ) : (
                             `ส่งคำขอเบิก ${totalQuantity} ชิ้น`
                         )}
@@ -219,7 +235,14 @@ export function LiffStockCart({
                 </div>
 
                 {/* Inside the content, so that a press on the question does not close the cart. */}
-                <Dialog open={clearQuestionOpen} onOpenChange={setClearQuestionOpen}>
+                <StockUnconfirmedClearDialog
+                    open={clearQuestionOpen && unconfirmed}
+                    ownRequestsTab={canReadOwnRequests ? "คำขอของฉัน" : null}
+                    fallbackFocusRef={titleRef}
+                    onOpenChange={setClearQuestionOpen}
+                    onClear={onClear}
+                />
+                <Dialog open={clearQuestionOpen && !unconfirmed} onOpenChange={setClearQuestionOpen}>
                     <DialogContent
                         scrollMode="content"
                         className="sm:max-w-md"
