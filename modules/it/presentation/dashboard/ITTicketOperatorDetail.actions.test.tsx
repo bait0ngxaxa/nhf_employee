@@ -27,7 +27,7 @@ function buildTicket(overrides: Partial<ITOperatorTicketDetail> = {}): ITOperato
         id: 19, type: "INCIDENT", title: "จอไม่ติด", description: "เปิดเครื่องแล้วจอดำ", status: "IN_PROGRESS",
         priority: "P2", triagedAt: null, isTriaged: false, triagedBy: null,
         requester: { userId: 41, displayName: "อารี ใจเย็น", departmentId: 9, departmentNameSnapshot: "การเงิน" },
-        assignee: OPERATOR, category: null, version: 4,
+        assignee: OPERATOR, needsAssignee: overrides.assignee === null, category: null, version: 4,
         createdAt: "2026-12-20T05:00:00.000Z", updatedAt: "2026-12-21T05:00:00.000Z", resolvedAt: null, latestRequesterMessage: null,
         initialAttachments: [],
         ...overrides,
@@ -54,6 +54,7 @@ function json(payload: unknown, status = 200): Response {
 function saved(changes: Partial<ITOperatorTicketDetail>): () => Response {
     return () => {
         ticket = { ...ticket, ...changes, version: ticket.version + 1 };
+        ticket = { ...ticket, needsAssignee: ticket.assignee === null };
         return json({
             success: true,
             changed: true,

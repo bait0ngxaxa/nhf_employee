@@ -43,6 +43,7 @@ const operatorTicket = {
         departmentNameSnapshot: "แผนกตัวอย่าง",
     },
     assignee: { userId: 51, displayName: "อารี ใจเย็น" },
+    needsAssignee: false,
     triagedBy: null,
     category: { id: 7, key: "NETWORK", name: "เครือข่าย", isActive: false },
     version: 4,
@@ -121,6 +122,14 @@ describe("IT operator presentation contracts", () => {
             { ...latestRequesterMessage, isReply: null },
         ]) {
             expect(parseITOperatorTicket({ ...operatorTicket, latestRequesterMessage: invalid })).toBeNull();
+        }
+    });
+
+    it("keeps the stored assignee of a Ticket that needs another one, and requires the flag", () => {
+        const needed = { ...operatorTicket, needsAssignee: true };
+        expect(parseITOperatorTicket(needed)).toEqual(needed);
+        for (const needsAssignee of [undefined, null, "true"]) {
+            expect(parseITOperatorTicket({ ...operatorTicket, needsAssignee })).toBeNull();
         }
     });
 

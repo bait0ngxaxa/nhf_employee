@@ -11,6 +11,7 @@ import { enqueueITTicketNotificationIntents } from "../infrastructure/notificati
 import { assertITActorCurrentWorkforce } from "./workforce";
 import {
     ITTicketAlreadyAssignedError,
+    ITTicketAssigneeNotEligibleError,
     ITTicketIdempotencyConflictError,
     ITTicketInputValidationError,
     ITTicketInvalidTransitionError,
@@ -42,6 +43,7 @@ import {
 } from "./ticket-mutation-facts";
 import { createITTicketRequestHash } from "../domain/ticket-idempotency";
 import { getInitialITTicketPriority } from "../domain/ticket-priority";
+import { needsITTicketAssignee } from "../domain/ticket-assignee";
 import { isActiveWorkITTicketStatus } from "../domain/ticket-workflow";
 import {
     deleteITTicketAttachmentFiles,
@@ -446,7 +448,10 @@ export async function transitionITTicketStatus(
     ], { postsComment: message !== undefined });
 }
 
-/** Assigns an unassigned active Ticket to the actor and starts it when it is still OPEN. */
+/**
+ * Assigns an active Ticket that needs an assignee to the actor and starts it when
+ * it is still OPEN. It never takes a Ticket from a person who can work on it.
+ */
 export async function claimITTicket(
     context: ITAuthorizationContext,
     input: unknown,
@@ -458,9 +463,19 @@ export async function claimITTicket(
         if (!isActiveWorkITTicketStatus(ticket.status)) {
             throw new ITTicketInvalidTransitionError();
         }
-        if (ticket.assignedToUserId !== null) throw new ITTicketAlreadyAssignedError();
+        const actorUserId = context.authorizationActor.userId;
+        if (ticket.assignedToUserId !== null) {
+            const eligibleOperatorUserIds = new Set(
+                (await findITOperatorAudience(scope.tx)).map(({ userId }) => userId),
+            );
+            if (!needsITTicketAssignee(ticket, eligibleOperatorUserIds)) {
+                throw new ITTicketAlreadyAssignedError();
+            }
+            // Assigning the same person again is a no-op that skips the eligibility check.
+            if (ticket.assignedToUserId === actorUserId) throw new ITTicketAssigneeNotEligibleError();
+        }
         return [
-            await prepareITTicketAssignment(scope, context.authorizationActor.userId),
+            await prepareITTicketAssignment(scope, actorUserId),
             ticket.status === "OPEN" ? prepareITTicketStatus(scope, "IN_PROGRESS") : null,
         ];
     });

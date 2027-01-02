@@ -191,6 +191,7 @@ export function parseITOperatorTicket(value: unknown): ITOperatorTicket | null {
         || !isNullableString(value.triagedAt)
         || typeof value.isTriaged !== "boolean"
         || value.isTriaged !== (value.triagedAt !== null)
+        || typeof value.needsAssignee !== "boolean"
         || !isPositiveSafeInteger(value.version)
         || typeof value.createdAt !== "string"
         || typeof value.updatedAt !== "string"
@@ -256,6 +257,7 @@ export function parseITOperatorTicket(value: unknown): ITOperatorTicket | null {
             departmentNameSnapshot: value.requester.departmentNameSnapshot,
         },
         assignee,
+        needsAssignee: value.needsAssignee,
         category,
         version: value.version,
         createdAt: value.createdAt,

@@ -68,6 +68,7 @@ const ticket: ITOperatorTicket = {
         departmentNameSnapshot: "แผนกตัวอย่าง",
     },
     assignee: null,
+    needsAssignee: true,
     category: null,
     version: 4,
     createdAt: "2026-09-01T01:00:00.000Z",
@@ -492,7 +493,8 @@ describe("IT operator Ticket detail presentation", () => {
             mockApiImplementation(async (input) => {
                 if (String(input).includes("/reference")) return referenceResponse();
                 if (String(input).includes("/activity")) return activityResponse();
-                return detailResponse({ ...ticket, status });
+                const needsAssignee = ["OPEN", "IN_PROGRESS", "WAITING_REQUESTER"].includes(status);
+                return detailResponse({ ...ticket, status, needsAssignee });
             });
 
             render(<ITTicketOperatorDetail ticketId={19} capabilities={fullCapabilities} />);
@@ -1149,6 +1151,7 @@ describe("IT operator Ticket detail presentation", () => {
         const assignedTicket: ITOperatorTicket = {
             ...ticket,
             assignee: { userId: 51, displayName: "สมชาย ใจดี" },
+            needsAssignee: false,
         };
         mockApiImplementation(async (input, init) => {
             const url = String(input);
@@ -1201,6 +1204,7 @@ describe("IT operator Ticket detail presentation", () => {
             ...ticket,
             status: "IN_PROGRESS",
             assignee: { userId: 62, displayName: "ผู้รับผิดชอบปัจจุบัน" },
+            needsAssignee: false,
             version: 5,
         };
         const confirmedTicket: ITOperatorTicket = {

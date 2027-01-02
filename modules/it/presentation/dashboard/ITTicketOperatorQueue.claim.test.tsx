@@ -26,6 +26,7 @@ function buildTicket(overrides: Partial<ITOperatorTicket>): ITOperatorTicket {
         triagedBy: null,
         requester: { userId: 41, displayName: "อารี ใจเย็น", departmentId: 9, departmentNameSnapshot: "การเงิน" },
         assignee: null,
+        needsAssignee: !overrides.assignee,
         category: null,
         version: id,
         createdAt: "2026-12-20T05:00:00.000Z",
@@ -41,6 +42,8 @@ const tickets = [
     buildTicket({ id: 2, status: "IN_PROGRESS" }),
     buildTicket({ id: 3, status: "WAITING_REQUESTER" }),
     buildTicket({ id: 4, assignee: { userId: 51, displayName: "สมชาย ใจดี" } }),
+    buildTicket({ id: 5, assignee: { userId: 77, displayName: "วิชัย ย้ายแล้ว" }, needsAssignee: true }),
+    buildTicket({ id: 6, status: "CLOSED", assignee: { userId: 77, displayName: "วิชัย ย้ายแล้ว" } }),
 ];
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -111,14 +114,14 @@ afterEach(() => {
 });
 
 describe("claiming from the IT operator queue", () => {
-    it("offers unassigned actionable Tickets in the table and the cards, only to an eligible operator", async () => {
+    it("offers actionable Tickets that need an assignee in the table and the cards, only to an eligible operator", async () => {
         await renderQueue();
         const table = screen.getByRole("table");
         expect(within(table).getAllByRole("columnheader").at(-1)).toHaveTextContent("ทำต่อ");
         expect(within(table).getByRole("rowheader")).toHaveAttribute("colspan", "5");
         expect(within(table).getAllByRole("button").map((button) => button.getAttribute("aria-label")))
-            .toEqual(["รับงาน #1 งานหมายเลข 1", "รับงาน #2 งานหมายเลข 2"]);
-        expect(claimButtons()).toHaveLength(4);
+            .toEqual(["รับงาน #1 งานหมายเลข 1", "รับงาน #2 งานหมายเลข 2", "รับงาน #5 งานหมายเลข 5"]);
+        expect(claimButtons()).toHaveLength(6);
         // Above the title link, whose pseudo-element covers the whole card.
         for (const button of claimButtons()) expect(button).toHaveClass("relative", "min-h-11");
     });
@@ -171,7 +174,7 @@ describe("claiming from the IT operator queue", () => {
         expect(toast.error).toHaveBeenCalledWith("Ticket นี้มีผู้รับผิดชอบแล้ว");
         expect(listRequests).toBe(2);
         expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
-        expect(claimButtons()).toHaveLength(4);
+        expect(claimButtons()).toHaveLength(6);
     });
 
     it("hides every claim button after a 403 without reloading", async () => {

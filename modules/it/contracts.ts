@@ -303,7 +303,10 @@ export interface ITOperatorTicket {
         readonly departmentId: number | null;
         readonly departmentNameSnapshot: string | null;
     };
+    /** The stored assignee, also when that person can no longer work on the Ticket. */
     readonly assignee: ITTicketOperatorIdentity | null;
+    /** Active work without an assignee who is an eligible operator now. */
+    readonly needsAssignee: boolean;
     readonly category: {
         readonly id: number;
         readonly key: string;
@@ -328,7 +331,7 @@ export interface ITOperatorTicketDetail extends ITOperatorTicket {
 
 /** Sizes of the unfiltered queue views, independent of the requested filters. */
 export interface ITOperatorQueueViewCounts {
-    /** `ACTIONABLE` without an assignee. */
+    /** `ACTIONABLE` that needs an assignee. */
     readonly unclaimed: number;
     /** `ACTIONABLE` assigned to the signed-in operator. */
     readonly mine: number;

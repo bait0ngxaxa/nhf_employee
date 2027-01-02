@@ -81,6 +81,7 @@ function buildTicket(
             departmentNameSnapshot: "ฝ่ายทดสอบ",
         },
         assignee,
+        needsAssignee: assignee === null && ["OPEN", "IN_PROGRESS", "WAITING_REQUESTER"].includes(status),
         category: null,
         version,
         createdAt: "2026-10-01T03:00:00.000Z",

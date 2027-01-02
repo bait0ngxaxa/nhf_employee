@@ -33,6 +33,7 @@ import {
     getITTicketStatusAfterComment,
     isITTicketCommentableStatus,
 } from "../domain/ticket-conversation";
+import { resolveITTicketOperatorAudience } from "../domain/ticket-assignee";
 import { isAllowedITTicketTransition } from "../domain/ticket-workflow";
 import {
     ITTicketAttachmentValidationError,
@@ -209,6 +210,23 @@ async function readReplay(
     return toSubmission(existing.comment, true);
 }
 
+interface CommentNotificationRecipient {
+    readonly userId: number;
+    readonly audience: "REQUESTER" | "ASSIGNEE" | "OPERATOR_QUEUE";
+}
+
+/** A requester's message reaches whoever can work on it now, not only the stored assignee. */
+async function findRequesterCommentRecipients(
+    tx: Prisma.TransactionClient,
+    assignedToUserId: number | null,
+): Promise<readonly CommentNotificationRecipient[]> {
+    const operatorUserIds = (await findITOperatorAudience(tx)).map(({ userId }) => userId);
+    const audience = resolveITTicketOperatorAudience(assignedToUserId, new Set(operatorUserIds));
+    return operatorUserIds
+        .filter((userId) => audience === "OPERATOR_QUEUE" || userId === assignedToUserId)
+        .map((userId) => ({ userId, audience }));
+}
+
 async function enqueueCommentNotificationIntents(
     tx: Prisma.TransactionClient,
     ticket: ITTicketReadState,
@@ -216,23 +234,10 @@ async function enqueueCommentNotificationIntents(
     authorUserId: number,
     side: ITTicketCommentSide,
 ): Promise<void> {
-    const recipients: Array<{
-        readonly userId: number;
-        readonly audience: "REQUESTER" | "ASSIGNEE" | "OPERATOR_QUEUE";
-    }> = side === ITTicketCommentKind.OPERATOR
-        ? ticket.requesterUserId === authorUserId
-            ? []
-            : [{ userId: ticket.requesterUserId, audience: "REQUESTER" }]
-        : ticket.assignedToUserId !== null
-            ? ticket.assignedToUserId === authorUserId
-                ? []
-                : [{ userId: ticket.assignedToUserId, audience: "ASSIGNEE" }]
-            : (await findITOperatorAudience(tx))
-                .filter((operator) => operator.userId !== authorUserId)
-                .map((operator) => ({
-                    userId: operator.userId,
-                    audience: "OPERATOR_QUEUE" as const,
-                }));
+    const audience: readonly CommentNotificationRecipient[] = side === ITTicketCommentKind.OPERATOR
+        ? [{ userId: ticket.requesterUserId, audience: "REQUESTER" }]
+        : await findRequesterCommentRecipients(tx, ticket.assignedToUserId);
+    const recipients = audience.filter(({ userId }) => userId !== authorUserId);
 
     const event = side === ITTicketCommentKind.OPERATOR
         ? "OPERATOR_COMMENTED"

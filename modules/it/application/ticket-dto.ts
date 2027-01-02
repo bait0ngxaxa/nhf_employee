@@ -4,6 +4,7 @@ import type {
     ITTicketAttachmentSummary,
 } from "../contracts";
 import type { ITOperatorTicket, ITOperatorTicketDetail } from "../contracts";
+import { needsITTicketAssignee } from "../domain/ticket-assignee";
 import { isActiveWorkITTicketStatus } from "../domain/ticket-workflow";
 import { getUserDisplayName } from "@/shared/identity/display";
 import type {
@@ -82,6 +83,7 @@ function toLatestRequesterMessage(
 /** Projects only the operator fields needed to process a Ticket. */
 export function toITOperatorTicket(
     ticket: ITOperatorTicketRecord,
+    eligibleOperatorUserIds: ReadonlySet<number>,
 ): ITOperatorTicket {
     const displayIdentity = (user: ITOperatorTicketRecord["requester"]): {
         readonly userId: number;
@@ -108,6 +110,7 @@ export function toITOperatorTicket(
         assignee: ticket.assignedTo === null
             ? null
             : Object.freeze(displayIdentity(ticket.assignedTo)),
+        needsAssignee: needsITTicketAssignee(ticket, eligibleOperatorUserIds),
         triagedBy: ticket.triagedBy === null
             ? null
             : Object.freeze(displayIdentity(ticket.triagedBy)),
@@ -129,9 +132,10 @@ export function toITOperatorTicket(
 
 export function toITOperatorTicketDetail(
     ticket: ITOperatorTicketDetailRecord,
+    eligibleOperatorUserIds: ReadonlySet<number>,
 ): ITOperatorTicketDetail {
     return {
-        ...toITOperatorTicket(ticket),
+        ...toITOperatorTicket(ticket, eligibleOperatorUserIds),
         initialAttachments: toInitialAttachmentSummaries(ticket.attachments),
     };
 }

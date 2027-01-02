@@ -11,6 +11,7 @@ import {
 
 import { prisma } from "@/lib/db/prisma";
 import {
+    ITTicketAlreadyAssignedError,
     ITTicketAssigneeNotEligibleError,
     ITTicketAssignmentTerminalError,
     ITTicketCategoryInactiveError,
@@ -27,6 +28,7 @@ import {
     createITTicket,
     getITOperatorTicketActivity,
     getITOperatorReferenceData,
+    getITOperatorTicket,
     listITOperatorTickets,
     getITRequesterTicketActivity,
     transitionITTicketStatus,
@@ -41,6 +43,7 @@ import {
 import { getCurrentWorkforceDepartmentSnapshotInTransaction } from "@/modules/employee";
 import { ITWorkforceDeniedError } from "@/modules/it";
 import { moveITTicketStatus } from "./move-ticket-status";
+import { OPERATOR_ELIGIBILITY_LOSSES } from "./operator-eligibility";
 
 const TEST_PREFIX = "it2-ticket-workflow";
 const AUDIT_FAILURE_TRIGGER = "it11_force_audit_failure";
@@ -1122,6 +1125,87 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
             .rejects.toMatchObject({ name: "ITCapabilityDeniedError" });
     });
 
+    it.each(OPERATOR_ELIGIBILITY_LOSSES)("returns Tickets to the unclaimed queue while the assignee has $reason", async ({ lose, restore }) => {
+        const fixture = await createFixture("needs-assignee");
+        await grantOperatorMessages(fixture.operator);
+        const leaver = await createWorkforceUser("needs-assignee-leaver", fixture.departmentId);
+        await grant(leaver.userId, "it.ticket.manage");
+        await grantOperatorMessages(leaver);
+        const operator = fixture.operator.context;
+        const create = async (title: string, assigneeUserId: number | null, status: ITTicketStatus = "IN_PROGRESS") => {
+            const { ticket } = await createTicket(fixture.requester, nextFixtureKey("needs-assignee"), {
+                type: "INCIDENT", title, description: "รายละเอียด",
+            });
+            await prisma.iTTicket.update({
+                where: { id: ticket.id }, data: { assignedToUserId: assigneeUserId, status },
+            });
+            return ticket.id;
+        };
+        const empty = await create("จอไม่ติด ไม่มีผู้รับผิดชอบ", null);
+        const first = await create("จอไม่ติด งานที่หนึ่ง", leaver.userId);
+        const second = await create("เครื่องพิมพ์ งานที่สอง", leaver.userId, "OPEN");
+        const waiting = await create("จอไม่ติด รอผู้แจ้ง", leaver.userId, "WAITING_REQUESTER");
+        const closed = await create("จอไม่ติด ปิดแล้ว", leaver.userId, "CLOSED");
+        const mine = await create("จอไม่ติด ของเพื่อนร่วมทีม", fixture.operator.userId);
+        /** One row per page, so every list also crosses the cursor. */
+        const ids = async (input: Record<string, unknown>): Promise<number[]> => {
+            const collected: number[] = [];
+            let cursor: string | undefined;
+            do {
+                const page = await listITOperatorTickets(operator, {
+                    ...input, limit: 1, ...(cursor === undefined ? {} : { cursor }),
+                });
+                collected.push(...page.tickets.map(({ id }) => id));
+                cursor = page.nextCursor ?? undefined;
+            } while (cursor !== undefined);
+            return collected;
+        };
+        const unclaimed = { status: "ACTIONABLE", assignmentState: "UNASSIGNED" };
+        const expectOwned = async (): Promise<void> => {
+            expect(await ids(unclaimed)).toEqual([empty]);
+            expect(await ids({ assignmentState: "ASSIGNED" })).toEqual([first, second, waiting, mine]);
+            expect((await getITOperatorTicket(operator, first)).needsAssignee).toBe(false);
+            expect((await listITOperatorTickets(operator, {})).viewCounts.unclaimed).toBe(1);
+        };
+        await expectOwned();
+
+        await lose(leaver);
+        expect(await ids(unclaimed)).toEqual([empty, first, second]);
+        expect((await listITOperatorTickets(operator, {})).viewCounts).toMatchObject({ unclaimed: 3, mine: 1 });
+        expect(await ids({ ...unclaimed, search: "จอไม่ติด" })).toEqual([empty, first]);
+        // Every status: the two filters share no Ticket and miss none.
+        expect(await ids({ status: "ALL", assignmentState: "UNASSIGNED" })).toEqual([empty, first, second, waiting]);
+        expect(await ids({ status: "ALL", assignmentState: "ASSIGNED" })).toEqual([closed, mine]);
+        // A named person is still matched by the stored assignee.
+        expect(await ids({ status: "ALL", assigneeUserId: leaver.userId })).toEqual([first, second, waiting, closed]);
+        expect(await getITOperatorTicket(operator, first)).toMatchObject({
+            needsAssignee: true, assignee: { userId: leaver.userId },
+        });
+        expect((await getITOperatorTicket(operator, closed)).needsAssignee).toBe(false);
+
+        // The permission comes back, so the Tickets are that person's again.
+        await restore(leaver);
+        await expectOwned();
+        await expect(claimITTicket(operator, { ticketId: first, expectedVersion: 1 }))
+            .rejects.toBeInstanceOf(ITTicketAlreadyAssignedError);
+
+        await lose(leaver);
+        const claimed = await claimITTicket(operator, { ticketId: first, expectedVersion: 1 });
+        expect(claimed.ticket).toMatchObject({ assignedToUserId: fixture.operator.userId, version: 2 });
+        expect((await eventsFor(first)).at(-1)).toMatchObject({
+            kind: "ASSIGNED", fromAssigneeUserId: leaver.userId, toAssigneeUserId: fixture.operator.userId,
+        });
+        const audit = await prisma.auditLog.findFirstOrThrow({
+            where: { entityType: "ITTicket", entityId: first, action: "TICKET_ASSIGN" },
+        });
+        expect(audit.userId).toBe(fixture.operator.userId);
+        expect(JSON.parse(audit.details ?? "null")).toMatchObject({
+            before: { assignedToUserId: leaver.userId },
+            after: { assignedToUserId: fixture.operator.userId },
+        });
+        expect(await ids(unclaimed)).toEqual([empty, second]);
+    });
+
     it("searches titles, requester names and Ticket IDs, and paginates a searched view", async () => {
         const fixture = await createFixture("queue-search");
         await grantOperatorMessages(fixture.operator);
@@ -1866,13 +1950,18 @@ describe.sequential("IT Ticket workflow with real MySQL", () => {
         }
     });
 
-    it("lets exactly one of two operators claim the same Ticket", async () => {
+    it.each(["empty", "ineligible"] as const)("lets exactly one of two operators claim the same Ticket (%s assignee)", async (previous) => {
         const fixture = await createFixture("claim-race");
         const rival = await createWorkforceUser("claim-race-rival", fixture.departmentId);
         await grant(rival.userId, "it.ticket.manage");
         await grantOperatorMessages(fixture.operator);
         await grantOperatorMessages(rival);
         const { ticket } = await createTicket(fixture.requester);
+        if (previous === "ineligible") {
+            await prisma.iTTicket.update({
+                where: { id: ticket.id }, data: { assignedToUserId: fixture.requester.userId },
+            });
+        }
 
         const operators = [fixture.operator, rival];
         const results = await Promise.allSettled(operators.map(({ context }) =>

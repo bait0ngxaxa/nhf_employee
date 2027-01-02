@@ -55,11 +55,11 @@ Only an operator command changes the status, with three exceptions that are serv
 
 ### Operator commands
 
-- **Claim** assigns an unassigned active Ticket to the caller and starts it when it is `OPEN`, in one step. It never takes a Ticket from somebody.
+- **Claim** assigns an active Ticket that needs an assignee to the caller and starts it when it is `OPEN`, in one step. It never takes a Ticket from a person who can still work on it.
 - **Triage** saves priority, category and assignee together. A field that is not sent stays unchanged.
 - **Ask and wait** posts a question and moves the Ticket to `WAITING_REQUESTER`. It is part of the comment command, because waiting without a question makes no sense. The status command refuses this target.
 - **Cancel** needs a message to the requester. It is stored as an ordinary operator comment.
-- An assignee must be an operator at that moment. Default permissions do not count, and neither does the analytics permission. If the assignee later loses the permission, the Ticket keeps the name until IT changes it.
+- An assignee must be an operator at that moment. Default permissions do not count, and neither does the analytics permission. If the assignee later loses the permission, the Ticket keeps the name until IT changes it, but active work then needs an assignee again: it is in the unclaimed queue and anyone eligible can claim it. This is calculated on every read, so the Ticket returns to the same person with the permission. See [the queue document](../engineering/it-queue-redesign.md#ผู้รับผิดชอบที่ดูแลงานต่อไม่ได้แล้ว).
 - A closed or cancelled Ticket cannot be assigned or reprioritised. Its category can still be corrected, so that reports are right.
 
 ### Resume
@@ -165,11 +165,12 @@ Events, recipients and wording are in `modules/it/domain/ticket-notification.ts`
 - The person who caused the event is never notified.
 - One command sends one notification. Ask-and-wait sends the waiting event, not also a comment event. Cancel sends only the cancellation. A reply that resumes or reopens sends only the comment event.
 - Starting, resuming, reopening and closing send nothing of their own. The resolved notification already says how long the requester can answer.
+- A requester's comment, reply or reopen goes to the assignee when that person is still an operator, otherwise to every operator. `modules/it/domain/ticket-assignee.ts` holds this rule, and the `P1` alert uses it too.
 - A priority alert is sent only for a real rise to `P0` or `P1` on active work. `P0` goes to every operator. `P1` goes to the assignee when that person is still an operator, otherwise to every operator. A person who becomes the assignee in the same command gets only the assignment notification.
 - If there is no recipient, the change still commits and the server logs a warning.
 - Ticket payloads hold only identifiers, the event name and the priority. Titles, descriptions, messages, change reasons and personal data are never copied into a payload, an email or a LINE message.
 
-Before sending, the current state is checked again. A notification becomes `SUPERSEDED` when the recipient lost eligibility, the Ticket was reassigned, the wait has ended, or the priority changed again. The check compares the event ID and not only the value, so an old "waiting" message is not sent during a second wait. Resolved and cancelled are facts and stay valid. An alert is never sent to a different person instead.
+Before sending, the current state is checked again. A notification becomes `SUPERSEDED` when the recipient lost eligibility, the Ticket was reassigned, an eligible operator took a Ticket that the whole queue was told about, the wait has ended, or the priority changed again. The check compares the event ID and not only the value, so an old "waiting" message is not sent during a second wait. Resolved and cancelled are facts and stay valid. An alert is never sent to a different person instead.
 
 Email and LINE are sent after the check has committed, so a change in that short gap can still be followed by one message.
 

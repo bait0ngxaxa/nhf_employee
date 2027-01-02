@@ -62,9 +62,17 @@ function TicketTime({ ticket, viewId, nowMs }: TicketTimeProps): ReactElement {
 }
 
 function TicketAssignee({ ticket }: { readonly ticket: ITOperatorTicket }): ReactElement {
-    return ticket.assignee === null
-        ? <span className="whitespace-nowrap font-medium text-status-warning-strong">ยังไม่มีผู้รับผิดชอบ</span>
-        : <WordSafeName value={ticket.assignee.displayName} />;
+    if (ticket.assignee === null) {
+        return <span className="whitespace-nowrap font-medium text-status-warning-strong">ยังไม่มีผู้รับผิดชอบ</span>;
+    }
+    return (
+        <>
+            <WordSafeName value={ticket.assignee.displayName} />
+            {ticket.needsAssignee
+                ? <p className="whitespace-nowrap text-xs font-semibold text-status-warning-strong">ดูแลงานต่อไม่ได้แล้ว</p>
+                : null}
+        </>
+    );
 }
 
 /** Informational, so it does not look like the untriaged warning beside it. */
@@ -108,7 +116,7 @@ export interface ITOperatorQueueClaim {
 }
 
 function isClaimable(ticket: ITOperatorTicket): boolean {
-    return ticket.assignee === null
+    return ticket.needsAssignee
         && (IT_TICKET_ACTIONABLE_STATUSES as readonly ITTicketStatus[]).includes(ticket.status);
 }
 

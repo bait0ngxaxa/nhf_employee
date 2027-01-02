@@ -8,7 +8,7 @@ import {
     IT_TICKET_STATUS_LABELS,
     type ITOperatorTicket,
 } from "../../contracts";
-import { getAllowedITTicketTransitions, isActiveWorkITTicketStatus } from "../../domain/ticket-workflow";
+import { getAllowedITTicketTransitions } from "../../domain/ticket-workflow";
 import { WordSafeName } from "../WordSafeName";
 import { formatITTicketDate, getITTicketRequesterMessageLabel } from "./ticket-presentation";
 
@@ -33,23 +33,31 @@ function describeAutomaticClosure(resolvedAt: string | null, nowMs: number): str
 }
 
 function describeNextStep(
-    { status, assignee, latestRequesterMessage, resolvedAt }: ITOperatorTicket,
+    { status, assignee, needsAssignee, latestRequesterMessage, resolvedAt }: ITOperatorTicket,
     nowMs: number,
 ): ReactNode {
+    const assigneeGone = needsAssignee && assignee !== null
+        ? <><WordSafeName value={assignee.displayName} /> ดูแลงานนี้ต่อไม่ได้แล้ว กรุณารับงานหรือมอบหมายใหม่</>
+        : null;
     switch (status) {
         case "OPEN":
-            return assignee === null
+            return assigneeGone ?? (assignee === null
                 ? "ยังไม่มีผู้รับผิดชอบ"
-                : <>มอบหมายให้ <WordSafeName value={assignee.displayName} /> แล้ว ยังไม่เริ่มดำเนินการ</>;
+                : <>มอบหมายให้ <WordSafeName value={assignee.displayName} /> แล้ว ยังไม่เริ่มดำเนินการ</>);
         case "IN_PROGRESS":
-            return assignee === null
+            return assigneeGone ?? (assignee === null
                 ? "กำลังดำเนินการ แต่ยังไม่มีผู้รับผิดชอบ"
-                : <><WordSafeName value={assignee.displayName} /> กำลังดำเนินการ</>;
+                : <><WordSafeName value={assignee.displayName} /> กำลังดำเนินการ</>);
         case "WAITING_REQUESTER":
             // A reply resumes the Ticket by itself; an unanswered one here predates that rule.
-            return latestRequesterMessage === null
-                ? "รอผู้แจ้งตอบกลับ เมื่อผู้แจ้งส่งข้อความ งานจะกลับมาดำเนินการเอง"
-                : "ผู้แจ้งตอบแล้ว ให้กด “กลับมาดำเนินการ”";
+            return (
+                <>
+                    {latestRequesterMessage === null
+                        ? "รอผู้แจ้งตอบกลับ เมื่อผู้แจ้งส่งข้อความ งานจะกลับมาดำเนินการเอง"
+                        : "ผู้แจ้งตอบแล้ว ให้กด “กลับมาดำเนินการ”"}
+                    {assigneeGone ? <span className="mt-1 block">{assigneeGone}</span> : null}
+                </>
+            );
         case "RESOLVED":
             return describeAutomaticClosure(resolvedAt, nowMs);
         case "CLOSED":
@@ -87,9 +95,7 @@ export function ITTicketNextStep({
 }): ReactElement {
     const allowed = getAllowedITTicketTransitions(ticket.status);
     // An assignee must be able to answer the requester, so claiming needs comment ALL too.
-    const canClaim = canComment
-        && ticket.assignee === null
-        && isActiveWorkITTicketStatus(ticket.status);
+    const canClaim = canComment && ticket.needsAssignee;
     const claimStarts = canClaim && ticket.status === "OPEN";
 
     const claim: NextStepAction | null = canClaim ? {
@@ -121,7 +127,7 @@ export function ITTicketNextStep({
     const canWait = allowed.includes("WAITING_REQUESTER");
     const canCancel = allowed.includes("CANCELLED");
     const needsComment = [
-        ...(ticket.assignee === null && canCancel ? ["รับงาน"] : []),
+        ...(ticket.needsAssignee ? ["รับงาน"] : []),
         ...(canWait ? ["ถามผู้แจ้ง"] : []),
         ...(canCancel ? ["ยกเลิก Ticket"] : []),
     ];
