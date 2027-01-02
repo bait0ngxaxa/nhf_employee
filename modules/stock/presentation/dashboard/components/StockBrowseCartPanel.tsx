@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, RefObject } from "react";
 import {
     AlertCircle,
     CheckCircle2,
@@ -44,6 +44,8 @@ type StockBrowseCartPanelProps = {
     cartCount: number;
     projectCode: string;
     submitting: boolean;
+    /** The cart opens with the focus here: its first button clears it. */
+    titleRef?: RefObject<HTMLHeadingElement | null>;
     onProjectCodeChange: (value: string) => void;
     onRemove: (variantId: number) => void;
     onChangeQuantity: (variantId: number, delta: number) => void;
@@ -73,6 +75,7 @@ export function StockBrowseCartPanel({
     cartCount,
     projectCode,
     submitting,
+    titleRef,
     onProjectCodeChange,
     onRemove,
     onChangeQuantity,
@@ -110,7 +113,11 @@ export function StockBrowseCartPanel({
             <div className="flex h-full min-h-0 flex-col bg-surface-raised">
                 <SheetHeader className="flex-row items-center gap-2 border-b border-border-subtle pb-3.5 pl-[calc(1.25rem+env(safe-area-inset-left))] pr-[calc(4rem+env(safe-area-inset-right))] pt-[calc(0.875rem+env(safe-area-inset-top))]">
                     <div className="min-w-0 flex-1">
-                        <SheetTitle className="text-lg font-bold leading-6 text-content-heading">
+                        <SheetTitle
+                            ref={titleRef}
+                            tabIndex={-1}
+                            className="rounded-sm text-lg font-bold leading-6 text-content-heading outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
                             ตะกร้ารายการเบิก
                         </SheetTitle>
                         <SheetDescription className="text-sm leading-5 tabular-nums text-content-muted">

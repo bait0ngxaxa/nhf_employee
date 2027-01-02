@@ -1,8 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
+import { useMemo, useState } from "react";
 import { Minus, Package, Plus, ZoomIn } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,14 +35,6 @@ function getInitialActiveVariantId(
     }
 
     return variants.find((variant) => variant.id === defaultVariantId)?.id ?? null;
-}
-
-/**
- * On touch, Radix reports the outside press after the click, when the preview has already closed itself.
- * The pressed element still tells that the press belonged to the preview and must not close the dialog.
- */
-function isInsideImagePreview(target: EventTarget | null): boolean {
-    return target instanceof Element && target.closest('[role="dialog"][aria-modal="true"]') !== null;
 }
 
 export function StockVariantPickerDialog({
@@ -81,24 +72,6 @@ function StockVariantPickerDialogSession({
     );
     const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
     const [selectedQuantities, setSelectedQuantities] = useState<Record<number, number>>({});
-
-    useEffect(() => {
-        if (!previewImageUrl) {
-            return undefined;
-        }
-
-        function handleKeyDown(event: KeyboardEvent): void {
-            if (event.key === "Escape") {
-                setPreviewImageUrl(null);
-            }
-        }
-
-        document.addEventListener("keydown", handleKeyDown);
-
-        return () => {
-            document.removeEventListener("keydown", handleKeyDown);
-        };
-    }, [previewImageUrl]);
 
     const activeVariant = useMemo(
         () => variants.find((variant) => variant.id === activeVariantId) ?? null,
@@ -186,26 +159,14 @@ function StockVariantPickerDialogSession({
             <Dialog
                 open
                 onOpenChange={(nextOpen) => {
-                    if (nextOpen) {
-                        return;
+                    if (!nextOpen) {
+                        onClose();
                     }
-
-                    if (previewImageUrl) {
-                        setPreviewImageUrl(null);
-                        return;
-                    }
-
-                    onClose();
                 }}
             >
                 <DialogContent
                     scrollMode="area"
                     className="flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(720px,calc(100%-2rem))] md:max-w-[min(900px,calc(100%-2rem))]"
-                    onInteractOutside={(event) => {
-                        if (previewImageUrl || isInsideImagePreview(event.detail.originalEvent.target)) {
-                            event.preventDefault();
-                        }
-                    }}
                 >
                     <div className="shrink-0 border-b border-border-subtle bg-surface-raised px-4 py-3 pr-12 sm:px-6 sm:py-4">
                         <DialogTitle className="text-base font-semibold text-content-primary sm:text-lg">
@@ -219,10 +180,7 @@ function StockVariantPickerDialogSession({
                                 {activeImageUrl ? (
                                     <button
                                         type="button"
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            setPreviewImageUrl(activeImageUrl);
-                                        }}
+                                        onClick={() => setPreviewImageUrl(activeImageUrl)}
                                         className="group/preview relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-border-subtle bg-surface-raised text-left outline-none focus-visible:ring-2 focus-visible:ring-action-primary-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-subtle sm:h-24 sm:w-24 md:aspect-square md:h-auto md:w-full md:rounded-2xl"
                                         aria-label={`ดูรูป ${item.name} แบบพรีวิว`}
                                     >
@@ -433,17 +391,16 @@ function StockVariantPickerDialogSession({
                             เพิ่ม {selectedVariantCount} รายการ ({selectedTotalQuantity} ชิ้น)
                         </Button>
                     </div>
-                </DialogContent>
-                {previewImageUrl &&
-                    createPortal(
+
+                    {previewImageUrl ? (
                         <StockImagePreviewSurface
                             imageUrl={previewImageUrl}
                             itemName={item.name}
                             onClose={() => setPreviewImageUrl(null)}
                             ariaLabel="พรีวิวรูปวัสดุ"
-                        />,
-                        document.body,
-                    )}
+                        />
+                    ) : null}
+                </DialogContent>
             </Dialog>
         </>
     );

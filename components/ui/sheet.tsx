@@ -4,10 +4,18 @@ import * as React from "react"
 import * as SheetPrimitive from "@radix-ui/react-dialog"
 import { XIcon } from "lucide-react"
 
+import {
+  DialogOpenerProvider,
+  useDialogReturnFocus,
+} from "@/components/ui/dialog-return-focus"
 import { cn } from "@/lib/ui/utils"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
-  return <SheetPrimitive.Root data-slot="sheet" {...props} />
+  return (
+    <DialogOpenerProvider open={props.open}>
+      <SheetPrimitive.Root data-slot="sheet" {...props} />
+    </DialogOpenerProvider>
+  )
 }
 
 function SheetTrigger({
@@ -56,8 +64,11 @@ function SheetContent({
   side = "right",
   closeButtonLabel = "Close",
   scrollMode = "area",
+  onCloseAutoFocus,
   ...props
 }: SheetContentProps): React.ReactElement {
+  const handleCloseAutoFocus = useDialogReturnFocus(onCloseAutoFocus)
+
   return (
     <SheetPortal>
       <SheetOverlay />
@@ -79,6 +90,7 @@ function SheetContent({
             "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 h-auto max-h-[calc(100vh-1rem)] supports-[height:100dvh]:max-h-[calc(100dvh-1rem)] border-t",
           className
         )}
+        onCloseAutoFocus={handleCloseAutoFocus}
         {...props}
       >
         {children}

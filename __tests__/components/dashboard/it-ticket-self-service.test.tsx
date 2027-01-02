@@ -752,7 +752,8 @@ describe("IT Ticket requester detail", () => {
         expect(unsent).toHaveAttribute("readonly");
         const alert = screen.getByRole("alert");
         expect(alert).toHaveTextContent("สถานะคำขอเปลี่ยนไปแล้ว ข้อความนี้ยังไม่ได้ส่ง");
-        expect(alert.parentElement).toHaveFocus();
+        // The focus moves in an effect, which can run after the message is on the page.
+        await waitFor(() => expect(alert.parentElement).toHaveFocus());
         expect(screen.queryByRole("button", { name: "ส่งข้อความเดิมอีกครั้ง" })).not.toBeInTheDocument();
         expect(allowDashboardNavigation()).toBe(false);
         expect(confirm).toHaveBeenCalledOnce();

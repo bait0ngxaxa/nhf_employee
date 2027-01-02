@@ -1,3 +1,5 @@
+import type { RefObject } from "react";
+
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -17,6 +19,8 @@ interface RejectLeaveDialogProps {
     selectedLeave: PendingLeave | null;
     rejectReason: string;
     isProcessing: boolean;
+    /** Takes the focus when the decided request is no longer in the list. */
+    fallbackFocusRef: RefObject<HTMLElement | null>;
     onOpenChange: (open: boolean) => void;
     onRejectReasonChange: (value: string) => void;
     onConfirmReject: () => Promise<void>;
@@ -27,13 +31,14 @@ export function RejectLeaveDialog({
     selectedLeave,
     rejectReason,
     isProcessing,
+    fallbackFocusRef,
     onOpenChange,
     onRejectReasonChange,
     onConfirmReject,
 }: RejectLeaveDialogProps) {
     return (
         <Dialog open={open} onOpenChange={(nextOpen) => { if (!isProcessing) onOpenChange(nextOpen); }}>
-            <DialogContent scrollMode="content">
+            <DialogContent scrollMode="content" fallbackFocusRef={fallbackFocusRef}>
                 <DialogHeader>
                     <DialogTitle>เหตุผลที่ไม่อนุมัติ</DialogTitle>
                     <DialogDescription>

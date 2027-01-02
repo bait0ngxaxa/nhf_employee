@@ -68,6 +68,7 @@ function useCartBump(cartCount: number): RefObject<HTMLButtonElement | null> {
 export function StockBrowseCartBar(props: StockBrowseCartBarProps) {
     const [open, setOpen] = useState(false);
     const triggerRef = useCartBump(props.cartCount);
+    const titleRef = useRef<HTMLHeadingElement | null>(null);
 
     function handleOpenChange(nextOpen: boolean): void {
         if (props.submitting && !nextOpen) {
@@ -120,6 +121,10 @@ export function StockBrowseCartBar(props: StockBrowseCartBarProps) {
                     side="right"
                     scrollMode="area"
                     closeButtonLabel="ปิดตะกร้า"
+                    onOpenAutoFocus={(event) => {
+                        event.preventDefault();
+                        titleRef.current?.focus();
+                    }}
                     onEscapeKeyDown={(event) => {
                         if (isStockCartQuantityInput(event.target)) {
                             event.preventDefault();
@@ -129,6 +134,7 @@ export function StockBrowseCartBar(props: StockBrowseCartBarProps) {
                 >
                     <StockBrowseCartPanel
                         {...props}
+                        titleRef={titleRef}
                         onClear={() => {
                             props.onClear();
                             setOpen(false);

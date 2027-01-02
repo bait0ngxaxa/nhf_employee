@@ -5,12 +5,20 @@ import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 import type { VariantProps } from "class-variance-authority"
 
 import { buttonVariants } from "@/components/ui/button"
+import {
+  DialogOpenerProvider,
+  useDialogReturnFocus,
+} from "@/components/ui/dialog-return-focus"
 import { cn } from "@/lib/ui/utils"
 
 function AlertDialog(
   props: React.ComponentProps<typeof AlertDialogPrimitive.Root>
 ): React.ReactElement {
-  return <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
+  return (
+    <DialogOpenerProvider open={props.open}>
+      <AlertDialogPrimitive.Root data-slot="alert-dialog" {...props} />
+    </DialogOpenerProvider>
+  )
 }
 
 function AlertDialogTrigger(
@@ -53,8 +61,11 @@ function AlertDialogOverlay({
 
 function AlertDialogContent({
   className,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content>): React.ReactElement {
+  const handleCloseAutoFocus = useDialogReturnFocus(onCloseAutoFocus)
+
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
@@ -65,6 +76,7 @@ function AlertDialogContent({
           "bg-background data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100vh-2rem)] supports-[height:100dvh]:max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto overscroll-contain touch-pan-y rounded-xl border p-6 shadow-md [-webkit-overflow-scrolling:touch] sm:max-w-md",
           className
         )}
+        onCloseAutoFocus={handleCloseAutoFocus}
         {...props}
       />
     </AlertDialogPortal>

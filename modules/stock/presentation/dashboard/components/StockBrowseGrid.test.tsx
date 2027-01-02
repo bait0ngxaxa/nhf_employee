@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { StockItem, StockItemVariant } from "../context/types";
@@ -68,13 +68,16 @@ describe("StockBrowseGrid card", () => {
         expect(previewButton.querySelector(".lucide-zoom-in")).toBeInTheDocument();
     });
 
-    it("opens the preview from the image and closes it with Escape", () => {
+    it("opens the preview from the image and closes it with Escape", async () => {
         renderCard(createItem());
 
-        fireEvent.click(screen.getByRole("button", { name: "ดูรูป เสื้อกิจกรรม แบบพรีวิว" }));
+        const imageButton = screen.getByRole("button", { name: "ดูรูป เสื้อกิจกรรม แบบพรีวิว" });
+        imageButton.focus();
+        fireEvent.click(imageButton);
         expect(screen.getByRole("dialog", { name: "พรีวิวรูป เสื้อกิจกรรม" })).toBeInTheDocument();
         fireEvent.keyDown(document, { key: "Escape" });
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+        await waitFor(() => expect(imageButton).toHaveFocus());
     });
 
     it("shows the category and a package icon without an image button when there is no image", () => {

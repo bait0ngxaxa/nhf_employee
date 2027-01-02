@@ -4,12 +4,20 @@ import * as React from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { XIcon } from "lucide-react";
 
+import {
+    DialogOpenerProvider,
+    useDialogReturnFocus,
+} from "@/components/ui/dialog-return-focus";
 import { cn } from "@/lib/ui/utils";
 
 function Dialog({
     ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-    return <DialogPrimitive.Root data-slot="dialog" {...props} />;
+    return (
+        <DialogOpenerProvider open={props.open}>
+            <DialogPrimitive.Root data-slot="dialog" {...props} />
+        </DialogOpenerProvider>
+    );
 }
 
 function DialogTrigger({
@@ -48,19 +56,30 @@ function DialogOverlay({
 
 function DialogContent({
     className,
+    overlayClassName,
     children,
     closeLabel = "Close",
     showCloseButton = true,
     scrollMode = "area",
+    fallbackFocusRef,
+    onCloseAutoFocus,
     ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
+    overlayClassName?: string;
     closeLabel?: string;
     showCloseButton?: boolean;
     scrollMode?: "content" | "area";
+    /** Takes the focus on close when the control that opened the dialog cannot. */
+    fallbackFocusRef?: React.RefObject<HTMLElement | null>;
 }) {
+    const handleCloseAutoFocus = useDialogReturnFocus(
+        onCloseAutoFocus,
+        fallbackFocusRef,
+    );
+
     return (
         <DialogPortal data-slot="dialog-portal">
-            <DialogOverlay />
+            <DialogOverlay className={overlayClassName} />
             <DialogPrimitive.Content
                 data-slot="dialog-content"
                 data-scroll-owner={scrollMode}
@@ -71,6 +90,7 @@ function DialogContent({
                         : "min-h-0 flex flex-col overflow-hidden",
                     className
                 )}
+                onCloseAutoFocus={handleCloseAutoFocus}
                 {...props}
             >
                 {children}

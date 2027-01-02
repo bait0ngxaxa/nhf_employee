@@ -21,7 +21,6 @@ describe("StockImagePreviewSurface", () => {
         const onClose = renderPreview();
 
         const dialog = screen.getByRole("dialog", { name: "พรีวิวรูปวัสดุ" });
-        expect(dialog).toHaveAttribute("aria-modal", "true");
         fireEvent.click(dialog);
         expect(onClose).toHaveBeenCalledTimes(1);
     });
@@ -36,8 +35,10 @@ describe("StockImagePreviewSurface", () => {
         expect(onClose).not.toHaveBeenCalled();
     });
 
-    it("closes once from the close button", () => {
+    it("starts on the close button and closes once from it", () => {
         const onClose = renderPreview();
+
+        expect(screen.getByRole("button", { name: "ปิดพรีวิวรูป" })).toHaveFocus();
 
         fireEvent.click(screen.getByRole("button", { name: "ปิดพรีวิวรูป" }));
         expect(onClose).toHaveBeenCalledTimes(1);

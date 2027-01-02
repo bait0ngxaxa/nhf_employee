@@ -1,9 +1,11 @@
 import { useState, type ReactElement } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
+
+import { allowDashboardNavigation } from "@/lib/ui/dashboard-navigation-guard";
 
 import { AuthorizationAdministrationApiError } from "../api";
 import type { InheritedGrant, PermissionAudience } from "../permission-model";
@@ -422,5 +424,72 @@ describe("Leaving with unsaved changes", () => {
         await waitFor(() => expect(screen.getByText("หน้าถัดไป")).toBeInTheDocument());
         expect(unload()).toBe(true);
         expect(bar()).not.toBeInTheDocument();
+    });
+});
+
+describe("Leaving through the menus of the Dashboard", () => {
+    beforeEach(() => {
+        vi.spyOn(window, "confirm").mockReturnValue(false);
+        vi.spyOn(window, "alert").mockImplementation(() => undefined);
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("asks while there is a draft and not after it is cleared", () => {
+        render(<Harness />);
+        expect(allowDashboardNavigation()).toBe(true);
+
+        fireEvent.click(checkbox("เพิ่มพนักงาน"));
+        expect(allowDashboardNavigation()).toBe(false);
+        expect(window.confirm).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(screen.getByRole("button", { name: "ล้าง" }));
+        expect(allowDashboardNavigation()).toBe(true);
+        expect(window.confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it("refuses while saving, also once the refresh has emptied the draft, and not afterwards", async () => {
+        let finishSave: () => void = () => undefined;
+        let finishRefresh: () => void = () => undefined;
+        const props = {
+            onSave: () => new Promise<void>((resolve) => { finishSave = resolve; }),
+            onRefresh: () => new Promise<void>((resolve) => { finishRefresh = resolve; }),
+        };
+        const { rerender } = render(<Harness {...props} />);
+        fireEvent.click(checkbox("เพิ่มพนักงาน"));
+        fireEvent.click(within(await openReview()).getByRole("button", { name: "บันทึก 1 รายการ" }));
+        expect(allowDashboardNavigation()).toBe(false);
+
+        await act(async () => finishSave());
+        rerender(<Harness {...props} grants={[grantFixture("employee.create")]} />);
+        expect(allowDashboardNavigation()).toBe(false);
+        expect(window.alert).toHaveBeenCalledTimes(2);
+
+        await act(async () => finishRefresh());
+        expect(allowDashboardNavigation()).toBe(true);
+        expect(window.confirm).not.toHaveBeenCalled();
+    });
+
+    it("keeps the draft guarded after a failed save", async () => {
+        render(<Harness onSave={async () => { throw new Error("offline"); }} />);
+        fireEvent.click(checkbox("เพิ่มพนักงาน"));
+        const dialog = await openReview();
+        fireEvent.click(within(dialog).getByRole("button", { name: "บันทึก 1 รายการ" }));
+        await waitFor(() => expect(within(dialog).getByRole("button", { name: "กลับไปแก้" })).toBeEnabled());
+
+        expect(allowDashboardNavigation()).toBe(false);
+        expect(window.confirm).toHaveBeenCalledTimes(1);
+        expect(window.alert).not.toHaveBeenCalled();
+    });
+
+    it("leaves a change inside the page to its own dialog", async () => {
+        render(<Harness />);
+        fireEvent.click(checkbox("เพิ่มพนักงาน"));
+        fireEvent.click(screen.getByRole("button", { name: "ไปที่อื่น" }));
+        fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "ทิ้งและไปต่อ" }));
+
+        expect(await screen.findByText("หน้าถัดไป")).toBeInTheDocument();
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+        expect(window.confirm).not.toHaveBeenCalled();
+        expect(allowDashboardNavigation()).toBe(true);
     });
 });
