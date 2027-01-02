@@ -243,6 +243,8 @@ describe("LIFF Stock mobile components", () => {
                 totalQuantity={1}
                 projectCode="NHF-2569"
                 submitting={false}
+                unconfirmed={false}
+                canReadOwnRequests
                 onOpenChange={vi.fn()}
                 onProjectCodeChange={onProjectCodeChange}
                 onChangeQuantity={onChangeQuantity}

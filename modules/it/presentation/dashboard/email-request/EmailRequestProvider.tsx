@@ -17,7 +17,7 @@ import { apiPost } from "@/lib/client/api-client";
 import { API_ROUTES } from "@/lib/ssot/routes";
 import { emailRequestSchema } from "../../../domain/email-request/validation";
 import type { EmailRequestPresentationCapabilities } from "../../../domain/email-request/contracts";
-import { isAnsweredBeforeIdempotencyKey, isSubmissionAccessDenied } from "../../unconfirmed-submission";
+import { isAnsweredBeforeIdempotencyKey, isSubmissionAccessDenied } from "@/lib/client/unconfirmed-submission";
 import { EmailRequestContext } from "./EmailRequestContext";
 import {
     type EmailRequestFormData,

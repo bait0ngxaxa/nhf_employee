@@ -130,7 +130,7 @@ Three separate records. Do not merge them or use one in place of another:
 
 Creating a Ticket and posting a comment need an `Idempotency-Key`. The key belongs to one user. The same key with the same content returns the first result. The same key with different content is a conflict. Image content and names are part of the comparison.
 
-The screens lock an attempt whose result is unknown and send it again with the same key and content. The server answers `401`, `403` and `429` before it looks at the key. On a first attempt they mean that nothing was saved. On a retry they say nothing about the first attempt, so it stays locked. This rule is in `modules/it/presentation/unconfirmed-submission.ts`, for the conversation and the form for a new Ticket, both on the Dashboard and in LIFF, and for the new employee form.
+The screens lock an attempt whose result is unknown and send it again with the same key and content. The server answers `401`, `403` and `429` before it looks at the key. On a first attempt they mean that nothing was saved. On a retry they say nothing about the first attempt, so it stays locked. This rule is in `lib/client/unconfirmed-submission.ts`, for the conversation and the form for a new Ticket, both on the Dashboard and in LIFF, and for the new employee form. The Stock cart uses the same file.
 
 An attempt keeps everything it sent, including whether the message reopens the Ticket, so a retry never reads the form again. How a person leaves an unknown result differs:
 

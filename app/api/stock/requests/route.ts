@@ -160,7 +160,9 @@ export const POST = withTrustedMutation(async (request: NextRequest): Promise<Ne
         const message = error instanceof Error ? error.message : "";
         if (
             message.includes("กรุณาเลือก") ||
-            message.includes("มีไม่เพียงพอ")
+            message.includes("มีไม่เพียงพอ") ||
+            message.includes("ไม่พบรายการย่อยที่พร้อมใช้งาน") ||
+            message.includes("รายการย่อยไม่ตรงกับวัสดุที่เลือก")
         ) {
             return jsonError(message, 400);
         }

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Sheet, SheetContent } from "@/components/ui/sheet";
@@ -56,6 +56,8 @@ function createProps(overrides: Partial<PanelProps> = {}): PanelProps {
         cartCount: 12,
         projectCode: "",
         submitting: false,
+        unconfirmed: false,
+        canReadOwnRequests: true,
         onProjectCodeChange: vi.fn(),
         onRemove: vi.fn(),
         onChangeQuantity: vi.fn(),
@@ -65,14 +67,18 @@ function createProps(overrides: Partial<PanelProps> = {}): PanelProps {
     };
 }
 
-function renderPanel(props: PanelProps): ReturnType<typeof render> {
-    return render(
+function StockBrowseCartPanelInSheet(props: PanelProps): ReactElement {
+    return (
         <Sheet open>
             <SheetContent closeButtonLabel="ปิดตะกร้า">
                 <StockBrowseCartPanel {...props} />
             </SheetContent>
-        </Sheet>,
+        </Sheet>
     );
+}
+
+function renderPanel(props: PanelProps): ReturnType<typeof render> {
+    return render(<StockBrowseCartPanelInSheet {...props} />);
 }
 
 function getSubmitButton(): HTMLElement {
@@ -329,5 +335,62 @@ describe("StockBrowseCartPanel", () => {
         expect(getProjectCodeInput()).toBeDisabled();
         const submit = screen.getByRole("button", { name: /กำลังส่งคำขอเบิก/ });
         expect(submit).toBeDisabled();
+    });
+});
+
+describe("StockBrowseCartPanel while the result is unknown", () => {
+    const unknown = { projectCode: "NHF-2570", unconfirmed: true };
+    const getRetryButton = (): HTMLElement =>
+        screen.getByRole("button", { name: "ส่งคำขอเดิมอีกครั้ง" });
+
+    it("locks the cart and keeps the retry, the way out and the close button", () => {
+        const onSubmit = vi.fn();
+        renderPanel(createProps({ ...unknown, onSubmit }));
+
+        expect(screen.getByRole("status")).toHaveTextContent(
+            'ยังไม่รู้ว่าคำขอเบิกนี้ส่งสำเร็จหรือไม่ กรุณากด "ส่งคำขอเดิมอีกครั้ง" เพื่อยืนยันผล ระบบจะไม่สร้างคำขอซ้ำ',
+        );
+        expect(getProjectCodeInput()).toBeDisabled();
+        expect(getQuantityInput()).toBeDisabled();
+        for (const name of [/^ลดจำนวน/, /^เพิ่มจำนวน/, /^ลบ /]) {
+            expect(screen.getByRole("button", { name })).toBeDisabled();
+        }
+        expect(screen.getByRole("button", { name: "ล้างตะกร้า" })).toBeEnabled();
+        expect(screen.getByRole("button", { name: "ปิดตะกร้า" })).toBeEnabled();
+        fireEvent.click(getRetryButton());
+        expect(onSubmit).toHaveBeenCalledOnce();
+    });
+
+    it("moves the focus to the retry button after a lost answer, unless the user moved on", () => {
+        const view = (props: Partial<PanelProps>): ReactElement => (
+            <StockBrowseCartPanelInSheet {...createProps({ projectCode: "NHF-2570", ...props })} />
+        );
+        const { rerender } = render(view({ submitting: true }));
+        (document.activeElement as HTMLElement | null)?.blur();
+        rerender(view({ unconfirmed: true }));
+        expect(getRetryButton()).toHaveFocus();
+
+        rerender(view({ submitting: true }));
+        screen.getByRole("button", { name: "ปิดตะกร้า" }).focus();
+        rerender(view({ unconfirmed: true }));
+        expect(screen.getByRole("button", { name: "ปิดตะกร้า" })).toHaveFocus();
+    });
+
+    it.each([
+        [true, 'กรุณาดูใน "ประวัติการเบิก" ก่อนเบิกรายการเดิมอีกครั้ง'],
+        [false, "กรุณาสอบถามเจ้าหน้าที่พัสดุก่อนเบิกรายการเดิมอีกครั้ง"],
+    ])("asks the other question before clearing (reads own requests: %s)", (canReadOwnRequests, advice) => {
+        const onClear = vi.fn();
+        renderPanel(createProps({ ...unknown, canReadOwnRequests, onClear }));
+
+        fireEvent.click(screen.getByRole("button", { name: "ล้างตะกร้า" }));
+        const question = screen.getByRole("alertdialog", { name: "ยังไม่รู้ผลการส่งคำขอเบิก" });
+        expect(question).toHaveTextContent(
+            `คำขออาจถูกส่งแล้ว หากล้างตะกร้าจะยืนยันผลไม่ได้อีก ${advice}`,
+        );
+        expect(within(question).getByRole("button", { name: "กลับไปยืนยันผล" })).toHaveFocus();
+        expect(onClear).not.toHaveBeenCalled();
+        fireEvent.click(within(question).getByRole("button", { name: "ล้างตะกร้า" }));
+        expect(onClear).toHaveBeenCalledOnce();
     });
 });

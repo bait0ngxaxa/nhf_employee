@@ -1480,6 +1480,29 @@ describe("Stock Service Mutations", () => {
             expect(prismaMock.notificationOutbox.create).not.toHaveBeenCalled();
         });
 
+        it("should return the original request when its item became unavailable", async () => {
+            prismaMock.stockRequest.findUnique.mockResolvedValue(asNever({
+                id: 91,
+                requestHash: replayRequestHash,
+                projectCode: "PRJ-REPLAY",
+                items: [],
+            }));
+            prismaMock.stockItemVariant.findMany.mockResolvedValue(asNever([{
+                id: 501,
+                stockItemId: 50,
+                isActive: false,
+                stockItem: { isActive: false },
+            }]));
+
+            await expect(
+                stockService.createRequest(replayPayload, commandActor(7), requestOptions()),
+            ).resolves.toEqual({
+                request: expect.objectContaining({ id: 91 }),
+                replayed: true,
+            });
+            expect(prismaMock.stockRequest.create).not.toHaveBeenCalled();
+        });
+
         it("should reject a reused key when its payload hash differs", async () => {
             prismaMock.stockRequest.findUnique.mockResolvedValue(asNever({
                 id: 91,

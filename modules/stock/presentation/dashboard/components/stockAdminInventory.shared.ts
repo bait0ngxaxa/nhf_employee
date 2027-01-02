@@ -127,6 +127,17 @@ export function resolveStockApiErrorMessage(
     return errorMessage || fallback;
 }
 
+export class StockApiError extends Error {
+    /** `undefined` when no answer arrived. */
+    readonly status: number | undefined;
+
+    constructor(message: string, status: number | undefined) {
+        super(message);
+        this.name = "StockApiError";
+        this.status = status;
+    }
+}
+
 export function ensureStockApiSuccess<T>(
     response: ApiResponse<T>,
     fallback: string,
@@ -143,7 +154,7 @@ export function ensureStockApiSuccess<T>(
             ? "ไม่พบข้อมูลวัสดุที่เปิดดูได้"
             : response.errorThai || fallback;
 
-    throw new Error(message);
+    throw new StockApiError(message, response.status);
 }
 
 export function createVariantSummary(item: StockItem): string {

@@ -27,6 +27,12 @@ import {
     SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/ui/utils";
+import {
+    STOCK_REQUEST_RETRY_LABEL,
+    StockUnconfirmedClearDialog,
+    StockUnconfirmedRequestNotice,
+    useRetryButtonFocus,
+} from "../../StockUnconfirmedRequest";
 import type { BrowseCartItem } from "./stockVariant.shared";
 import {
     getVariantAttributeSummary,
@@ -44,6 +50,9 @@ type StockBrowseCartPanelProps = {
     cartCount: number;
     projectCode: string;
     submitting: boolean;
+    /** The cart may already be a saved request: it cannot change, only be sent again. */
+    unconfirmed: boolean;
+    canReadOwnRequests: boolean;
     /** The cart opens with the focus here: its first button clears it. */
     titleRef?: RefObject<HTMLHeadingElement | null>;
     onProjectCodeChange: (value: string) => void;
@@ -75,6 +84,8 @@ export function StockBrowseCartPanel({
     cartCount,
     projectCode,
     submitting,
+    unconfirmed,
+    canReadOwnRequests,
     titleRef,
     onProjectCodeChange,
     onRemove,
@@ -86,6 +97,8 @@ export function StockBrowseCartPanel({
     const [projectCodeErrorRequested, setProjectCodeErrorRequested] =
         useState(false);
     const projectCodeInputRef = useRef<HTMLInputElement | null>(null);
+    const submitButtonRef = useRetryButtonFocus(submitting, unconfirmed);
+    const isLocked = submitting || unconfirmed;
     const trimmedProjectCode = projectCode.trim();
     const showProjectCodeError =
         projectCodeErrorRequested && trimmedProjectCode.length === 0;
@@ -147,7 +160,7 @@ export function StockBrowseCartPanel({
                             onChangeQuantity={(delta) =>
                                 onChangeQuantity(cartItem.variant.id, delta)
                             }
-                            disabled={submitting}
+                            disabled={isLocked}
                         />
                     ))}
                 </ul>
@@ -185,7 +198,7 @@ export function StockBrowseCartPanel({
                                 handleProjectCodeChange(event.target.value)
                             }
                             placeholder="ระบุชื่อย่อโครงการ"
-                            disabled={submitting}
+                            disabled={isLocked}
                             aria-required="true"
                             aria-invalid={showProjectCodeError ? true : undefined}
                             aria-describedby={PROJECT_CODE_HINT_ID}
@@ -216,7 +229,9 @@ export function StockBrowseCartPanel({
                             </p>
                         )}
                     </div>
+                    {unconfirmed ? <StockUnconfirmedRequestNotice /> : null}
                     <Button
+                        ref={submitButtonRef}
                         type="button"
                         onClick={handleSubmit}
                         disabled={submitting || cartSize === 0}
@@ -230,6 +245,8 @@ export function StockBrowseCartPanel({
                                 />
                                 กำลังส่งคำขอเบิก…
                             </>
+                        ) : unconfirmed ? (
+                            STOCK_REQUEST_RETRY_LABEL
                         ) : (
                             <>
                                 <CheckCircle2
@@ -243,8 +260,16 @@ export function StockBrowseCartPanel({
                 </div>
             </div>
 
+            <StockUnconfirmedClearDialog
+                open={isClearConfirmOpen && unconfirmed}
+                ownRequestsTab={canReadOwnRequests ? "ประวัติการเบิก" : null}
+                fallbackFocusRef={titleRef}
+                onOpenChange={setIsClearConfirmOpen}
+                onClear={onClear}
+            />
+
             <Dialog
-                open={isClearConfirmOpen}
+                open={isClearConfirmOpen && !unconfirmed}
                 onOpenChange={(open) => {
                     if (!submitting) {
                         setIsClearConfirmOpen(open);

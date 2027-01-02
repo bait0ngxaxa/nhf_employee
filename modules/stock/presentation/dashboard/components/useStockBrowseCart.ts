@@ -10,6 +10,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { apiPost } from "@/lib/client/api-client";
+import { isSubmissionUnconfirmed } from "@/lib/client/unconfirmed-submission";
 import { API_ROUTES } from "@/lib/ssot/routes";
 import { ensureStockApiSuccess } from "./stockAdminInventory.shared";
 import {
@@ -27,10 +28,12 @@ import {
 import {
     getStockBrowseCartStorageKey,
     getStockBrowseCartStore,
-    type StockBrowseCartSnapshot,
     type StockBrowseCartStore,
 } from "./stockBrowseCart.store";
 export { clearStockBrowseCart } from "./stockBrowseCart.store";
+
+export const STOCK_CART_LOCKED_MESSAGE =
+    "ยังไม่รู้ผลการส่งคำขอเบิกเดิม กรุณายืนยันผลในตะกร้าก่อนเพิ่มรายการ";
 
 export type StockCartAvailabilityReconciliation = {
     changed: boolean;
@@ -41,6 +44,12 @@ export type StockCartAvailabilityReconciliation = {
 export type StockCartVariantAvailability = {
     id: number;
     availableQuantity: number;
+};
+
+const NO_RECONCILIATION: StockCartAvailabilityReconciliation = {
+    changed: false,
+    adjustedCount: 0,
+    removedCount: 0,
 };
 
 type CartAvailabilityReconciliationOutcome = {
@@ -69,6 +78,8 @@ type UseStockBrowseCartResult = {
     projectCode: string;
     recentlyAddedItemId: number | null;
     submitting: boolean;
+    /** The cart was sent, its result is not known, and nothing is being sent now. */
+    unconfirmed: boolean;
     addDirectItem: (item: StockBrowseItem) => void;
     addVariantToCart: (
         item: StockBrowseItem,
@@ -82,8 +93,12 @@ type UseStockBrowseCartResult = {
             quantity: number;
         }>,
     ) => void;
+    /**
+     * Tells the user when the cart is locked. Reads the store, so a catalog card
+     * that did not render again still gets the current answer.
+     */
+    canAddToCart: () => boolean;
     clearCart: () => void;
-    hasPendingSubmission: () => boolean;
     removeFromCart: (variantId: number) => void;
     reconcileAvailability: (
         catalogItems: ReadonlyArray<StockBrowseItem>,
@@ -192,35 +207,13 @@ function reconcileCartAvailability(
     return reconcileCartVariantAvailability(cart, variants);
 }
 
-function updatePersistedCartState(
-    store: StockBrowseCartStore,
-    updater: (snapshot: StockBrowseCartSnapshot) => StockBrowseCartSnapshot,
-): void {
-    store.update((currentSnapshot) => {
-        const nextSnapshot = updater(currentSnapshot);
-        const payloadSignature = createPayloadSignature(
-            buildStockRequestPayload(
-                nextSnapshot.projectCode,
-                nextSnapshot.cart,
-            ),
-        );
-        const pendingIdempotency = nextSnapshot.pendingIdempotency?.payloadSignature
-            === payloadSignature
-            ? nextSnapshot.pendingIdempotency
-            : null;
-
-        if (pendingIdempotency === nextSnapshot.pendingIdempotency) {
-            return nextSnapshot;
-        }
-
-        return { ...nextSnapshot, pendingIdempotency };
-    });
+function readErrorStatus(error: unknown): number | undefined {
+    return error instanceof Error
+        && "status" in error
+        && typeof error.status === "number"
+        ? error.status
+        : undefined;
 }
-
-type ActiveSubmission = {
-    store: StockBrowseCartStore;
-    token: symbol;
-};
 
 export function useStockBrowseCart({
     userId,
@@ -239,16 +232,14 @@ export function useStockBrowseCart({
         store.getSnapshot,
         store.getServerSnapshot,
     );
-    const [activeSubmission, setActiveSubmission] =
-        useState<ActiveSubmission | null>(null);
     const [recentlyAddedItemId, setRecentlyAddedItemId] = useState<number | null>(null);
     const activeStoreRef = useRef<StockBrowseCartStore>(store);
-    const activeSubmissionRef = useRef<ActiveSubmission | null>(null);
     const isCurrentStore = useCallback(
         (): boolean => activeStoreRef.current === store,
         [store],
     );
-    const submitting = activeSubmission?.store === store;
+    const submitting = snapshot.sending;
+    const unconfirmed = snapshot.pendingIdempotency !== null && !submitting;
 
     useEffect(() => {
         activeStoreRef.current = store;
@@ -268,6 +259,17 @@ export function useStockBrowseCart({
         };
     }, [recentlyAddedItemId]);
 
+    function canAddToCart(): boolean {
+        if (!canCreateRequests || !isCurrentStore()) {
+            return false;
+        }
+        if (store.isLocked()) {
+            toast.error(STOCK_CART_LOCKED_MESSAGE);
+            return false;
+        }
+        return true;
+    }
+
     function addVariantsToCart(
         item: StockBrowseItem,
         variants: ReadonlyArray<{
@@ -275,14 +277,11 @@ export function useStockBrowseCart({
             quantity: number;
         }>,
     ): void {
-        if (!canCreateRequests || variants.length === 0) {
-            return;
-        }
-        if (!isCurrentStore()) {
+        if (variants.length === 0 || !canAddToCart()) {
             return;
         }
 
-        updatePersistedCartState(store, (currentSnapshot) => {
+        store.update((currentSnapshot) => {
             const next = new Map(currentSnapshot.cart);
 
             for (const entry of variants) {
@@ -323,7 +322,7 @@ export function useStockBrowseCart({
     }
 
     function addDirectItem(item: StockBrowseItem): void {
-        if (!canCreateRequests || !isCurrentStore()) {
+        if (!canAddToCart()) {
             return;
         }
         const defaultVariant = getPreferredVariant(item);
@@ -339,7 +338,7 @@ export function useStockBrowseCart({
         if (!canCreateRequests || !isCurrentStore()) {
             return;
         }
-        updatePersistedCartState(store, (currentSnapshot) => {
+        store.update((currentSnapshot) => {
             if (!currentSnapshot.cart.has(variantId)) {
                 return currentSnapshot;
             }
@@ -354,7 +353,7 @@ export function useStockBrowseCart({
         if (!canCreateRequests || !isCurrentStore()) {
             return;
         }
-        updatePersistedCartState(store, (currentSnapshot) => {
+        store.update((currentSnapshot) => {
             const existing = currentSnapshot.cart.get(variantId);
 
             if (!existing) {
@@ -396,7 +395,7 @@ export function useStockBrowseCart({
             return;
         }
         const nextProjectCode = normalizeStockProjectCode(value);
-        updatePersistedCartState(store, (currentSnapshot) => {
+        store.update((currentSnapshot) => {
             if (currentSnapshot.projectCode === nextProjectCode) {
                 return currentSnapshot;
             }
@@ -411,20 +410,19 @@ export function useStockBrowseCart({
     const reconcileAvailability = useCallback(
         (catalogItems: ReadonlyArray<StockBrowseItem>): StockCartAvailabilityReconciliation => {
             if (!isCurrentStore()) {
-                return { changed: false, adjustedCount: 0, removedCount: 0 };
+                return NO_RECONCILIATION;
             }
             store.ensureClientReady();
             const outcome = reconcileCartAvailability(
                 store.getSnapshot().cart,
                 catalogItems,
             );
-            if (outcome.result.changed) {
-                updatePersistedCartState(store, (currentSnapshot) => ({
+            const applied = outcome.result.changed
+                && store.update((currentSnapshot) => ({
                     ...currentSnapshot,
                     cart: outcome.nextCart,
                 }));
-            }
-            return outcome.result;
+            return applied ? outcome.result : NO_RECONCILIATION;
         },
         [isCurrentStore, store],
     );
@@ -433,20 +431,19 @@ export function useStockBrowseCart({
             variants: ReadonlyArray<StockCartVariantAvailability>,
         ): StockCartAvailabilityReconciliation => {
             if (!isCurrentStore()) {
-                return { changed: false, adjustedCount: 0, removedCount: 0 };
+                return NO_RECONCILIATION;
             }
             store.ensureClientReady();
             const outcome = reconcileCartVariantAvailability(
                 store.getSnapshot().cart,
                 variants,
             );
-            if (outcome.result.changed) {
-                updatePersistedCartState(store, (currentSnapshot) => ({
+            const applied = outcome.result.changed
+                && store.update((currentSnapshot) => ({
                     ...currentSnapshot,
                     cart: outcome.nextCart,
                 }));
-            }
-            return outcome.result;
+            return applied ? outcome.result : NO_RECONCILIATION;
         },
         [isCurrentStore, store],
     );
@@ -474,46 +471,45 @@ export function useStockBrowseCart({
             normalizedProjectCode,
             currentSnapshot.cart,
         );
-        const payloadSignature = createPayloadSignature(payload);
-        const idempotency = store.getOrCreatePendingIdempotency(payloadSignature);
-        if (!idempotency) {
+        const attempt = store.beginSubmission(createPayloadSignature(payload));
+        if (!attempt) {
             return;
         }
 
-        const submission = { store, token: Symbol("stock-submission") };
-        activeSubmissionRef.current = submission;
-        setActiveSubmission(submission);
         try {
-            await submitRequestTransport(payload, idempotency.key);
-
-            store.setEmpty();
-            if (isCurrentStore()) {
-                toast.success("ส่งคำขอเบิกวัสดุเรียบร้อยแล้ว");
-                onSubmitted();
-            }
+            await submitRequestTransport(payload, attempt.key);
         } catch (error: unknown) {
+            // Stock saves the whole request or nothing, so its 409 is a refusal too.
+            const mayBeSaved = isSubmissionUnconfirmed({
+                status: readErrorStatus(error),
+                refused: true,
+                retry: attempt.retry,
+            });
+            // Settled first: `onSubmitError` adjusts an unlocked cart to the stock.
+            const settled = store.settleSubmission(
+                attempt.key,
+                mayBeSaved ? "unconfirmed" : "refused",
+            );
+            if (!settled || !isCurrentStore()) {
+                return;
+            }
+            try {
+                await onSubmitError?.(error);
+            } catch {
+                // A reconciliation failure must not hide the original mutation error.
+            }
             if (isCurrentStore()) {
-                try {
-                    await onSubmitError?.(error);
-                } catch {
-                    // A reconciliation failure must not hide the original mutation error.
-                }
-                if (isCurrentStore()) {
-                    toast.error(error instanceof Error ? error.message : "เกิดข้อผิดพลาด");
-                }
+                toast.error(error instanceof Error ? error.message : "เกิดข้อผิดพลาด");
             }
-        } finally {
-            if (activeSubmissionRef.current?.token === submission.token) {
-                activeSubmissionRef.current = null;
-                setActiveSubmission(null);
-            }
+            return;
+        }
+
+        if (store.settleSubmission(attempt.key, "saved") && isCurrentStore()) {
+            toast.success("ส่งคำขอเบิกวัสดุเรียบร้อยแล้ว");
+            onSubmitted();
         }
     }
 
-    const hasPendingSubmission = useCallback((): boolean => {
-        return isCurrentStore()
-            && store.getSnapshot().pendingIdempotency !== null;
-    }, [isCurrentStore, store]);
     const cartItems = useMemo(
         () => Array.from(snapshot.cart.values()),
         [snapshot.cart],
@@ -535,11 +531,12 @@ export function useStockBrowseCart({
         projectCode: snapshot.projectCode,
         recentlyAddedItemId,
         submitting,
+        unconfirmed,
         addDirectItem,
         addVariantToCart,
         addVariantsToCart,
+        canAddToCart,
         clearCart,
-        hasPendingSubmission,
         removeFromCart,
         reconcileAvailability,
         reconcileVariantAvailability,

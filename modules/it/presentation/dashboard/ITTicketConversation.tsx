@@ -34,7 +34,7 @@ import { fetchWithConnectionMessage } from "./dashboard-fetch";
 import { isKeyboardFocusLost, useHiddenFormFocusRecovery } from "./focus-recovery";
 import { ITTicketUnsentMessage } from "../ITTicketUnsentMessage";
 import { ITUnconfirmedSubmissionExit } from "../ITUnconfirmedSubmissionExit";
-import { isAnsweredBeforeIdempotencyKey, isSubmissionAccessDenied } from "../unconfirmed-submission";
+import { isAnsweredBeforeIdempotencyKey, isSubmissionAccessDenied } from "@/lib/client/unconfirmed-submission";
 import { useITTicketReopen, type ITTicketResolution } from "../useITTicketReopen";
 import {
     describeITTicketReopenPeriod,
