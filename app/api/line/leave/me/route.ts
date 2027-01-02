@@ -73,6 +73,7 @@ export async function GET(request: Request): Promise<NextResponse> {
                 toLiffEmployeeLeaveRequest(item, getEmployeeLeaveActions(item)),
             ),
             metadata: profile.metadata,
+            submissionState: profile.submissionState,
         });
     } catch (error) {
         if (error instanceof LeaveCapabilityDeniedError) {

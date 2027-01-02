@@ -6,6 +6,7 @@ import {
 } from "../api";
 import { useBridgedLeaveQuery } from "./useBridgedLeaveQuery";
 import type { LeaveHistoryFilters, LeaveHistoryMetadata } from "../../../application/queries/history-filters";
+import type { LeaveSubmissionState } from "../../../domain/approver-eligibility";
 import type { LeaveQuotaSummary, LeaveRequestSummary } from "../../types";
 
 export type LeaveQuota = LeaveQuotaSummary;
@@ -26,6 +27,8 @@ export interface LeaveProfileResponse {
     quotas: LeaveQuota[];
     history: LeaveRequest[];
     metadata: LeaveHistoryMetadata;
+    /** Missing while an older server still answers during a deployment. */
+    submissionState?: LeaveSubmissionState;
 }
 
 export interface UseLeaveProfileOptions {

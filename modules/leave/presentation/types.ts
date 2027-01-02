@@ -1,3 +1,5 @@
+import type { LeaveSubmissionState } from "../domain/approver-eligibility";
+
 export interface LeaveAttachmentSummary {
     id: string;
     contentType: string;
@@ -143,6 +145,8 @@ export interface LiffLeaveProfileResponse {
     quotas: LiffLeaveQuotaSummary[];
     history: LiffEmployeeLeaveRequest[];
     metadata: LeaveHistoryMetadata;
+    /** Missing while an older server still answers during a deployment. */
+    submissionState?: LeaveSubmissionState;
 }
 
 export interface LiffLeaveApprovalItem extends Omit<
