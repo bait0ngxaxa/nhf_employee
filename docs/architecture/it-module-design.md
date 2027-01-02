@@ -130,7 +130,13 @@ Three separate records. Do not merge them or use one in place of another:
 
 Creating a Ticket and posting a comment need an `Idempotency-Key`. The key belongs to one user. The same key with the same content returns the first result. The same key with different content is a conflict. Image content and names are part of the comparison.
 
-The screens lock an attempt whose result is unknown and send it again with the same key and content. The server answers `401`, `403` and `429` before it looks at the key. On a first attempt they mean that nothing was saved. On a retry they say nothing about the first attempt, so it stays locked. After `401` or `403` the person can accept the risk and leave. This rule is in `modules/it/presentation/unconfirmed-submission.ts`, for the Dashboard conversation and the new employee form.
+The screens lock an attempt whose result is unknown and send it again with the same key and content. The server answers `401`, `403` and `429` before it looks at the key. On a first attempt they mean that nothing was saved. On a retry they say nothing about the first attempt, so it stays locked. This rule is in `modules/it/presentation/unconfirmed-submission.ts`, for the conversation and the form for a new Ticket, both on the Dashboard and in LIFF, and for the new employee form.
+
+An attempt keeps everything it sent, including whether the message reopens the Ticket, so a retry never reads the form again. How a person leaves an unknown result differs:
+
+- **Dashboard conversation and new employee form:** the navigation guard holds the page. After `401` or `403` the person can accept the risk and leave.
+- **LIFF conversation:** there is no navigation guard. The notice and the retry stay while the Ticket refreshes, when it is closed and when it can no longer be read.
+- **New Ticket:** every exit of the form asks first. Leaving forgets the attempt and loads page 1 of the list, where the Ticket may already be.
 
 The hash must stay stable across releases, because a retry can arrive after a deployment. New optional flags are added to the hash only when they are true.
 

@@ -5,7 +5,7 @@ export function isKeyboardFocusLost(): boolean {
     const active = document.activeElement;
     return active === null
         || active === document.body
-        || (active instanceof HTMLButtonElement && active.disabled);
+        || active.matches(":disabled");
 }
 
 /**

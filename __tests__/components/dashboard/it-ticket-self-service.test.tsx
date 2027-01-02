@@ -251,8 +251,8 @@ describe("IT Ticket self-service presentation", () => {
         render(<ITTicketSelfService capabilities={capabilities} />);
         await openCreateDialog();
         fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอ" }));
-        expect(await screen.findByRole("alert")).toHaveTextContent("network result uncertain");
-        fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอ" }));
+        expect(await screen.findByRole("alert")).toHaveTextContent("ไม่สามารถเชื่อมต่อได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่");
+        fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอเดิมอีกครั้ง" }));
 
         expect(await screen.findByText("ส่งคำขอ #19 เรียบร้อยแล้ว")).toBeInTheDocument();
         const postCalls = fetchMock.mock.calls.filter(([, options]) => options?.method === "POST");
@@ -640,7 +640,7 @@ describe("IT Ticket requester detail", () => {
         const composer = screen.getByLabelText("ตอบกลับ");
         fireEvent.change(composer, { target: { value: "  ขออัปเดตผลตรวจสอบค่ะ  " } });
         fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
-        expect(await screen.findByRole("alert")).toHaveTextContent("network result uncertain");
+        expect(await screen.findByRole("alert")).toHaveTextContent("ไม่สามารถเชื่อมต่อได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่");
         expect(screen.getByText("เมื่อคุณส่งข้อความ คำขอจะกลับไปเป็น “กำลังดำเนินการ”"))
             .toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความเดิมอีกครั้ง" }));

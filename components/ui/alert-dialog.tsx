@@ -61,10 +61,17 @@ function AlertDialogOverlay({
 
 function AlertDialogContent({
   className,
+  fallbackFocusRef,
   onCloseAutoFocus,
   ...props
-}: React.ComponentProps<typeof AlertDialogPrimitive.Content>): React.ReactElement {
-  const handleCloseAutoFocus = useDialogReturnFocus(onCloseAutoFocus)
+}: React.ComponentProps<typeof AlertDialogPrimitive.Content> & {
+  /** Takes the focus on close when the control that opened the dialog cannot. */
+  fallbackFocusRef?: React.RefObject<HTMLElement | null>
+}): React.ReactElement {
+  const handleCloseAutoFocus = useDialogReturnFocus(
+    onCloseAutoFocus,
+    fallbackFocusRef
+  )
 
   return (
     <AlertDialogPortal>

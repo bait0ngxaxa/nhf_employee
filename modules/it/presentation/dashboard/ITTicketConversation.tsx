@@ -30,6 +30,7 @@ import {
     type ITTicketCommentMode,
     type SelectedITTicketAttachment,
 } from "./ticket-attachment-client";
+import { fetchWithConnectionMessage } from "./dashboard-fetch";
 import { isKeyboardFocusLost, useHiddenFormFocusRecovery } from "./focus-recovery";
 import { ITTicketUnsentMessage } from "../ITTicketUnsentMessage";
 import { ITUnconfirmedSubmissionExit } from "../ITUnconfirmedSubmissionExit";
@@ -231,7 +232,7 @@ export function ITTicketConversation({
 
     useEffect(() => {
         const controller = new AbortController();
-        void fetch(conversationRoute(ticketId, operator), { signal: controller.signal })
+        void fetchWithConnectionMessage(conversationRoute(ticketId, operator), { signal: controller.signal })
             .then(async (response) => {
                 const payload: unknown = await response.json().catch(() => null);
                 if (!response.ok) {
@@ -276,7 +277,7 @@ export function ITTicketConversation({
                 limit: String(IT_TICKET_CONVERSATION_DEFAULT_LIMIT),
                 cursor: loadedConversation.olderCursor,
             });
-            const response = await fetch(`${base}?${query.toString()}`);
+            const response = await fetchWithConnectionMessage(`${base}?${query.toString()}`);
             const payload: unknown = await response.json().catch(() => null);
             if (!response.ok) {
                 throw new Error(readITTicketReadError(payload, response.status, operator));
@@ -413,7 +414,7 @@ export function ITTicketConversation({
                 });
             }
             setUnresolvedPost(true);
-            const response = await fetch(commentsRoute(ticketId, operator), withAuthMutationHeaders({
+            const response = await fetchWithConnectionMessage(commentsRoute(ticketId, operator), withAuthMutationHeaders({
                 method: "POST",
                 headers,
                 body: requestBody,
