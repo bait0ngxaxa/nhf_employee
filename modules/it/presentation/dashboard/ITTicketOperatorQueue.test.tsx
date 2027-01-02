@@ -28,6 +28,7 @@ function buildTicket(overrides: Partial<ITOperatorTicket> = {}): ITOperatorTicke
         triagedBy: { userId: 51, displayName: "สมชาย ใจดี" },
         requester: { userId: 41, displayName: "อารี ใจเย็น", departmentId: 9, departmentNameSnapshot: "การเงิน" },
         assignee: null,
+        needsAssignee: !overrides.assignee && overrides.status !== "RESOLVED",
         category: null,
         version: 1,
         createdAt: "2026-12-20T05:00:00.000Z",
@@ -648,6 +649,27 @@ describe("IT operator queue rows", () => {
         }
         for (const container of [row(3), card(3)]) expect(container).not.toHaveTextContent(/ผู้แจ้งตอบแล้ว|ผู้แจ้งส่ง/);
         expect(within(screen.getByRole("table")).getAllByRole("columnheader")).toHaveLength(4);
+    });
+
+    it("warns under the name of an assignee who can no longer work, never in the history", async () => {
+        const assignee = { userId: 77, displayName: "วิชัย ย้ายแล้ว" };
+        answerQueue(() => page([
+            buildTicket({ id: 1, status: "IN_PROGRESS", assignee, needsAssignee: true }),
+            buildTicket({ id: 2, status: "IN_PROGRESS", assignee }),
+            buildTicket({ id: 3, status: "CLOSED", assignee }),
+        ]));
+        await renderQueue({ status: "ALL" });
+        for (const container of [row(1), card(1)]) {
+            const warning = within(container).getByText("ดูแลงานต่อไม่ได้แล้ว");
+            expect(warning).toHaveClass("whitespace-nowrap", "text-xs", "font-semibold", "text-status-warning-strong");
+            expect(warning.parentElement?.textContent?.replace(/\u200b/g, "")).toBe("วิชัย ย้ายแล้วดูแลงานต่อไม่ได้แล้ว");
+        }
+        for (const id of [2, 3]) {
+            for (const container of [row(id), card(id)]) {
+                expect(container.textContent?.replace(/\u200b/g, "")).toContain("วิชัย ย้ายแล้ว");
+                expect(container).not.toHaveTextContent("ดูแลงานต่อไม่ได้แล้ว");
+            }
+        }
     });
 
     it("shows the same facts in the table and the cards", async () => {

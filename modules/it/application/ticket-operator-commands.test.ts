@@ -156,6 +156,27 @@ describe("claimITTicket", () => {
         expectNothingWritten();
     });
 
+    it.each(["OPEN", "IN_PROGRESS", "WAITING_REQUESTER"] as const)("takes %s over from an ineligible assignee and records both people", async (status) => {
+        useTicket({ status, assignedToUserId: 77 });
+        const result = await claimITTicket(context, command);
+        expect(result.ticket).toMatchObject({
+            assignedToUserId: ACTOR, version: 4, status: status === "OPEN" ? "IN_PROGRESS" : status,
+        });
+        expect(events[0]).toMatchObject({ kind: "ASSIGNED", fromAssigneeUserId: 77, toAssigneeUserId: ACTOR });
+        expect(mocks.audit.mock.calls[0]?.[1]).toMatchObject({
+            action: "TICKET_ASSIGN",
+            details: { before: { assignedToUserId: 77 }, after: { assignedToUserId: ACTOR } },
+        });
+        expect(mocks.enqueue).not.toHaveBeenCalled();
+    });
+
+    it("does not let an ineligible assignee start the Ticket by claiming it again", async () => {
+        useTicket({ assignedToUserId: ACTOR });
+        mocks.audience.mockResolvedValue([{ userId: PEER }]);
+        await expect(claimITTicket(context, command)).rejects.toBeInstanceOf(ITTicketAssigneeNotEligibleError);
+        expectNothingWritten();
+    });
+
     it("rejects an ineligible actor and a stale version", async () => {
         await expect(claimITTicket(context, { ...command, expectedVersion: 2 }))
             .rejects.toBeInstanceOf(ITTicketMutationConflictError);

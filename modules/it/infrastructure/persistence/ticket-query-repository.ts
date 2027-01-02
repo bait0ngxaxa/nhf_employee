@@ -196,10 +196,40 @@ export async function findOperatorITTickets(
     });
 }
 
+/**
+ * `needsITTicketAssignee` in SQL. A Ticket that is no longer active work keeps
+ * its stored assignee, so there only an empty one counts as unassigned. The empty
+ * assignee has its own condition because `NOT IN` is never true for NULL.
+ */
+export function createITTicketUnassignedWhere(
+    eligibleOperatorUserIds: ReadonlySet<number>,
+): Prisma.ITTicketWhereInput {
+    return {
+        OR: [
+            { assignedToUserId: null },
+            {
+                status: { in: [...IT_TICKET_ACTIVE_WORK_STATUSES] },
+                assignedToUserId: { notIn: [...eligibleOperatorUserIds] },
+            },
+        ],
+    };
+}
+
+/** The exact rest of `createITTicketUnassignedWhere`, so no Ticket is in both. */
+export function createITTicketAssignedWhere(
+    eligibleOperatorUserIds: ReadonlySet<number>,
+): Prisma.ITTicketWhereInput {
+    return {
+        assignedToUserId: { not: null },
+        NOT: createITTicketUnassignedWhere(eligibleOperatorUserIds),
+    };
+}
+
 /** Counts every queue view without other filters. Call only after read ALL is established. */
 export async function countOperatorITTicketQueueViews(
     tx: ITTicketReadPersistenceContext,
     operatorUserId: number,
+    eligibleOperatorUserIds: ReadonlySet<number>,
 ): Promise<ITOperatorQueueViewCounts> {
     const statusGroups = await tx.iTTicket.groupBy({
         by: ["status"],
@@ -208,14 +238,14 @@ export async function countOperatorITTicketQueueViews(
     });
     const countByStatus = new Map(statusGroups.map((group) => [group.status, group._count._all]));
     const countStatus = (status: ITTicketStatus): number => countByStatus.get(status) ?? 0;
-    const countActionable = (assignedToUserId: number | null): Promise<number> =>
+    const countActionable = (assignment: Prisma.ITTicketWhereInput): Promise<number> =>
         tx.iTTicket.count({
-            where: { status: { in: [...IT_TICKET_ACTIONABLE_STATUSES] }, assignedToUserId },
+            where: { AND: [{ status: { in: [...IT_TICKET_ACTIONABLE_STATUSES] } }, assignment] },
         });
 
     return {
-        unclaimed: await countActionable(null),
-        mine: await countActionable(operatorUserId),
+        unclaimed: await countActionable(createITTicketUnassignedWhere(eligibleOperatorUserIds)),
+        mine: await countActionable({ assignedToUserId: operatorUserId }),
         waitingRequester: countStatus("WAITING_REQUESTER"),
         awaitingClosure: countStatus("RESOLVED"),
         active: IT_TICKET_ACTIVE_WORK_STATUSES.reduce((total, status) => total + countStatus(status), 0),

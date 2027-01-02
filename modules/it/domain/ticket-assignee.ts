@@ -22,7 +22,7 @@ export function resolveITTicketOperatorAudience(
 
 /**
  * Whether an operator can take this Ticket: it is active work and nobody who can
- * work on it is assigned. `createITTicketNeedsAssigneeWhere` is the same rule in SQL.
+ * work on it is assigned. `createITTicketUnassignedWhere` is the same rule in SQL.
  */
 export function needsITTicketAssignee(
     ticket: { readonly status: ITTicketStatus; readonly assignedToUserId: number | null },

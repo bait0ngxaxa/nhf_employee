@@ -19,6 +19,7 @@ function row(id: number, priority: ITOperatorTicket["priority"]): ITOperatorTick
         triagedBy: null,
         requester: { userId: 41, displayName: "ผู้แจ้ง", departmentId: null, departmentNameSnapshot: null },
         assignee: null,
+        needsAssignee: true,
         category: null,
         version: 1,
         createdAt: "2026-11-01T00:00:00.000Z",

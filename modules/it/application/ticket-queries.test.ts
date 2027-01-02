@@ -67,6 +67,17 @@ const tx = {
     iTTicketCategory: { findMany: mocks.findCategories },
 };
 
+/** `UNASSIGNED` while operator 51 is the only eligible one. */
+const unassigned = {
+    OR: [
+        { assignedToUserId: null },
+        {
+            status: { in: ["OPEN", "IN_PROGRESS", "WAITING_REQUESTER"] },
+            assignedToUserId: { notIn: [51] },
+        },
+    ],
+};
+
 const actorContext = buildITAuthorizationContext({ id: 41, role: "USER" }, 84);
 const createdAt = new Date("2026-09-01T01:00:00.000Z");
 const updatedAt = new Date("2026-09-02T02:00:00.000Z");
@@ -447,7 +458,7 @@ describe("IT requester Ticket queries", () => {
                 priority: "P1",
                 triagedAt: null,
                 categoryId: null,
-                assignedToUserId: null,
+                AND: [unassigned],
             },
             take: 13,
         }));
@@ -497,8 +508,7 @@ describe("IT requester Ticket queries", () => {
             { status: "IN_PROGRESS", _count: { _all: 3 } },
             { status: "RESOLVED", _count: { _all: 2 } },
         ]);
-        mocks.count.mockImplementation(async ({ where }: { where: { assignedToUserId: number | null } }) =>
-            where.assignedToUserId === null ? 5 : 1);
+        mocks.count.mockResolvedValueOnce(5).mockResolvedValueOnce(1);
 
         const result = await listITOperatorTickets(actorContext, {
             status: "HISTORY",
@@ -519,9 +529,56 @@ describe("IT requester Ticket queries", () => {
             _count: { _all: true },
         });
         expect(mocks.count.mock.calls).toEqual([
-            [{ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, assignedToUserId: null } }],
-            [{ where: { status: { in: ["OPEN", "IN_PROGRESS"] }, assignedToUserId: 41 } }],
+            [{ where: { AND: [{ status: { in: ["OPEN", "IN_PROGRESS"] } }, unassigned] } }],
+            [{ where: { AND: [{ status: { in: ["OPEN", "IN_PROGRESS"] } }, { assignedToUserId: 41 }] } }],
         ]);
+    });
+
+    it("joins the assignment rule with the search and the cursor by AND and reads the operators once", async () => {
+        mocks.authorize.mockResolvedValue({ scopes: ["ALL"] });
+        mocks.findUnique.mockResolvedValue({ priority: "P2", createdAt });
+        for (const [assignmentState, rule] of [
+            ["UNASSIGNED", unassigned],
+            ["ASSIGNED", { assignedToUserId: { not: null }, NOT: unassigned }],
+        ] as const) {
+            const input = { assignmentState, search: "จอ", limit: 1 };
+            mocks.findMany.mockResolvedValueOnce([ticket, { ...ticket, id: 20 }]).mockResolvedValueOnce([]);
+            const { nextCursor } = await listITOperatorTickets(actorContext, input);
+            mocks.findConfiguredRecipients.mockClear();
+            await listITOperatorTickets(actorContext, { ...input, cursor: nextCursor ?? undefined });
+
+            // One audience read asks for three capabilities.
+            expect(mocks.findConfiguredRecipients).toHaveBeenCalledTimes(3);
+            expect(mocks.findMany.mock.lastCall?.[0].where).toEqual({
+                AND: [
+                    {
+                        status: { in: ["OPEN", "IN_PROGRESS", "WAITING_REQUESTER"] },
+                        AND: [rule, { AND: [expect.objectContaining({ OR: expect.any(Array) })] }],
+                    },
+                    { OR: expect.any(Array) },
+                ],
+            });
+        }
+    });
+
+    it.each([
+        ["an eligible assignee", { assignedToUserId: 51, assignedTo: { ...ticket.requester, id: 51 } }, false],
+        ["an ineligible assignee", { assignedToUserId: 77, assignedTo: { ...ticket.requester, id: 77 } }, true],
+        ["no assignee", {}, true],
+        ["an ineligible assignee of finished work",
+            { status: "CLOSED", assignedToUserId: 77, assignedTo: { ...ticket.requester, id: 77 } }, false],
+        ["no assignee once resolved", { status: "RESOLVED" }, false],
+    ])("says in the list and the detail whether a Ticket with %s needs one", async (_label, facts, needsAssignee) => {
+        mocks.authorize.mockResolvedValue({ scopes: ["ALL"] });
+        mocks.findMany.mockResolvedValueOnce([{ ...ticket, ...facts }]);
+        mocks.findFirst.mockResolvedValueOnce({ ...ticket, ...facts, attachments: [] });
+        const list = await listITOperatorTickets(actorContext, { status: "ALL" });
+        const detail = await getITOperatorTicket(actorContext, 19);
+        for (const item of [list.tickets[0], detail]) {
+            expect(item?.needsAssignee).toBe(needsAssignee);
+            // The stored name stays, whatever the person can do now.
+            expect(item?.assignee?.userId ?? null).toBe("assignedToUserId" in facts ? facts.assignedToUserId : null);
+        }
     });
 
     it("runs no list or count query before read ALL is established", async () => {

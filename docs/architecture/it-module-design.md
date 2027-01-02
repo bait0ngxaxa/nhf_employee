@@ -55,11 +55,11 @@ Only an operator command changes the status, with three exceptions that are serv
 
 ### Operator commands
 
-- **Claim** assigns an unassigned active Ticket to the caller and starts it when it is `OPEN`, in one step. It never takes a Ticket from somebody.
+- **Claim** assigns an active Ticket that needs an assignee to the caller and starts it when it is `OPEN`, in one step. It never takes a Ticket from a person who can still work on it.
 - **Triage** saves priority, category and assignee together. A field that is not sent stays unchanged.
 - **Ask and wait** posts a question and moves the Ticket to `WAITING_REQUESTER`. It is part of the comment command, because waiting without a question makes no sense. The status command refuses this target.
 - **Cancel** needs a message to the requester. It is stored as an ordinary operator comment.
-- An assignee must be an operator at that moment. Default permissions do not count, and neither does the analytics permission. If the assignee later loses the permission, the Ticket keeps the name until IT changes it.
+- An assignee must be an operator at that moment. Default permissions do not count, and neither does the analytics permission. If the assignee later loses the permission, the Ticket keeps the name until IT changes it, but active work then needs an assignee again: it is in the unclaimed queue and anyone eligible can claim it. This is calculated on every read, so the Ticket returns to the same person with the permission. See [the queue document](../engineering/it-queue-redesign.md#ผู้รับผิดชอบที่ดูแลงานต่อไม่ได้แล้ว).
 - A closed or cancelled Ticket cannot be assigned or reprioritised. Its category can still be corrected, so that reports are right.
 
 ### Resume

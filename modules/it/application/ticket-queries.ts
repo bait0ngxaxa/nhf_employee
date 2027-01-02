@@ -26,6 +26,8 @@ import {
 import {
     countOperatorITTicketQueueViews,
     countRequesterITTickets,
+    createITTicketAssignedWhere,
+    createITTicketUnassignedWhere,
     findActiveITTicketCategories,
     findOperatorITTicketDetailById,
     findOperatorITTicketQueueAnchor,
@@ -262,8 +264,11 @@ function createOperatorTicketSearchWhere(search: string): Prisma.ITTicketWhereIn
 function createOperatorTicketWhere(
     input: ITOperatorQueueQuery,
     cursor: ParsedITOperatorQueueCursor | null,
+    eligibleOperatorUserIds: ReadonlySet<number>,
 ): Prisma.ITTicketWhereInput {
     const where: Prisma.ITTicketWhereInput = {};
+    // Conditions that bring their own OR are joined by AND, never merged into `where`.
+    const conditions: Prisma.ITTicketWhereInput[] = [];
     if (input.status === "ACTIVE" || input.status === "ACTIONABLE" || input.status === "HISTORY") {
         where.status = { in: [...IT_OPERATOR_QUEUE_STATUS_GROUPS[input.status]] };
     } else if (input.status !== "ALL") {
@@ -279,11 +284,12 @@ function createOperatorTicketWhere(
     if (input.assigneeUserId !== undefined) {
         where.assignedToUserId = input.assigneeUserId;
     } else if (input.assignmentState === "UNASSIGNED") {
-        where.assignedToUserId = null;
+        conditions.push(createITTicketUnassignedWhere(eligibleOperatorUserIds));
     } else if (input.assignmentState === "ASSIGNED") {
-        where.assignedToUserId = { not: null };
+        conditions.push(createITTicketAssignedWhere(eligibleOperatorUserIds));
     }
-    if (input.search !== undefined) where.AND = [createOperatorTicketSearchWhere(input.search)];
+    if (input.search !== undefined) conditions.push(createOperatorTicketSearchWhere(input.search));
+    if (conditions.length > 0) where.AND = conditions;
     if (cursor !== null) {
         const cursorPriorityIndex = IT_TICKET_PRIORITY_ORDER.indexOf(cursor.priority);
         const lowerPriorities = IT_TICKET_PRIORITY_ORDER.slice(cursorPriorityIndex + 1);
@@ -368,6 +374,12 @@ export async function getITRequesterTicket(
     });
 }
 
+async function findEligibleITOperatorUserIds(
+    tx: Prisma.TransactionClient,
+): Promise<ReadonlySet<number>> {
+    return new Set((await findITOperatorAudience(tx)).map(({ userId }) => userId));
+}
+
 /**
  * Priority is a mutable sort key. A cursor is only continued while its anchor
  * Ticket still has the priority and creation time it was issued with; otherwise
@@ -420,16 +432,22 @@ export async function listITOperatorTickets(
             await assertITOperatorQueueCursorAnchorIsCurrent(tx, cursor);
         }
 
+        const eligibleOperatorUserIds = await findEligibleITOperatorUserIds(tx);
         const records = await findOperatorITTickets(
             tx,
-            createOperatorTicketWhere(query, cursor),
+            createOperatorTicketWhere(query, cursor, eligibleOperatorUserIds),
             query.limit + 1,
         );
         const hasMore = records.length > query.limit;
         const pageRecords = records.slice(0, query.limit);
-        const tickets = pageRecords.map(toITOperatorTicket);
+        const tickets = pageRecords.map((record) =>
+            toITOperatorTicket(record, eligibleOperatorUserIds));
         const lastTicket = tickets.at(-1);
-        const viewCounts = await countOperatorITTicketQueueViews(tx, actorUserId);
+        const viewCounts = await countOperatorITTicketQueueViews(
+            tx,
+            actorUserId,
+            eligibleOperatorUserIds,
+        );
 
         return {
             tickets,
@@ -461,7 +479,7 @@ export async function getITOperatorTicket(
 
         const ticket = await findOperatorITTicketDetailById(tx, parsedId.data);
         if (ticket === null) throw new ITTicketNotFoundError();
-        return toITOperatorTicketDetail(ticket);
+        return toITOperatorTicketDetail(ticket, await findEligibleITOperatorUserIds(tx));
     });
 }
 

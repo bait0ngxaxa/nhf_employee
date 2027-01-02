@@ -3,6 +3,7 @@ import type { ITTicketStatus } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ITOperatorTicket } from "../../contracts";
+import { isActiveWorkITTicketStatus } from "../../domain/ticket-workflow";
 import { ITTicketNextStep } from "./ITTicketNextStep";
 import { formatITTicketDate } from "./ticket-presentation";
 
@@ -13,12 +14,16 @@ const CLOSES_AT = "2026-12-28T05:00:00.000Z";
 const RESOLVED_TEXT = `แก้ไขแล้ว ระบบจะปิดงานเองหลัง ${formatITTicketDate(CLOSES_AT)} ถ้าผู้แจ้งไม่แจ้งกลับ`;
 const WAITING_TEXT = "รอผู้แจ้งตอบกลับ เมื่อผู้แจ้งส่งข้อความ งานจะกลับมาดำเนินการเอง";
 
-function buildTicket(status: ITTicketStatus, assignee: ITOperatorTicket["assignee"]): ITOperatorTicket {
+function buildTicket(
+    status: ITTicketStatus,
+    assignee: ITOperatorTicket["assignee"],
+    needsAssignee = assignee === null && isActiveWorkITTicketStatus(status),
+): ITOperatorTicket {
     return {
         id: 19, type: "INCIDENT", title: "จอไม่ติด", description: "", status, priority: "P2",
         triagedAt: null, isTriaged: false, triagedBy: null,
         requester: { userId: 41, displayName: "อารี ใจเย็น", departmentId: 9, departmentNameSnapshot: "การเงิน" },
-        assignee, category: null, version: 4,
+        assignee, needsAssignee, category: null, version: 4,
         createdAt: "2026-12-20T05:00:00.000Z", updatedAt: "2026-12-21T05:00:00.000Z",
         resolvedAt: status === "RESOLVED" || status === "CLOSED" ? RESOLVED_AT : null, latestRequesterMessage: null,
     };
@@ -65,6 +70,20 @@ describe("ITTicketNextStep", () => {
         expect(primary.map(({ textContent }) => textContent))
             .toEqual(status === "WAITING_REQUESTER" || status === "RESOLVED" ? [] : actions.slice(0, 1));
         expect(screen.queryByText(/ไม่มีสิทธิ์ตอบกลับ/)).not.toBeInTheDocument();
+    });
+
+    it.each<[ITTicketStatus, string, readonly string[]]>([
+        ["OPEN", "", ["รับงานและเริ่มดำเนินการ", "ยกเลิก Ticket"]],
+        ["IN_PROGRESS", "", ["รับงาน", "ทำเครื่องหมายว่าแก้ไขแล้ว", "ถามผู้แจ้ง", "ยกเลิก Ticket"]],
+        ["WAITING_REQUESTER", WAITING_TEXT, ["กลับมาดำเนินการ", "รับงาน", "ยกเลิก Ticket"]],
+    ])("offers %s when its assignee can no longer work on it", (status, before, actions) => {
+        const { onClaim } = renderStep(buildTicket(status, ASSIGNEE, true));
+        expect(panelText())
+            .toContain(`ขั้นต่อไป${before}สมชาย ใจดี ดูแลงานนี้ต่อไม่ได้แล้ว กรุณารับงานหรือมอบหมายใหม่`);
+        expect(panelText()).not.toMatch(/มอบหมายให้|สมชาย ใจดี กำลังดำเนินการ/);
+        expect(labels()).toEqual(actions);
+        fireEvent.click(screen.getByRole("button", { name: /^รับงาน/ }));
+        expect(onClaim).toHaveBeenCalledTimes(1);
     });
 
     it.each<[ITTicketStatus, boolean, readonly string[], string]>([
