@@ -8,12 +8,14 @@ interface ApproverTableProps {
     noApproverValue: string;
     formatName: (employee: { firstName: string; lastName: string; nickname: string | null }) => string;
     getManagerId: (employee: ApproverEmployeeItem) => number | null;
+    hasUnusableApprover: (employee: ApproverEmployeeItem) => boolean;
     onAssign: (employeeId: number, rawValue: string) => void;
 }
 
 function EmployeeRow({
     employee,
     managerId,
+    isApproverUnusable,
     hasChange,
     allEmployees,
     noApproverValue,
@@ -22,6 +24,7 @@ function EmployeeRow({
 }: {
     employee: ApproverEmployeeItem;
     managerId: number | null;
+    isApproverUnusable: boolean;
     hasChange: boolean;
     allEmployees: ApproverEmployeeItem[];
     noApproverValue: string;
@@ -33,7 +36,7 @@ function EmployeeRow({
             className={`flex flex-col gap-3 rounded-xl border p-3 transition-colors sm:flex-row sm:items-center ${
                 hasChange
                     ? "border-brand-border-strong bg-brand-surface"
-                    : !managerId
+                    : !managerId || isApproverUnusable
                       ? "border-status-warning-border bg-status-warning-surface"
                       : "border-border-subtle bg-surface-raised hover:bg-surface-subtle"
             }`}
@@ -51,6 +54,11 @@ function EmployeeRow({
                             ยังไม่กำหนด
                         </Badge>
                     ) : null}
+                    {isApproverUnusable && !hasChange ? (
+                        <Badge variant="outline" className="border-status-warning-border-strong text-xs text-status-warning-foreground">
+                            ผู้อนุมัติใช้งานไม่ได้
+                        </Badge>
+                    ) : null}
                 </div>
                 <p className="break-words text-sm text-content-secondary">
                     {employee.position} • {employee.dept?.name ?? "ไม่ระบุแผนก"}
@@ -64,6 +72,11 @@ function EmployeeRow({
                 aria-label={`เลือกผู้อนุมัติสำหรับ ${formatName(employee)}`}
             >
                 <option value={noApproverValue}>- ไม่ระบุ -</option>
+                {managerId && isApproverUnusable ? (
+                    <option value={String(managerId)} disabled>
+                        ผู้อนุมัติเดิม (ใช้งานไม่ได้)
+                    </option>
+                ) : null}
                 {allEmployees
                     .filter((candidate) => candidate.id !== employee.id && candidate.canApproveLeave)
                     .map((candidate) => (
@@ -83,6 +96,7 @@ export function ApproverTable({
     noApproverValue,
     formatName,
     getManagerId,
+    hasUnusableApprover,
     onAssign,
 }: ApproverTableProps) {
     if (employees.length === 0) {
@@ -105,6 +119,7 @@ export function ApproverTable({
                     key={employee.id}
                     employee={employee}
                     managerId={getManagerId(employee)}
+                    isApproverUnusable={hasUnusableApprover(employee)}
                     hasChange={assignments.has(employee.id)}
                     allEmployees={allEmployees}
                     noApproverValue={noApproverValue}

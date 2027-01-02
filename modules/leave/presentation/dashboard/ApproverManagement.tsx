@@ -3,7 +3,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Loader2, Save } from "lucide-react";
+import { Loader2, Save, TriangleAlert } from "lucide-react";
 import { useApproverManagementModel } from "./hooks/useApproverManagementModel";
 import { LEAVE_THEME_BUTTON_CLASS } from "./leaveTheme";
 import { ApproverStats } from "./components/ApproverStats";
@@ -87,6 +87,7 @@ export function ApproverManagement() {
                         search={model.search}
                         filterApprover={model.filterApprover}
                         activeApprovers={model.activeApprovers}
+                        hasUnusableApprovers={model.unusableApproverCount > 0}
                         formatName={model.formatName}
                         onSearchChange={model.setSearch}
                         onFilterChange={model.setFilterApprover}
@@ -94,6 +95,19 @@ export function ApproverManagement() {
                 </CardHeader>
 
                 <CardContent>
+                    {model.unusableApproverCount > 0 ? (
+                        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-status-warning-border bg-status-warning-surface p-4">
+                            <div role="status" className="flex min-w-0 flex-[1_1_16rem] gap-3 text-status-warning-strong">
+                                <TriangleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-status-warning-foreground" />
+                                <p className="min-w-0 text-sm/6 font-medium">
+                                    มี {model.unusableApproverCount} คนที่ผู้อนุมัติใช้งานไม่ได้ จึงยื่นคำขอลาไม่ได้
+                                </p>
+                            </div>
+                            <Button type="button" variant="outline" onClick={model.showUnusableApprovers}>
+                                ดูรายชื่อ
+                            </Button>
+                        </div>
+                    ) : null}
                     <ApproverTable
                         employees={model.pagedEmployees}
                         allEmployees={model.employees}
@@ -101,6 +115,7 @@ export function ApproverManagement() {
                         noApproverValue={model.NO_APPROVER_VALUE}
                         formatName={model.formatName}
                         getManagerId={model.getManagerId}
+                        hasUnusableApprover={model.hasUnusableApprover}
                         onAssign={model.handleAssign}
                     />
 

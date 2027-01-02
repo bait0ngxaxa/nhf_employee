@@ -9,6 +9,7 @@ import {
 } from "../api";
 
 const NO_APPROVER_VALUE = "";
+export const UNUSABLE_APPROVER_FILTER = "unusable";
 const APPROVER_SAVE_SUCCESS_MESSAGE = "บันทึกการกำหนดผู้อนุมัติเรียบร้อยแล้ว";
 const APPROVER_SAVE_ERROR_MESSAGE = "บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง";
 const APPROVER_ITEMS_PER_PAGE = 25;
@@ -34,6 +35,20 @@ export function useApproverManagementModel() {
         [assignments],
     );
 
+    const usableApproverIds = useMemo(
+        () => new Set(employees.filter((employee) => employee.canApproveLeave).map((employee) => employee.id)),
+        [employees],
+    );
+
+    /** Somebody is assigned but cannot approve, so the employee cannot submit a request. */
+    const hasUnusableApprover = useCallback(
+        (employee: ApproverEmployeeItem): boolean => {
+            const managerId = getManagerId(employee);
+            return managerId !== null && (managerId === employee.id || !usableApproverIds.has(managerId));
+        },
+        [getManagerId, usableApproverIds],
+    );
+
     const activeApprovers = useMemo(() => {
         const ids = new Set<number>();
         for (const employee of employees) {
@@ -56,15 +71,21 @@ export function useApproverManagementModel() {
             const matchFilter =
                 filterApprover === "all" ||
                 (filterApprover === "unassigned" && !managerId) ||
-                (filterApprover !== "unassigned" && managerId === Number(filterApprover));
+                (filterApprover === UNUSABLE_APPROVER_FILTER && hasUnusableApprover(employee)) ||
+                managerId === Number(filterApprover);
 
             return matchSearch && matchFilter;
         });
-    }, [employees, search, filterApprover, getManagerId]);
+    }, [employees, search, filterApprover, getManagerId, hasUnusableApprover]);
 
     const unassignedCount = useMemo(
         () => employees.filter((employee) => !getManagerId(employee)).length,
         [employees, getManagerId],
+    );
+
+    const unusableApproverCount = useMemo(
+        () => employees.filter(hasUnusableApprover).length,
+        [employees, hasUnusableApprover],
     );
 
     const totalPages = useMemo(
@@ -94,6 +115,12 @@ export function useApproverManagementModel() {
         setFilterApprover(value);
         setCurrentPage(1);
     }, []);
+
+    /** Clears the search too, so that the list shows everybody the warning counts. */
+    const showUnusableApprovers = useCallback(() => {
+        setSearch("");
+        handleFilterApproverChange(UNUSABLE_APPROVER_FILTER);
+    }, [handleFilterApproverChange]);
 
     const handleAssign = (employeeId: number, rawValue: string): void => {
         const managerId = rawValue === NO_APPROVER_VALUE ? null : Number(rawValue);
@@ -148,6 +175,9 @@ export function useApproverManagementModel() {
         filteredEmployees,
         pagedEmployees,
         unassignedCount,
+        unusableApproverCount,
+        hasUnusableApprover,
+        showUnusableApprovers,
         currentPage,
         totalPages,
         itemsPerPage: APPROVER_ITEMS_PER_PAGE,
