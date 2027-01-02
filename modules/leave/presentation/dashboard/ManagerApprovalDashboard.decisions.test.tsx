@@ -85,18 +85,22 @@ const CAPABILITY_NAMES: Capability[] = [
 
 describe("ManagerApprovalDashboard decisions", () => {
     let waiting: PendingLeave;
+    /** The server no longer lists a request after its decision. */
+    let decided: string[];
     let cache: Cache;
 
     beforeEach(() => {
         vi.clearAllMocks();
         cache = new Map();
+        decided = [];
         waiting = { ...REQUEST, id: "waiting" };
+        const isWaiting = ({ id }: { id: string }): boolean => !decided.includes(id);
         vi.mocked(apiGet).mockImplementation(async () => ({
             success: true,
             data: {
-                pending: [waiting],
-                cancellationPending: [{ ...REQUEST, id: "cancellation", status: "CANCELLATION_REQUESTED" }],
-                notTakenPending: [{ ...REQUEST, id: "not-taken", status: "APPROVED", notTakenReason: "มาทำงาน" }],
+                pending: [waiting].filter(isWaiting),
+                cancellationPending: [{ ...REQUEST, id: "cancellation", status: "CANCELLATION_REQUESTED" as const }].filter(isWaiting),
+                notTakenPending: [{ ...REQUEST, id: "not-taken", status: "APPROVED", notTakenReason: "มาทำงาน" }].filter(isWaiting),
                 history: [],
                 metadata: {
                     pending: PAGE, cancellationPending: PAGE, notTakenPending: PAGE,
@@ -160,6 +164,37 @@ describe("ManagerApprovalDashboard decisions", () => {
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
         expect(submit()).not.toHaveBeenCalled();
     });
+
+    it.each([...DECISIONS.map(({ button }) => ({ button, back: "กลับ" })), { button: "ไม่อนุมัติ", back: "ยกเลิก" }])(
+        "returns the focus to $button of the row after $back",
+        async ({ button, back }) => {
+            render(ui({}));
+            const opener = await screen.findByRole("button", { name: button });
+            opener.focus();
+            fireEvent.click(opener);
+            fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: back }));
+
+            await waitFor(() => expect(opener).toHaveFocus());
+        },
+    );
+
+    it.each([...DECISIONS, { button: "ไม่อนุมัติ", submit: () => vi.mocked(api.submitLeaveDecision), sent: { leaveId: "waiting" } }])(
+        "moves the focus to the tab after $button, because the row is gone",
+        async ({ button, submit, sent }) => {
+            submit().mockImplementationOnce(async () => { decided.push(String(sent.leaveId)); });
+            render(ui({}));
+            const opener = await screen.findByRole("button", { name: button });
+            opener.focus();
+            fireEvent.click(opener);
+            const dialog = within(screen.getByRole("dialog"));
+            const reason = dialog.queryByRole("textbox");
+            if (reason) fireEvent.change(reason, { target: { value: "มีประชุมใหญ่" } });
+            fireEvent.click(dialog.getByRole("button", { name: button }));
+
+            await waitFor(() => expect(screen.getByRole("tab", { name: /รอพิจารณา/ })).toHaveFocus());
+            expect(opener).not.toBeInTheDocument();
+        },
+    );
 
     it.each(DECISIONS)("keeps the dialog of $button after an error, ready to try again", async ({ button, submit }) => {
         submit().mockRejectedValueOnce(new Error("คำขอนี้เปลี่ยนไปแล้ว"));

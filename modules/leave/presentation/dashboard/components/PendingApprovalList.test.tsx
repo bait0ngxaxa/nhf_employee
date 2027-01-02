@@ -59,7 +59,7 @@ describe("vacation approval notice", () => {
         <PendingApprovalList pending={[item]} isProcessing={false} onApprove={vi.fn()} onOpenReject={vi.fn()} canApproveAssignedRequests />,
     );
     const renderDialog = (item: PendingLeave) => render(
-        <ApprovalDecisionDialog action="APPROVE" leave={item} isProcessing={false} onClose={vi.fn()} onConfirm={vi.fn()} />,
+        <ApprovalDecisionDialog action="APPROVE" leave={item} isProcessing={false} fallbackFocusRef={{ current: null }} onClose={vi.fn()} onConfirm={vi.fn()} />,
     );
 
     it("shows on a plain vacation card without an over-quota flag", () => {

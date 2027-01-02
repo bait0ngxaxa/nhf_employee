@@ -296,6 +296,12 @@ Buttons should feel direct, calm, and dependable: one clear action, medium-weigh
 - **Utility bar:** Sticky at the top of the workspace with a faint bottom border and a translucent surface. Keep notifications, account controls, and the mobile menu trigger in the same predictable row.
 - **Mobile/LIFF:** The LIFF header is sticky and safe-area aware. The bottom nav uses five columns, `3rem`-minimum controls, and a small brand-colored active rule. Inactive labels stay muted and the artwork retains its original colors.
 
+### Dialogs & Sheets
+
+- **Focus on close:** The shared `DialogContent`, `SheetContent` and `AlertDialogContent` give the keyboard focus back to the control that opened them, without scrolling. A dialog inside a dialog returns to the outer one, and a dialog opened from a menu returns to the button of the menu. Do not add code for this in a feature.
+- **When the control disappears:** If the action of a dialog can remove the control that opened it, such as the row of a decided request, pass `fallbackFocusRef` to `DialogContent` with a place that stays. Use `onCloseAutoFocus` with `preventDefault` only when the focus must always go somewhere else.
+- **Focus on open:** Radix starts on the first control. If that control deletes or decides something, start on the title instead (`tabIndex={-1}` and `onOpenAutoFocus`). Do not start on a text field that the user did not ask for: it opens the keyboard of a phone.
+
 ### Section Tabs
 
 Tabs are a workspace navigation pattern, not decorative pills. The rail scrolls horizontally on small screens, has a quiet bottom border, and gives the active tab a configurable `2px` module-colored underline. Group separators and labels are used only when they make a long tab set easier to scan.

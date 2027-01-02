@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle2 } from "lucide-react";
-import { useState, type ReactElement, type ReactNode } from "react";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { EmptyState, ErrorState } from "@/components/ui/state";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -72,6 +72,7 @@ const VIEW_TRIGGER_CLASS = "rounded-full border border-border-strong bg-surface-
 /** Holds the open decision, so that losing the approval surface destroys it. */
 function ApprovalWorkspace({ model }: { model: UseManagerApprovalModelResult }): ReactElement {
     const [view, setView] = useState<ApprovalView>("WAITING");
+    const waitingTabRef = useRef<HTMLButtonElement>(null);
     const { decision, rejectReason, setRejectReason, open, close, confirm } = useApprovalDecision(model);
     const waitingCount = (model.metadata?.pending.totalItems ?? 0)
         + (model.metadata?.cancellationPending.totalItems ?? 0)
@@ -88,7 +89,7 @@ function ApprovalWorkspace({ model }: { model: UseManagerApprovalModelResult }):
             onValueChange={(value) => setView(value === "HISTORY" ? "HISTORY" : "WAITING")}
         >
             <TabsList aria-label="รายการอนุมัติการลา" className="flex-wrap justify-start gap-2 bg-transparent p-0">
-                <TabsTrigger value="WAITING" className={VIEW_TRIGGER_CLASS}>
+                <TabsTrigger ref={waitingTabRef} value="WAITING" className={VIEW_TRIGGER_CLASS}>
                     รอพิจารณา{waitingCount > 0 ? ` ${waitingCount}` : ""}
                 </TabsTrigger>
                 <TabsTrigger value="HISTORY" className={VIEW_TRIGGER_CLASS}>ประวัติการพิจารณา</TabsTrigger>
@@ -191,6 +192,7 @@ function ApprovalWorkspace({ model }: { model: UseManagerApprovalModelResult }):
                 selectedLeave={decision?.leave ?? null}
                 rejectReason={rejectReason}
                 isProcessing={model.isProcessing}
+                fallbackFocusRef={waitingTabRef}
                 onOpenChange={(isOpen) => {
                     if (!isOpen) close();
                 }}
@@ -202,6 +204,7 @@ function ApprovalWorkspace({ model }: { model: UseManagerApprovalModelResult }):
                     action={decision.action}
                     leave={decision.leave}
                     isProcessing={model.isProcessing}
+                    fallbackFocusRef={waitingTabRef}
                     onClose={close}
                     onConfirm={() => void confirm()}
                 />

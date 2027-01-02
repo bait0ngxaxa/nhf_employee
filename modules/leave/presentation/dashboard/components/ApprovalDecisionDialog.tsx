@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react";
-import type { ReactElement } from "react";
+import type { ReactElement, RefObject } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +32,8 @@ interface ApprovalDecisionDialogProps {
     /** The request as the approver saw it when the dialog opened. */
     leave: PendingLeave;
     isProcessing: boolean;
+    /** Takes the focus when the decided request is no longer in the list. */
+    fallbackFocusRef: RefObject<HTMLElement | null>;
     onClose: () => void;
     onConfirm: () => void;
 }
@@ -40,6 +42,7 @@ export function ApprovalDecisionDialog({
     action,
     leave,
     isProcessing,
+    fallbackFocusRef,
     onClose,
     onConfirm,
 }: ApprovalDecisionDialogProps): ReactElement {
@@ -52,6 +55,7 @@ export function ApprovalDecisionDialog({
             <DialogContent
                 showCloseButton={false}
                 className="outline-none"
+                fallbackFocusRef={fallbackFocusRef}
                 onOpenAutoFocus={(event) => {
                     // Not on a button: Enter must not decide, and long warnings must start at the top.
                     event.preventDefault();
