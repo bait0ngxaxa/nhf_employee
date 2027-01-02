@@ -6,6 +6,7 @@ import {
 } from "../api";
 import { useBridgedLeaveQuery } from "./useBridgedLeaveQuery";
 import type { LeaveHistoryFilters, LeaveHistoryMetadata } from "../../../application/queries/history-filters";
+import type { LeaveSubmissionState } from "../../../domain/approver-eligibility";
 import type { LeaveQuotaSummary, LeaveRequestSummary } from "../../types";
 
 export type LeaveQuota = LeaveQuotaSummary;
@@ -26,6 +27,8 @@ export interface LeaveProfileResponse {
     quotas: LeaveQuota[];
     history: LeaveRequest[];
     metadata: LeaveHistoryMetadata;
+    /** Missing while an older server still answers during a deployment. */
+    submissionState?: LeaveSubmissionState;
 }
 
 export interface UseLeaveProfileOptions {
@@ -38,6 +41,7 @@ export interface UseLeaveProfileResult {
     quotas: LeaveQuota[];
     history: LeaveRequest[];
     metadata: LeaveProfileResponse["metadata"] | undefined;
+    submissionState?: LeaveSubmissionState;
     /** The first load: there is nothing to show yet. */
     isLoading: boolean;
     /** Another page or filter is loading and the previous rows are still shown. */
@@ -126,8 +130,9 @@ export function useLeaveProfile(
     };
 
     return {
-        // The quota and the years to choose from do not depend on the filter or the page.
+        // These, and the years to choose from, do not depend on the filter or the page.
         quotas: last?.data.quotas || [],
+        submissionState: last?.data.submissionState,
         history: data?.history || [],
         metadata: isFailed && last?.data.metadata
             ? { ...last.data.metadata, currentPage: normalizedPage }

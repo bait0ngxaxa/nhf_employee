@@ -662,6 +662,7 @@ export function LiffLeaveApp(): ReactElement {
                                 <LiffLeaveOverview
                                     quotas={profile.quotas}
                                     canCreateRequests={canCreateOwnRequests}
+                                    submissionState={profile.submissionState}
                                     onCreateRequest={() => {
                                         if (leaveCapabilitiesRef.current?.canCreateOwnRequests === true) {
                                             setRequestFormOpen(true);

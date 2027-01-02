@@ -6,7 +6,7 @@ import {
     runSerializableTransaction,
 } from "@/lib/db/transaction";
 import type { RequestClientMetadata } from "@/lib/network/request-client-metadata";
-import { isActiveLeaveApprover } from "@/modules/leave/domain/approver-eligibility";
+import { isUsableLeaveApprover } from "@/modules/leave/domain/approver-eligibility";
 import { buildCreatedLeaveRequestAuditDetails } from "@/modules/leave/application/requests/create-request-audit";
 import {
     LEAVE_REQUEST_MESSAGES,
@@ -154,13 +154,7 @@ async function getEligibleEmployee(
         throw new LeaveRequestError(LEAVE_REQUEST_MESSAGES.approverNotConfigured, 400);
     }
     const { manager } = employee;
-    if (!isActiveLeaveApprover(manager)) {
-        throw new LeaveRequestError(
-            LEAVE_REQUEST_MESSAGES.approverAccountNotConfigured,
-            400,
-        );
-    }
-    if (manager.id === employee.id) {
+    if (!isUsableLeaveApprover(employee.id, manager)) {
         throw new LeaveRequestError(
             LEAVE_REQUEST_MESSAGES.approverAccountNotConfigured,
             400,

@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ErrorState } from "@/components/ui/state";
 import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
@@ -14,6 +14,7 @@ import {
     useEmployeeLeaveDashboardModel,
     type EmployeeLeaveDashboardModel,
 } from "./hooks/useEmployeeLeaveDashboardModel";
+import { LeaveSubmissionNotice } from "../LeaveSubmissionNotice";
 import { getLeaveQuotaHeading } from "../quota-display";
 import { LeaveQuotaCards } from "./components/LeaveQuotaCards";
 import { EmployeeLeaveHistoryList } from "./components/EmployeeLeaveHistoryList";
@@ -28,11 +29,15 @@ import { getEmployeeLeaveActions } from "../../domain/action-availability";
 
 interface EmployeeLeaveDashboardProps {
     leaveCapabilities?: LeavePresentationCapabilities;
+    /** Only when the approvals tab is available. */
+    onOpenApprovals?: () => void;
 }
 
 export function EmployeeLeaveDashboard({
     leaveCapabilities,
+    onOpenApprovals,
 }: EmployeeLeaveDashboardProps) {
+    const submissionNoticeId = useId();
     const model = useEmployeeLeaveDashboardModel(leaveCapabilities);
     const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLElement>({
         currentPage: model.metadata?.currentPage ?? 1,
@@ -73,10 +78,20 @@ export function EmployeeLeaveDashboard({
                 {model.canCreateOwnRequests ? (
                     <EmployeeLeaveRequestCapabilitySession
                         quotas={model.quotas}
+                        submissionState={model.submissionState}
+                        submissionNoticeId={submissionNoticeId}
                         onRequestSuccess={model.onRequestSuccess}
                     />
                 ) : null}
             </div>
+
+            {model.canCreateOwnRequests ? (
+                <LeaveSubmissionNotice
+                    id={submissionNoticeId}
+                    state={model.submissionState}
+                    onOpenApprovals={onOpenApprovals}
+                />
+            ) : null}
 
             <LeaveQuotaCards
                 sickQuota={model.sickQuota}
@@ -119,11 +134,16 @@ export function EmployeeLeaveDashboard({
     );
 }
 
+/** Stays mounted in every submission state, so that an open form keeps what was typed. */
 function EmployeeLeaveRequestCapabilitySession({
     quotas,
+    submissionState,
+    submissionNoticeId,
     onRequestSuccess,
 }: {
     quotas: EmployeeLeaveDashboardModel["quotas"];
+    submissionState: EmployeeLeaveDashboardModel["submissionState"];
+    submissionNoticeId: string;
     onRequestSuccess: () => Promise<void>;
 }) {
     const [isOpen, setIsOpen] = useState(false);
@@ -135,9 +155,16 @@ function EmployeeLeaveRequestCapabilitySession({
 
     return (
         <>
-            <Button className={LEAVE_THEME_BUTTON_CLASS} onClick={() => setIsOpen(true)}>
-                <Plus data-icon="inline-start" /> ยื่นคำขอลา
-            </Button>
+            {submissionState === "APPROVER_ONLY" ? null : (
+                <Button
+                    className={LEAVE_THEME_BUTTON_CLASS}
+                    disabled={submissionState === "NO_APPROVER"}
+                    aria-describedby={submissionState === "NO_APPROVER" ? submissionNoticeId : undefined}
+                    onClick={() => setIsOpen(true)}
+                >
+                    <Plus data-icon="inline-start" /> ยื่นคำขอลา
+                </Button>
+            )}
             <LeaveRequestForm
                 open={isOpen}
                 onSuccess={handleSuccess}

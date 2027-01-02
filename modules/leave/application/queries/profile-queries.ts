@@ -14,6 +14,12 @@ import {
     type LeaveHistoryFilters,
     type LeaveHistoryMetadata,
 } from "@/modules/leave/application/queries/history-filters";
+import {
+    ACTIVE_LEAVE_APPROVER_USER_SELECT,
+    isUsableLeaveApprover,
+    resolveLeaveSubmissionState,
+    type LeaveSubmissionState,
+} from "@/modules/leave/domain/approver-eligibility";
 import { toLeaveRequestDays } from "@/modules/leave/domain/half-days";
 import { getCurrentLeaveYear } from "@/modules/leave/domain/quota-year";
 
@@ -42,6 +48,7 @@ export interface EmployeeLeaveProfileData {
     quotas: Awaited<ReturnType<typeof getEmployeeLeaveQuotaProjection>>;
     history: Array<ReturnType<typeof toLeaveRequestDays<EmployeeLeaveRequestWithAttachments>>>;
     metadata: LeaveHistoryMetadata;
+    submissionState: LeaveSubmissionState;
 }
 
 export interface EmployeeLeaveProfileQuery {
@@ -50,6 +57,29 @@ export interface EmployeeLeaveProfileQuery {
     limit: number;
     filters: LeaveHistoryFilters;
     buildAttachmentUrl?: LeaveAttachmentUrlBuilder;
+}
+
+/** Returns the state only: the approver and the failed part of the rule stay on the server. */
+async function getLeaveSubmissionState(employeeId: number): Promise<LeaveSubmissionState> {
+    const employee = await prisma.employee.findUnique({
+        where: { id: employeeId },
+        select: {
+            manager: {
+                select: {
+                    id: true,
+                    status: true,
+                    deletedAt: true,
+                    user: { select: ACTIVE_LEAVE_APPROVER_USER_SELECT },
+                },
+            },
+            // The same condition as `isManager` in findCurrentEmployeeProjection.
+            subordinates: { select: { id: true }, take: 1 },
+        },
+    });
+    return resolveLeaveSubmissionState({
+        hasUsableApprover: isUsableLeaveApprover(employeeId, employee?.manager),
+        isApprover: (employee?.subordinates.length ?? 0) > 0,
+    });
 }
 
 export async function getEmployeeLeaveProfile(
@@ -65,7 +95,7 @@ export async function getEmployeeLeaveProfile(
     };
     const quotas = await getEmployeeLeaveQuotaProjection(input.employeeId, getCurrentLeaveYear());
     const skip = (input.page - 1) * input.limit;
-    const [history, totalCount, availableYearRange] = await Promise.all([
+    const [history, totalCount, availableYearRange, submissionState] = await Promise.all([
         prisma.leaveRequest.findMany({
             where,
             skip,
@@ -79,6 +109,7 @@ export async function getEmployeeLeaveProfile(
             _min: { startDate: true },
             _max: { startDate: true },
         }),
+        getLeaveSubmissionState(input.employeeId),
     ]);
 
     return {
@@ -98,5 +129,6 @@ export async function getEmployeeLeaveProfile(
                 availableYearRange._max.startDate,
             ),
         },
+        submissionState,
     };
 }

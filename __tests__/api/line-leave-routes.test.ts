@@ -117,6 +117,7 @@ describe("LIFF Leave route adapters", () => {
             quotas: [],
             history: [],
             metadata: { ...EMPTY_METADATA, availableYears: [] },
+            submissionState: "READY",
         });
         mocks.getLeaveApprovalList.mockResolvedValue({
             pending: [],
@@ -131,6 +132,26 @@ describe("LIFF Leave route adapters", () => {
             },
         });
         mocks.processOutbox.mockResolvedValue(undefined);
+    });
+
+    it.each(["READY", "APPROVER_ONLY", "NO_APPROVER"])("returns the submission state %s and no other new field", async (submissionState) => {
+        mocks.getEmployeeLeaveProfile.mockResolvedValue({
+            quotas: [],
+            history: [],
+            metadata: { ...EMPTY_METADATA, availableYears: [] },
+            submissionState,
+            manager: { user: { email: "approver@thainhf.org" } },
+        });
+
+        const response = await getProfile(request("/api/line/leave/me"));
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+            quotas: [],
+            history: [],
+            metadata: { ...EMPTY_METADATA, availableYears: [] },
+            submissionState,
+        });
     });
 
     it("derives the employee profile scope from the LIFF session", async () => {

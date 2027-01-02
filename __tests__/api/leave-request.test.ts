@@ -489,9 +489,14 @@ describe("POST /api/leave/request", () => {
         });
 
         it.each([
-            ["inactive", { status: "INACTIVE" }],
-            ["deleted", { deletedAt: new Date("2030-01-01T00:00:00.000Z") }],
-        ])("rejects a %s manager even when its user account is active", async (_label, state) => {
+            ["inactive manager", { status: "INACTIVE" }],
+            ["deleted manager", { deletedAt: new Date("2030-01-01T00:00:00.000Z") }],
+            ["manager without an account", { user: null }],
+            ["manager with an inactive account", { user: { ...mockManager.user, isActive: false } }],
+            ["manager with a deleted account", { user: { ...mockManager.user, deletedAt: new Date("2030-01-01T00:00:00.000Z") } }],
+            ["manager with an unusable email", { user: { ...mockManager.user, email: "manager@temp.local" } }],
+            ["manager who is the employee", { id: mockEmployeeId }],
+        ])("rejects an approver who cannot act: %s", async (_label, state) => {
             (prisma.employee.findUnique as unknown as {
                 mockResolvedValue: (value: ReturnType<typeof buildEmployeeWithManager>) => void;
             }).mockResolvedValue({

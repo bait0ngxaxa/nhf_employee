@@ -65,3 +65,29 @@ export function isActiveLeaveApprover<T extends LeaveApproverState>(
         && isUsableLeaveEmail(approver.user.email),
     );
 }
+
+/**
+ * The one rule for "this employee can send a leave request to their approver":
+ * an approver is assigned, can act, and is not the employee.
+ */
+export function isUsableLeaveApprover<T extends LeaveApproverState & { id: number }>(
+    employeeId: number,
+    approver: T | null | undefined,
+): approver is T & { user: NonNullable<T["user"]> } {
+    return isActiveLeaveApprover(approver) && approver.id !== employeeId;
+}
+
+/**
+ * What the employee can do on their own leave page.
+ * `APPROVER_ONLY` is the normal state of an executive who approves the leave of
+ * others and has nobody above them, so it is not a warning.
+ */
+export type LeaveSubmissionState = "READY" | "APPROVER_ONLY" | "NO_APPROVER";
+
+export function resolveLeaveSubmissionState(input: {
+    hasUsableApprover: boolean;
+    isApprover: boolean;
+}): LeaveSubmissionState {
+    if (input.hasUsableApprover) return "READY";
+    return input.isApprover ? "APPROVER_ONLY" : "NO_APPROVER";
+}

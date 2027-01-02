@@ -51,12 +51,17 @@ vi.mock("@/components/ui/section-tabs", () => ({
                         {tab.label}
                     </button>
                 ))}
+            {tabs.find((tab) => tab.value === value)?.content}
         </div>
     ),
 }));
 
 vi.mock("./EmployeeLeaveDashboard", () => ({
-    EmployeeLeaveDashboard: () => <div data-testid="my-leave" />,
+    EmployeeLeaveDashboard: ({ onOpenApprovals }: { onOpenApprovals?: () => void }) => (
+        <div data-testid="my-leave">
+            {onOpenApprovals ? <button type="button" onClick={onOpenApprovals}>ไปหน้าอนุมัติการลา</button> : null}
+        </div>
+    ),
 }));
 
 vi.mock("./ManagerApprovalDashboard", () => ({
@@ -272,6 +277,20 @@ describe("LeaveManagementSection permissions", () => {
             "/dashboard/leave?leaveTab=reports",
             { scroll: false },
         );
+    });
+
+    it.each([true, false])("lets my-leave open the approvals tab only when it is available (%s)", (canApproveLeave) => {
+        mockDashboardUser({ role: "USER", canApproveLeave });
+
+        render(<LeaveManagementSection routeTab="my-leave" />);
+
+        const open = screen.queryByRole("button", { name: "ไปหน้าอนุมัติการลา" });
+        if (!canApproveLeave) {
+            expect(open).not.toBeInTheDocument();
+            return;
+        }
+        fireEvent.click(open as HTMLElement);
+        expect(navigationMocks.router.push).toHaveBeenCalledWith("/dashboard/leave?leaveTab=approvals", { scroll: false });
     });
 
     it("keeps a hidden route tab from exposing forbidden content", () => {

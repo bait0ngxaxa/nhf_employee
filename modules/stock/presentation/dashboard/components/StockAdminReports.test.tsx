@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { StockAdminReports } from "./StockAdminReports";
 import { apiGet } from "@/lib/client/api-client";
@@ -22,7 +22,14 @@ vi.mock("sonner", () => ({
 }));
 
 describe("StockAdminReports", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
     beforeEach(() => {
+        // The page first asks for the current year, which the expectations name as 2026.
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-06-15T05:00:00Z"));
         vi.clearAllMocks();
         vi.mocked(downloadXlsx).mockResolvedValue(undefined);
     });

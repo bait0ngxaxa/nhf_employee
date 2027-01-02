@@ -29,7 +29,7 @@ vi.mock("@/lib/db/prisma", () => ({
     prisma: {
         $transaction: vi.fn(),
         user: { findUnique: vi.fn() },
-        employee: { findUniqueOrThrow: vi.fn() },
+        employee: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn() },
         leaveQuota: {
             findFirst: vi.fn(),
             findMany: vi.fn(),
@@ -46,6 +46,13 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 const ORIGINAL_TIMEZONE = process.env.TZ;
+
+const USABLE_APPROVER = {
+    id: 200,
+    status: "ACTIVE",
+    deletedAt: null,
+    user: { id: 2, email: "approver@thainhf.org", isActive: true, deletedAt: null },
+};
 
 const MOCK_SESSION: ApiAuthSession = {
     user: {
@@ -81,6 +88,10 @@ describe("GET /api/leave/me", () => {
             }
             return callback;
         });
+        vi.mocked(prisma.employee.findUnique).mockResolvedValue({
+            manager: USABLE_APPROVER,
+            subordinates: [],
+        } as never);
         vi.mocked(prisma.employee.findUniqueOrThrow).mockResolvedValue({
             hireDate: new Date("2015-06-01T00:00:00.000Z"),
             createdAt: new Date("2026-12-01T00:00:00.000Z"),
@@ -145,6 +156,41 @@ describe("GET /api/leave/me", () => {
         }
         expect(prisma.leaveQuota.upsert).not.toHaveBeenCalled();
         expect(prisma.leaveQuota.update).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["READY", "a usable approver", USABLE_APPROVER, []],
+        ["READY", "a usable approver and a team", USABLE_APPROVER, [{ id: 300 }]],
+        ["NO_APPROVER", "no approver", null, []],
+        ["NO_APPROVER", "an approver without an account", { ...USABLE_APPROVER, user: null }, []],
+        ["NO_APPROVER", "themselves as approver", { ...USABLE_APPROVER, id: 100 }, []],
+        ["APPROVER_ONLY", "a team and no approver", null, [{ id: 300 }]],
+        ["APPROVER_ONLY", "a team and an approver who became inactive", { ...USABLE_APPROVER, status: "INACTIVE" }, [{ id: 300 }]],
+    ])("returns %s for an employee with %s and nothing about the approver", async (state, _case, manager, subordinates) => {
+        vi.mocked(prisma.employee.findUnique).mockResolvedValue({ manager, subordinates } as never);
+
+        const response = await getLeaveProfile(new Request("http://localhost/api/leave/me?page=1&limit=10"));
+        const body = await response.json();
+
+        expect(response.status).toBe(200);
+        expect(body.submissionState).toBe(state);
+        expect(Object.keys(body).sort()).toEqual(["history", "metadata", "quotas", "submissionState"]);
+        expect(JSON.stringify(body)).not.toContain(USABLE_APPROVER.user.email);
+        expect(prisma.employee.findUnique).toHaveBeenCalledTimes(1);
+        expect(prisma.employee.findUnique).toHaveBeenCalledWith({
+            where: { id: 100 },
+            select: {
+                manager: {
+                    select: {
+                        id: true,
+                        status: true,
+                        deletedAt: true,
+                        user: { select: { id: true, email: true, isActive: true, deletedAt: true } },
+                    },
+                },
+                subordinates: { select: { id: true }, take: 1 },
+            },
+        });
     });
 
     it("returns signed carry, effective entitlement, and remaining balance", async () => {
