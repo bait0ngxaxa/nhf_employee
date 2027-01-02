@@ -21,7 +21,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { createIdempotencyKey } from "@/lib/client/idempotency-key";
 import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { DASHBOARD_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { cn } from "@/lib/ui/utils";
@@ -40,9 +39,12 @@ import {
     type ITPresentationCapabilities,
 } from "../../contracts";
 import type { ITTicketType } from "@prisma/client";
+import { fetchWithConnectionMessage } from "./dashboard-fetch";
+import { isKeyboardFocusLost } from "./focus-recovery";
 import {
-    createITTicketCreationAttemptSignature,
+    prepareITTicketCreationAttempt,
     validateITTicketAttachmentSelection,
+    type ITTicketCreationAttempt,
     type SelectedITTicketAttachment,
 } from "./ticket-attachment-client";
 import {
@@ -54,11 +56,17 @@ import {
     readITRequesterError,
 } from "./ticket-presentation";
 import { ITTicketStatusBadge } from "../ITTicketBadges";
+import {
+    IT_TICKET_CREATION_RETRY_LABEL,
+    ITUnconfirmedTicketExitDialog,
+    ITUnconfirmedTicketNotice,
+} from "../ITUnconfirmedTicket";
+import { isSubmissionUnconfirmed } from "../unconfirmed-submission";
 import { IT_PAGE_BUTTON_CLASS, useITPagedList } from "../useITPagedList";
 
 async function fetchRequesterTickets(page: number, signal: AbortSignal): Promise<ITRequesterTicketList> {
     const query = new URLSearchParams({ page: String(page), limit: String(IT_TICKET_LIST_DEFAULT_LIMIT) });
-    const response = await fetch(`${API_ROUTES.itTickets.list}?${query}`, { signal });
+    const response = await fetchWithConnectionMessage(`${API_ROUTES.itTickets.list}?${query}`, { signal });
     const payload: unknown = await response.json().catch(() => null);
     if (!response.ok) throw new Error(readITRequesterError(payload, response.status, "list"));
     const parsed = parseITRequesterTicketList(payload);
@@ -106,7 +114,14 @@ export function ITTicketSelfService({
     const [createError, setCreateError] = useState<string | null>(null);
     const [createdMessage, setCreatedMessage] = useState<string | null>(null);
     const [creating, setCreating] = useState(false);
-    const attemptRef = useRef<{ readonly signature: string; readonly key: string } | null>(null);
+    /** May have been saved. It locks the form until a retry tells or the person leaves. */
+    const [unconfirmedAttempt, setUnconfirmedAttempt] = useState<ITTicketCreationAttempt | null>(null);
+    const [exitQuestionOpen, setExitQuestionOpen] = useState(false);
+    const unconfirmed = unconfirmedAttempt !== null;
+    const locked = creating || unconfirmed;
+    const attemptRef = useRef<ITTicketCreationAttempt | null>(null);
+    const submitRef = useRef<HTMLButtonElement>(null);
+    const wasCreatingRef = useRef(false);
     const createInFlightRef = useRef(false);
     const selectedAttachmentsRef = useRef<SelectedITTicketAttachment[]>([]);
 
@@ -121,6 +136,40 @@ export function ITTicketSelfService({
         }
     }, []);
 
+    // The fields and the button are disabled while sending, so they drop the focus.
+    useEffect(() => {
+        const settled = wasCreatingRef.current && !creating;
+        wasCreatingRef.current = creating;
+        if (settled && isKeyboardFocusLost()) submitRef.current?.focus();
+    }, [creating]);
+
+    const clearForm = (): void => {
+        attemptRef.current = null;
+        setUnconfirmedAttempt(null);
+        setCreateError(null);
+        setTitle("");
+        setDescription("");
+        setTicketType("INCIDENT");
+        for (const attachment of selectedAttachmentsRef.current) {
+            URL.revokeObjectURL(attachment.previewUrl);
+        }
+        updateSelectedAttachments([]);
+    };
+
+    /** A normal draft waits behind the closed dialog. An unconfirmed attempt must not. */
+    const requestClose = (): void => {
+        if (createInFlightRef.current) return;
+        if (unconfirmed) setExitQuestionOpen(true);
+        else setDialogOpen(false);
+    };
+
+    const leaveUnconfirmedForm = (): void => {
+        clearForm();
+        setExitQuestionOpen(false);
+        setDialogOpen(false);
+        loadPage(1);
+    };
+
     const { anchorRef, goToPage } = usePaginationScrollAnchor<HTMLElement>({
         currentPage: page,
         totalPages: pagination?.totalPages ?? 1,
@@ -131,7 +180,7 @@ export function ITTicketSelfService({
         const input = event.currentTarget;
         const incoming = Array.from(input.files ?? []);
         input.value = "";
-        if (incoming.length === 0) return;
+        if (locked || incoming.length === 0) return;
 
         const error = validateITTicketAttachmentSelection(
             selectedAttachmentsRef.current.map((attachment) => attachment.file),
@@ -150,6 +199,7 @@ export function ITTicketSelfService({
     };
 
     const removeAttachment = (previewUrl: string): void => {
+        if (locked) return;
         const current = selectedAttachmentsRef.current;
         const removed = current.find((attachment) => attachment.previewUrl === previewUrl);
         if (removed) URL.revokeObjectURL(removed.previewUrl);
@@ -166,7 +216,7 @@ export function ITTicketSelfService({
             title: title.trim(),
             description: description.trim(),
         };
-        if (!payload.title || !payload.description) {
+        if (!unconfirmed && (!payload.title || !payload.description)) {
             setCreateError("กรุณากรอกหัวข้อและรายละเอียดให้ครบถ้วน");
             return;
         }
@@ -175,42 +225,53 @@ export function ITTicketSelfService({
         setCreating(true);
         setCreateError(null);
         setCreatedMessage(null);
-        const selectedFiles = selectedAttachmentsRef.current.map((attachment) => attachment.file);
         try {
-            let signature: string;
-            try {
-                signature = await createITTicketCreationAttemptSignature(payload, selectedFiles);
-            } catch {
-                setCreateError("อ่านรูปภาพที่เลือกไม่ได้ กรุณาเลือกรูปภาพอีกครั้ง");
-                return;
-            }
-
-            let attempt = attemptRef.current;
-            if (attempt === null || attempt.signature !== signature) {
-                attempt = { signature, key: createIdempotencyKey() };
+            let attempt = unconfirmedAttempt;
+            if (attempt === null) {
+                const files = selectedAttachmentsRef.current.map((attachment) => attachment.file);
+                try {
+                    attempt = await prepareITTicketCreationAttempt(payload, files, attemptRef.current);
+                } catch {
+                    setCreateError("อ่านรูปภาพที่เลือกไม่ได้ กรุณาเลือกรูปภาพอีกครั้ง");
+                    return;
+                }
                 attemptRef.current = attempt;
             }
+            await sendAttempt(attempt);
+        } finally {
+            createInFlightRef.current = false;
+            setCreating(false);
+        }
+    };
 
+    const sendAttempt = async (attempt: ITTicketCreationAttempt): Promise<void> => {
+        const { input, files } = attempt;
+        /** Stays unknown when no answer arrives or a success answer cannot be read. */
+        let refusedStatus: number | undefined;
+        try {
             let body: BodyInit;
             const headers: Record<string, string> = { "Idempotency-Key": attempt.key };
-            if (selectedFiles.length === 0) {
+            if (files.length === 0) {
                 headers["Content-Type"] = "application/json";
-                body = JSON.stringify(payload);
+                body = JSON.stringify(input);
             } else {
                 const formData = new FormData();
-                formData.set("type", payload.type);
-                formData.set("title", payload.title);
-                formData.set("description", payload.description);
-                for (const file of selectedFiles) formData.append("attachments", file, file.name);
+                formData.set("type", input.type);
+                formData.set("title", input.title);
+                formData.set("description", input.description);
+                for (const file of files) formData.append("attachments", file, file.name);
                 body = formData;
             }
-            const response = await fetch(API_ROUTES.itTickets.list, withAuthMutationHeaders({
+            const response = await fetchWithConnectionMessage(API_ROUTES.itTickets.list, withAuthMutationHeaders({
                 method: "POST",
                 headers,
                 body,
             }));
             const responseBody: unknown = await response.json().catch(() => null);
-            if (!response.ok) throw new Error(readITRequesterError(responseBody, response.status, "create"));
+            if (!response.ok) {
+                refusedStatus = response.status;
+                throw new Error(readITRequesterError(responseBody, response.status, "create"));
+            }
             const createdTicket = isITTicketResponseRecord(responseBody) && responseBody.success === true
                 ? parseITRequesterTicket(responseBody.ticket)
                 : null;
@@ -218,24 +279,15 @@ export function ITTicketSelfService({
                 throw new Error("ระบบตอบกลับข้อมูลไม่ครบถ้วน กรุณาลองส่งรายการเดิมอีกครั้ง");
             }
 
-            attemptRef.current = null;
-            setTitle("");
-            setDescription("");
-            setTicketType("INCIDENT");
-            for (const attachment of selectedAttachmentsRef.current) {
-                URL.revokeObjectURL(attachment.previewUrl);
-            }
-            updateSelectedAttachments([]);
+            clearForm();
             setDialogOpen(false);
             setCreatedMessage(`ส่งคำขอ #${createdTicket.id} เรียบร้อยแล้ว`);
             loadPage(1);
         } catch (error) {
+            setUnconfirmedAttempt(isSubmissionUnconfirmed({ status: refusedStatus, retry: unconfirmed }) ? attempt : null);
             setCreateError(error instanceof Error
                 ? error.message
                 : "ไม่สามารถส่งคำขอได้ กรุณาลองอีกครั้ง");
-        } finally {
-            createInFlightRef.current = false;
-            setCreating(false);
         }
     };
 
@@ -394,9 +446,18 @@ export function ITTicketSelfService({
             </div>
 
             <Dialog open={dialogOpen} onOpenChange={(open) => {
-                if (!creating) setDialogOpen(open);
+                if (!open) requestClose();
             }}>
-                <DialogContent className="sm:max-w-2xl" showCloseButton={!creating}>
+                <DialogContent
+                    className="sm:max-w-2xl"
+                    showCloseButton={!creating}
+                    onPointerDownOutside={(event) => {
+                        if (!unconfirmed) return;
+                        // Ask after this press, which would otherwise take the focus from the question.
+                        event.preventDefault();
+                        window.setTimeout(requestClose, 0);
+                    }}
+                >
                     <DialogHeader>
                         <DialogTitle>แจ้งปัญหา / ขอความช่วยเหลือ</DialogTitle>
                         <DialogDescription>
@@ -410,12 +471,13 @@ export function ITTicketSelfService({
                                 <select
                                     id="it-ticket-type"
                                     value={ticketType}
+                                    disabled={locked}
                                     onChange={(event) => {
                                         if (isITTicketType(event.target.value)) {
                                             setTicketType(event.target.value);
                                         }
                                     }}
-                                    className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-content-body outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                    className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm text-content-body outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                     {IT_TICKET_TYPE_OPTIONS.map((option) => (
                                         <option key={option.value} value={option.value}>{option.label}</option>
@@ -430,6 +492,7 @@ export function ITTicketSelfService({
                                     required
                                     maxLength={IT_TICKET_TITLE_MAX_LENGTH}
                                     value={title}
+                                    disabled={locked}
                                     onChange={(event) => setTitle(event.target.value)}
                                     placeholder="สรุปปัญหาหรือสิ่งที่ต้องการ"
                                     aria-describedby="it-ticket-title-count"
@@ -446,6 +509,7 @@ export function ITTicketSelfService({
                                     maxLength={IT_TICKET_DESCRIPTION_MAX_LENGTH}
                                     rows={6}
                                     value={description}
+                                    disabled={locked}
                                     onChange={(event) => setDescription(event.target.value)}
                                     placeholder="อธิบายสิ่งที่เกิดขึ้นหรือความช่วยเหลือที่ต้องการ"
                                     aria-describedby="it-ticket-description-count"
@@ -467,7 +531,7 @@ export function ITTicketSelfService({
                                     type="file"
                                     accept={IT_TICKET_ATTACHMENT_ACCEPTED_TYPES.join(",")}
                                     multiple
-                                    disabled={creating || selectedAttachments.length >= IT_TICKET_ATTACHMENT_MAX_FILES}
+                                    disabled={locked || selectedAttachments.length >= IT_TICKET_ATTACHMENT_MAX_FILES}
                                     onChange={handleAttachmentSelection}
                                     aria-describedby="it-ticket-attachment-limits"
                                     className="h-auto min-h-11 cursor-pointer py-2 file:mr-3 file:min-h-8 file:rounded-md file:border-0 file:bg-surface-subtle file:px-3 file:text-sm file:font-medium file:text-content-heading"
@@ -478,7 +542,7 @@ export function ITTicketSelfService({
                                             <li key={attachment.previewUrl} className="min-w-0 space-y-2 rounded-lg border border-border-neutral p-2">
                                                 <img src={attachment.previewUrl} alt={`ตัวอย่างรูป ${attachment.file.name}`} loading="lazy" className="aspect-[4/3] max-h-40 w-full rounded-md bg-surface-subtle object-contain" />
                                                 <p className="break-words text-xs leading-5 text-content-secondary">{attachment.file.name}</p>
-                                                <Button type="button" variant="outline" size="sm" disabled={creating} onClick={() => removeAttachment(attachment.previewUrl)}>
+                                                <Button type="button" variant="outline" size="sm" disabled={locked} onClick={() => removeAttachment(attachment.previewUrl)}>
                                                     <X aria-hidden="true" className="size-4" />
                                                     นำรูปออก
                                                 </Button>
@@ -487,17 +551,30 @@ export function ITTicketSelfService({
                                     </ul>
                                 ) : null}
                             </div>
-                            {createError ? <p role="alert" className="text-sm font-medium text-rose-700 dark:text-rose-300">{createError}</p> : null}
+                            {createError && !unconfirmed ? <p role="alert" className="text-sm font-medium text-rose-700 dark:text-rose-300">{createError}</p> : null}
                         </div>
+                        {unconfirmed ? (
+                            <div className="mt-4 shrink-0">
+                                <ITUnconfirmedTicketNotice error={createError} />
+                            </div>
+                        ) : null}
                         <DialogFooter className="mt-4 shrink-0 border-t border-border-neutral pt-4">
-                            <Button type="button" variant="outline" disabled={creating} onClick={() => setDialogOpen(false)}>
+                            <Button type="button" variant="outline" disabled={creating} onClick={requestClose}>
                                 ยกเลิก
                             </Button>
-                            <Button type="submit" disabled={creating} aria-busy={creating}>
-                                {creating ? "กำลังส่ง…" : "ส่งคำขอ"}
+                            <Button ref={submitRef} type="submit" disabled={creating} aria-busy={creating}>
+                                {creating ? "กำลังส่ง…" : unconfirmed ? IT_TICKET_CREATION_RETRY_LABEL : "ส่งคำขอ"}
                             </Button>
                         </DialogFooter>
                     </form>
+                    {/* Inside the content, so that a press on the question does not close the form. */}
+                    <ITUnconfirmedTicketExitDialog
+                        open={exitQuestionOpen}
+                        canReadOwnTickets={capabilities.canReadOwnTickets}
+                        fallbackFocusRef={submitRef}
+                        onOpenChange={setExitQuestionOpen}
+                        onLeave={leaveUnconfirmedForm}
+                    />
                 </DialogContent>
             </Dialog>
         </section>

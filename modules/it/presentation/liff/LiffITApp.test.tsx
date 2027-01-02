@@ -379,10 +379,9 @@ describe("LiffITApp requester experience", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอ" }));
         expect(await screen.findByRole("alert")).toHaveTextContent("ระบบ Ticket ขัดข้องชั่วคราว");
-        fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอ" }));
+        fireEvent.click(screen.getByRole("button", { name: "ส่งคำขอเดิมอีกครั้ง" }));
 
-        const successMessage = await screen.findByRole("status");
-        expect(successMessage).toHaveTextContent("ส่งคำขอ #73 เรียบร้อยแล้ว");
+        expect(await screen.findByText("ส่งคำขอ #73 เรียบร้อยแล้ว")).toBeInTheDocument();
         expect(mocks.createTicket).toHaveBeenCalledTimes(2);
         expect(mocks.createTicket.mock.calls[0]?.[2]).toBe("create-key-1");
         expect(mocks.createTicket.mock.calls[1]?.[2]).toBe("create-key-1");
@@ -408,12 +407,12 @@ describe("LiffITApp requester experience", () => {
         expect(mocks.createTicket.mock.calls[0]?.[2]).toMatch(/^idem_\d+_[a-z0-9]+$/);
     });
 
-    it("creates a new idempotency attempt when the logical create payload changes", async () => {
+    it("creates a new idempotency attempt when the payload changes after a refusal", async () => {
         let keyIndex = 0;
         vi.stubGlobal("crypto", { randomUUID: () => `changed-key-${++keyIndex}` } as unknown as Crypto);
         mocks.createTicket
-            .mockRejectedValueOnce(new LiffApiError("ลองใหม่", 503))
-            .mockRejectedValueOnce(new LiffApiError("ลองใหม่", 503));
+            .mockRejectedValueOnce(new LiffApiError("ข้อมูลไม่ถูกต้อง", 400))
+            .mockRejectedValueOnce(new LiffApiError("ข้อมูลไม่ถูกต้อง", 400));
         render(<LiffITApp />);
         await openCreateForm();
         fillCreateForm("หัวข้อเดิม");
@@ -429,13 +428,13 @@ describe("LiffITApp requester experience", () => {
         expect(mocks.createTicket.mock.calls[1]?.[2]).toBe("changed-key-2");
     });
 
-    it("previews creation evidence, reuses the key on retry, and changes it when the file changes", async () => {
+    it("previews creation evidence, reuses the key after a refusal, and changes it when the file changes", async () => {
         let keyIndex = 0;
         vi.stubGlobal("crypto", {
             randomUUID: () => `file-key-${++keyIndex}`,
             subtle: { digest: digestSelectedFile },
         } as unknown as Crypto);
-        mocks.createTicket.mockRejectedValue(new LiffApiError("ลองส่งรายการเดิมอีกครั้ง", 503));
+        mocks.createTicket.mockRejectedValue(new LiffApiError("ลองส่งรายการเดิมอีกครั้ง", 400));
         render(<LiffITApp />);
         await openCreateForm();
         fillCreateForm();
@@ -489,6 +488,119 @@ describe("LiffITApp requester experience", () => {
         expect(await screen.findByRole("heading", { name: "ขอความช่วยเหลือเรื่องระบบ" })).toBeInTheDocument();
         expect(screen.getByRole("link", { name: "เปิดรายละเอียดและการสนทนา" })).toHaveAttribute("href", "/liff/it/91");
         expect(mocks.fetchTickets).toHaveBeenCalledTimes(1);
+    });
+
+    describe("while the result of a new Ticket is unknown", () => {
+        const RETRY = "ส่งคำขอเดิมอีกครั้ง";
+        const NOTICE = 'ยังไม่รู้ว่าคำขอนี้ส่งสำเร็จหรือไม่ กรุณากด "ส่งคำขอเดิมอีกครั้ง" เพื่อยืนยันผล ระบบจะไม่สร้างคำขอซ้ำ';
+        const QUESTION = "ยังไม่รู้ผลการส่งคำขอ";
+        const FILE = new File(["image"], "หลักฐาน.png", { type: "image/png" });
+        const INPUT = { type: "SERVICE_REQUEST", title: "ขอความช่วยเหลือเรื่องระบบ", description: "โปรดช่วยตรวจสอบการใช้งาน" };
+        const failure = (status: number | undefined, recovered = false): LiffApiError =>
+            new LiffApiError(`ล้มเหลว ${status}`, status, undefined, recovered ? { recovered: true, replayed: false } : undefined);
+        const press = async (name: string): Promise<void> => {
+            await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+        };
+        const fields = (): HTMLElement[] => [
+            screen.getByRole("combobox", { name: "ประเภทคำขอ" }),
+            screen.getByRole("textbox", { name: "หัวข้อ" }),
+            screen.getByRole("textbox", { name: "รายละเอียด" }),
+            screen.getByLabelText(/รูปภาพประกอบ/),
+        ];
+        async function send(answer: LiffApiError): Promise<void> {
+            mocks.createTicket.mockRejectedValueOnce(answer);
+            render(<LiffITApp />);
+            await openCreateForm();
+            fillCreateForm();
+            fireEvent.change(screen.getByLabelText(/รูปภาพประกอบ/), { target: { files: [FILE] } });
+            await press("ส่งคำขอ");
+            await screen.findByRole("alert");
+        }
+
+        beforeEach(() => {
+            mocks.createTicket.mockReset();
+            mocks.createTicket.mockResolvedValue(TICKET);
+            let key = 0;
+            vi.stubGlobal("crypto", { randomUUID: () => `key-${++key}`, subtle: { digest: vi.fn(digestSelectedFile) } } as unknown as Crypto);
+        });
+
+        it.each([undefined, 500, 503, 409])("locks the form after %s and sends the same attempt again", async (status) => {
+            await send(failure(status));
+            expect(screen.getByText(NOTICE)).toBeInTheDocument();
+            for (const field of fields()) expect(field).toBeDisabled();
+            expect(screen.getByRole("button", { name: "นำรูปออก" })).toBeDisabled();
+            vi.mocked(crypto.subtle.digest).mockRejectedValue(new Error("unreadable"));
+            await press(RETRY);
+            expect(mocks.createTicket.mock.calls).toEqual([[INPUT, [FILE], "key-1"], [INPUT, [FILE], "key-1"]]);
+            expect(screen.getByRole("status")).toHaveTextContent("ส่งคำขอ #42 เรียบร้อยแล้ว");
+            await openCreateForm();
+            for (const field of fields()) expect(field).toBeEnabled();
+            expect(screen.getByRole("textbox", { name: "หัวข้อ" })).toHaveValue("");
+        });
+
+        it.each([["401", failure(401)], ["401 after LINE connected again", failure(401, true)], ["403", failure(403)], ["429", failure(429)]])(
+            "stays locked when a retry gets %s",
+            async (_name, answer) => {
+                await send(failure(undefined));
+                mocks.createTicket.mockRejectedValueOnce(answer);
+                await press(RETRY);
+                expect(screen.getByText(NOTICE)).toBeInTheDocument();
+                for (const field of fields()) expect(field).toBeDisabled();
+                await press(RETRY);
+                expect(new Set(mocks.createTicket.mock.calls.map((call) => call[2]))).toEqual(new Set(["key-1"]));
+                expect(mocks.createTicket).toHaveBeenCalledTimes(3);
+            },
+        );
+
+        it.each([["400", failure(400)], ["401", failure(401)], ["401 after LINE connected again", failure(401, true)], ["403", failure(403)], ["429", failure(429)]])(
+            "unlocks after %s on a first attempt",
+            async (_name, answer) => {
+                await send(answer);
+                expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+                for (const field of fields()) expect(field).toBeEnabled();
+                expect(screen.getByRole("button", { name: "ส่งคำขอ" })).toBeEnabled();
+            },
+        );
+
+        it("asks only the new question and keeps the locked form", async () => {
+            await send(failure(undefined));
+            await press("กลับรายการคำขอ");
+            const question = screen.getByRole("alertdialog", { name: QUESTION });
+            expect(screen.getAllByRole("alertdialog")).toHaveLength(1);
+            expect(question).toHaveTextContent("คำขออาจถูกส่งแล้ว กรุณาดูในรายการคำขอก่อนแจ้งเรื่องเดิมอีกครั้ง");
+            await press("กลับไปยืนยันผล");
+            expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+            expect(screen.getByText(NOTICE)).toBeInTheDocument();
+            expect(screen.getByRole("textbox", { name: "หัวข้อ" })).toHaveValue(INPUT.title);
+            await press(RETRY);
+            expect(mocks.createTicket.mock.calls[1]).toEqual(mocks.createTicket.mock.calls[0]);
+        });
+
+        it("forgets the attempt and loads page 1 after leaving from another page", async () => {
+            mocks.fetchTickets.mockImplementation(async (page: number) => ({
+                ...LIST, pagination: { page, limit: 10, total: 11, totalPages: 2 },
+            }));
+            mocks.createTicket.mockRejectedValueOnce(failure(undefined));
+            render(<LiffITApp />);
+            await screen.findByRole("heading", { name: TICKET.title });
+            fireEvent.click(screen.getByRole("button", { name: "ถัดไป" }));
+            await screen.findByText("หน้า 2 จาก 2");
+            await openCreateForm();
+            fillCreateForm();
+            await press("ส่งคำขอ");
+            await press("กลับรายการคำขอ");
+            await press("ออกจากแบบฟอร์ม");
+            expect(mocks.fetchTickets).toHaveBeenLastCalledWith(1, expect.any(AbortSignal));
+            expect(screen.getByText("หน้า 1 จาก 2")).toBeInTheDocument();
+            await waitFor(() => expect(screen.getByRole("heading", { name: "รายการคำขอ" })).toHaveFocus());
+
+            await openCreateForm();
+            expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+            expect(screen.getByRole("textbox", { name: "หัวข้อ" })).toHaveValue("");
+            fillCreateForm();
+            await press("ส่งคำขอ");
+            expect(mocks.createTicket.mock.calls.map((call) => call[2])).toEqual(["key-1", "key-2"]);
+        });
     });
 
     it("does not process Ticket creation state or revoke previews again after unmount", async () => {
@@ -678,6 +790,37 @@ describe("LiffITApp requester experience", () => {
             expect(screen.queryByRole("heading", { name: TICKET.title })).not.toBeInTheDocument();
             expect(screen.queryByRole("textbox", { name: "ตอบกลับ" })).not.toBeInTheDocument();
             expect(mocks.postComment).toHaveBeenCalledTimes(1);
+        },
+    );
+
+    it.each([401, 403, 404, 409] as const)(
+        "keeps the retry of an unknown message when the refresh gets %s, without the stale Ticket",
+        async (status) => {
+            mocks.fetchTicket
+                .mockResolvedValueOnce(TICKET_DETAIL)
+                .mockRejectedValueOnce(new LiffApiError(`ตรวจสอบสถานะไม่ได้ (${status})`, status));
+            mocks.postComment.mockRejectedValueOnce(new LiffApiError("Ticket มีการเปลี่ยนแปลง", 409))
+                .mockResolvedValueOnce({
+                    comment: {
+                        id: "requester-note", createdAt: "2026-09-26T04:00:00.000Z", authorDisplayName: "พนักงาน",
+                        authorSide: "REQUESTER", body: "ขออัปเดต", attachments: [],
+                    },
+                    replayed: true,
+                });
+            render(<LiffITApp ticketId="42" />);
+            fireEvent.change(await screen.findByRole("textbox", { name: "ตอบกลับ" }), { target: { value: "ขออัปเดต" } });
+            fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความ" }));
+            fireEvent.click(await screen.findByRole("button", { name: "โหลดสถานะคำขอล่าสุด" }));
+
+            expect(await screen.findByText(`ตรวจสอบสถานะไม่ได้ (${status})`)).toBeInTheDocument();
+            expect(screen.queryByRole("heading", { name: TICKET.title })).not.toBeInTheDocument();
+            expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+            expect(screen.getByText(/ยังไม่รู้ว่าข้อความนี้ส่งสำเร็จหรือไม่/)).toBeInTheDocument();
+            fireEvent.click(screen.getByRole("button", { name: "ส่งข้อความเดิมอีกครั้ง" }));
+
+            expect(await screen.findByText("ข้อความนี้ส่งเรียบร้อยแล้ว")).toBeInTheDocument();
+            expect(await screen.findByRole("heading", { name: TICKET.title })).toBeInTheDocument();
+            expect(mocks.postComment.mock.calls[1]).toEqual(mocks.postComment.mock.calls[0]);
         },
     );
 

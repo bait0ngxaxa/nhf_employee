@@ -299,7 +299,7 @@ Buttons should feel direct, calm, and dependable: one clear action, medium-weigh
 ### Dialogs & Sheets
 
 - **Focus on close:** The shared `DialogContent`, `SheetContent` and `AlertDialogContent` give the keyboard focus back to the control that opened them, without scrolling. A dialog inside a dialog returns to the outer one, and a dialog opened from a menu returns to the button of the menu. Do not add code for this in a feature.
-- **When the control disappears:** If the action of a dialog can remove the control that opened it, such as the row of a decided request, pass `fallbackFocusRef` to `DialogContent` with a place that stays. Use `onCloseAutoFocus` with `preventDefault` only when the focus must always go somewhere else.
+- **When the control disappears:** If the action of a dialog can remove the control that opened it, such as the row of a decided request, pass `fallbackFocusRef` to `DialogContent` or `AlertDialogContent` with a place that stays. Use `onCloseAutoFocus` with `preventDefault` only when the focus must always go somewhere else.
 - **Focus on open:** Radix starts on the first control. If that control deletes or decides something, start on the title instead (`tabIndex={-1}` and `onOpenAutoFocus`). Do not start on a text field that the user did not ask for: it opens the keyboard of a phone.
 
 ### Section Tabs

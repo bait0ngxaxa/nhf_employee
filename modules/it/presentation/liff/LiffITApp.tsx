@@ -4,6 +4,7 @@
 
 import { WorkspaceHeading } from "@/components/ui/workspace-heading";
 import {
+    useCallback,
     useEffect,
     useRef,
     useState,
@@ -37,7 +38,6 @@ import type { ITTicketType } from "@prisma/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { createIdempotencyKey } from "@/lib/client/idempotency-key";
 import { usePaginationScrollAnchor } from "@/hooks/usePaginationScrollAnchor";
 import { LIFF_SCROLL_ANCHOR_CLASS } from "@/lib/ui/scroll-anchor";
 import { cn } from "@/lib/ui/utils";
@@ -66,13 +66,21 @@ import {
 import { LiffITConversation } from "./LiffITConversation";
 import { ITTicketActivity } from "../ITTicketActivity";
 import { ITTicketInitialAttachments } from "../dashboard/ITTicketInitialAttachments";
+import { isKeyboardFocusLost } from "../dashboard/focus-recovery";
 import {
-    createITTicketCreationAttemptSignature,
+    prepareITTicketCreationAttempt,
     validateITTicketAttachmentSelection,
+    type ITTicketCreationAttempt,
     type SelectedITTicketAttachment,
 } from "../dashboard/ticket-attachment-client";
 import { formatITTicketDate } from "../dashboard/ticket-presentation";
 import { ITTicketStatusBadge } from "../ITTicketBadges";
+import {
+    IT_TICKET_CREATION_RETRY_LABEL,
+    ITUnconfirmedTicketExitDialog,
+    ITUnconfirmedTicketNotice,
+} from "../ITUnconfirmedTicket";
+import { isSubmissionUnconfirmed } from "../unconfirmed-submission";
 import { IT_PAGE_BUTTON_CLASS, useITPagedList } from "../useITPagedList";
 
 type TicketState =
@@ -82,7 +90,12 @@ type TicketState =
         readonly loadedAtMs: number;
         readonly refreshError?: string;
     }
-    | { readonly kind: "error"; readonly message: string };
+    | {
+        readonly kind: "error";
+        readonly message: string;
+        /** Keeps a message with an unknown result on the screen; the Ticket itself is not shown. */
+        readonly unresolvedTicket: ITRequesterTicketDetail | null;
+    };
 
 function getErrorMessage(error: unknown, fallback: string): string {
     return error instanceof LiffApiError ? error.message : fallback;
@@ -124,7 +137,13 @@ function LiffITTicketList(): ReactElement {
     const [createError, setCreateError] = useState<string | null>(null);
     const [createdTicket, setCreatedTicket] = useState<ITRequesterTicket | null>(null);
     const [submitting, setSubmitting] = useState(false);
-    const createAttemptRef = useRef<{ readonly signature: string; readonly key: string } | null>(null);
+    /** May have been saved. It locks the form until a retry tells or the person leaves. */
+    const [unconfirmedAttempt, setUnconfirmedAttempt] = useState<ITTicketCreationAttempt | null>(null);
+    const unconfirmed = unconfirmedAttempt !== null;
+    const locked = submitting || unconfirmed;
+    const createAttemptRef = useRef<ITTicketCreationAttempt | null>(null);
+    const submitRef = useRef<HTMLButtonElement>(null);
+    const wasSubmittingRef = useRef(false);
     const createInFlightRef = useRef(false);
     const selectedAttachmentsRef = useRef<SelectedITTicketAttachment[]>([]);
     const pendingAttachmentRevocationsRef = useRef(new Set<string>());
@@ -158,6 +177,13 @@ function LiffITTicketList(): ReactElement {
         };
     }, []);
 
+    // The fields and the button are disabled while sending, so they drop the focus.
+    useEffect(() => {
+        const settled = wasSubmittingRef.current && !submitting;
+        wasSubmittingRef.current = submitting;
+        if (settled && isKeyboardFocusLost()) submitRef.current?.focus();
+    }, [submitting]);
+
     const isCreateFormDirty = ticketType !== "INCIDENT"
         || title.trim().length > 0
         || description.trim().length > 0
@@ -165,6 +191,7 @@ function LiffITTicketList(): ReactElement {
 
     const resetCreateDraft = (): void => {
         createAttemptRef.current = null;
+        setUnconfirmedAttempt(null);
         setTicketType("INCIDENT");
         setTitle("");
         setDescription("");
@@ -182,9 +209,14 @@ function LiffITTicketList(): ReactElement {
         setCreating(false);
     };
 
+    const leaveUnconfirmedForm = (): void => {
+        closeCreateForm();
+        loadPage(1);
+    };
+
     const requestCreateFormExit = (): void => {
         if (createInFlightRef.current) return;
-        if (isCreateFormDirty) {
+        if (unconfirmed || isCreateFormDirty) {
             setDiscardConfirmOpen(true);
             return;
         }
@@ -212,7 +244,7 @@ function LiffITTicketList(): ReactElement {
         const input = event.currentTarget;
         const incoming = Array.from(input.files ?? []);
         input.value = "";
-        if (incoming.length === 0) return;
+        if (locked || incoming.length === 0) return;
 
         const validationError = validateITTicketAttachmentSelection(
             selectedAttachmentsRef.current.map((attachment) => attachment.file),
@@ -231,6 +263,7 @@ function LiffITTicketList(): ReactElement {
     };
 
     const removeAttachment = (previewUrl: string): void => {
+        if (locked) return;
         const current = selectedAttachmentsRef.current;
         const removed = current.find((attachment) => attachment.previewUrl === previewUrl);
         if (removed) pendingAttachmentRevocationsRef.current.add(removed.previewUrl);
@@ -243,7 +276,7 @@ function LiffITTicketList(): ReactElement {
         if (createInFlightRef.current) return;
 
         const payload = currentPayload();
-        if (!payload.title || !payload.description) {
+        if (!unconfirmed && (!payload.title || !payload.description)) {
             setCreateError("กรุณากรอกหัวข้อและรายละเอียดให้ครบถ้วน");
             return;
         }
@@ -251,29 +284,30 @@ function LiffITTicketList(): ReactElement {
         createInFlightRef.current = true;
         setSubmitting(true);
         setCreateError(null);
-        const selectedFiles = selectedAttachmentsRef.current.map((attachment) => attachment.file);
         try {
-            let signature: string;
-            try {
-                signature = await createITTicketCreationAttemptSignature(payload, selectedFiles);
-            } catch {
-                if (mountedRef.current) setCreateError("อ่านรูปภาพที่เลือกไม่ได้ กรุณาเลือกรูปภาพอีกครั้ง");
-                return;
-            }
-            if (!mountedRef.current) return;
-            let attempt = createAttemptRef.current;
-            if (attempt === null || attempt.signature !== signature) {
-                attempt = { signature, key: createIdempotencyKey() };
+            let attempt = unconfirmedAttempt;
+            if (attempt === null) {
+                const files = selectedAttachmentsRef.current.map((attachment) => attachment.file);
+                try {
+                    attempt = await prepareITTicketCreationAttempt(payload, files, createAttemptRef.current);
+                } catch {
+                    if (mountedRef.current) setCreateError("อ่านรูปภาพที่เลือกไม่ได้ กรุณาเลือกรูปภาพอีกครั้ง");
+                    return;
+                }
+                if (!mountedRef.current) return;
                 createAttemptRef.current = attempt;
             }
+            await sendAttempt(attempt);
+        } finally {
+            createInFlightRef.current = false;
+            if (mountedRef.current) setSubmitting(false);
+        }
+    };
 
-            const created = await createLiffITTicket(
-                payload,
-                selectedFiles,
-                attempt.key,
-            );
+    const sendAttempt = async (attempt: ITTicketCreationAttempt): Promise<void> => {
+        try {
+            const created = await createLiffITTicket(attempt.input, attempt.files, attempt.key);
             if (!mountedRef.current) return;
-            createAttemptRef.current = null;
             resetCreateDraft();
             setCreating(false);
             setCreatedTicket(created);
@@ -298,12 +332,10 @@ function LiffITTicketList(): ReactElement {
                 loadPage(1);
             }
         } catch (error) {
-            if (mountedRef.current) {
-                setCreateError(getErrorMessage(error, "ไม่สามารถส่งคำขอได้ กรุณาลองอีกครั้ง"));
-            }
-        } finally {
-            createInFlightRef.current = false;
-            if (mountedRef.current) setSubmitting(false);
+            if (!mountedRef.current) return;
+            const status = error instanceof LiffApiError ? error.status : undefined;
+            setUnconfirmedAttempt(isSubmissionUnconfirmed({ status, retry: unconfirmed }) ? attempt : null);
+            setCreateError(getErrorMessage(error, "ไม่สามารถส่งคำขอได้ กรุณาลองอีกครั้ง"));
         }
     };
 
@@ -349,7 +381,7 @@ function LiffITTicketList(): ReactElement {
                                     setTicketType(nextType);
                                     setCreateError(null);
                                 }}
-                                disabled={submitting}
+                                disabled={locked}
                                 className="min-h-12 w-full rounded-md border border-input bg-background px-3 py-2 text-base text-content-body focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
                             >
                                 {IT_TICKET_TYPE_OPTIONS.map((option) => (
@@ -370,7 +402,7 @@ function LiffITTicketList(): ReactElement {
                                 }}
                                 maxLength={IT_TICKET_TITLE_MAX_LENGTH}
                                 required
-                                disabled={submitting}
+                                disabled={locked}
                                 autoComplete="off"
                                 aria-describedby="liff-it-ticket-title-count"
                                 placeholder="เช่น เข้าใช้งานระบบไม่ได้"
@@ -392,7 +424,7 @@ function LiffITTicketList(): ReactElement {
                                 maxLength={IT_TICKET_DESCRIPTION_MAX_LENGTH}
                                 rows={6}
                                 required
-                                disabled={submitting}
+                                disabled={locked}
                                 aria-describedby="liff-it-ticket-description-count"
                                 placeholder="อธิบายสิ่งที่พบหรือบริการที่ต้องการ"
                                 className="min-h-36 resize-y text-base leading-7"
@@ -411,7 +443,7 @@ function LiffITTicketList(): ReactElement {
                                 type="file"
                                 accept={IT_TICKET_ATTACHMENT_ACCEPTED_TYPES.join(",")}
                                 multiple
-                                disabled={submitting || selectedAttachments.length >= IT_TICKET_ATTACHMENT_MAX_FILES}
+                                disabled={locked || selectedAttachments.length >= IT_TICKET_ATTACHMENT_MAX_FILES}
                                 onChange={handleAttachmentSelection}
                                 aria-describedby="liff-it-ticket-attachment-limits"
                                 className="min-h-12 text-base file:mr-3 file:min-h-9 file:rounded-md file:border-0 file:bg-surface-subtle file:px-3 file:text-sm file:font-medium"
@@ -422,7 +454,7 @@ function LiffITTicketList(): ReactElement {
                                         <li key={attachment.previewUrl} className="min-w-0 space-y-2 rounded-lg border border-border-neutral p-2">
                                             <img src={attachment.previewUrl} alt={`ตัวอย่างรูป ${attachment.file.name}`} loading="lazy" className="aspect-[4/3] max-h-40 w-full rounded-md bg-surface-subtle object-contain" />
                                             <p className="break-words text-xs leading-5 text-content-secondary">{attachment.file.name}</p>
-                                            <Button type="button" variant="outline" className="min-h-11 w-full" disabled={submitting} onClick={() => removeAttachment(attachment.previewUrl)}>
+                                            <Button type="button" variant="outline" className="min-h-11 w-full" disabled={locked} onClick={() => removeAttachment(attachment.previewUrl)}>
                                                 <X aria-hidden="true" className="size-4" />
                                                 นำรูปออก
                                             </Button>
@@ -431,17 +463,24 @@ function LiffITTicketList(): ReactElement {
                                 </ul>
                             ) : null}
                         </div>
-                        {createError ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100">{createError}</p> : null}
+                        {unconfirmed ? <ITUnconfirmedTicketNotice error={createError} /> : null}
+                        {createError && !unconfirmed ? <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-900 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-100">{createError}</p> : null}
                         <div className="flex flex-col gap-3 pt-1">
-                            <Button type="submit" disabled={submitting} className="min-h-12 w-full text-base">
+                            <Button ref={submitRef} type="submit" disabled={submitting} aria-busy={submitting} className="min-h-12 w-full text-base">
                                 {submitting ? <RefreshCw aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> : <Plus aria-hidden="true" className="size-4" />}
-                                {submitting ? "กำลังส่งคำขอ…" : "ส่งคำขอ"}
+                                {submitting ? "กำลังส่งคำขอ…" : unconfirmed ? IT_TICKET_CREATION_RETRY_LABEL : "ส่งคำขอ"}
                             </Button>
                         </div>
                     </form>
                 </section>
+                <ITUnconfirmedTicketExitDialog
+                    open={discardConfirmOpen && unconfirmed}
+                    fallbackFocusRef={listHeadingRef}
+                    onOpenChange={setDiscardConfirmOpen}
+                    onLeave={leaveUnconfirmedForm}
+                />
                 <AlertDialog
-                    open={discardConfirmOpen}
+                    open={discardConfirmOpen && !unconfirmed}
                     onOpenChange={(open) => {
                         if (!createInFlightRef.current) setDiscardConfirmOpen(open);
                     }}
@@ -583,6 +622,10 @@ function LiffITTicketDetail({ ticketId }: { readonly ticketId: string }): ReactE
     const [refreshVersion, setRefreshVersion] = useState(0);
     const [refreshing, setRefreshing] = useState(false);
     const [ticketState, setTicketState] = useState<TicketState | null>(null);
+    const messageUnresolvedRef = useRef(false);
+    const handleUnresolvedChange = useCallback((unresolved: boolean): void => {
+        messageUnresolvedRef.current = unresolved;
+    }, []);
 
     useEffect(() => {
         if (!validId) return;
@@ -603,17 +646,22 @@ function LiffITTicketDetail({ ticketId }: { readonly ticketId: string }): ReactE
                     || status === 408
                     || status === 429
                     || status >= 500;
+                const messageUnresolved = messageUnresolvedRef.current;
                 setTicketState((current) => {
                     if (current?.kind === "loaded" && transientFailure) {
                         return { ...current, refreshError: message };
                     }
-                    return { kind: "error", message };
+                    const unresolvedTicket = current?.kind === "error"
+                        ? current.unresolvedTicket
+                        : messageUnresolved ? current?.ticket ?? null : null;
+                    return { kind: "error", message, unresolvedTicket };
                 });
             });
         return () => controller.abort();
     }, [numericId, refreshVersion, validId]);
 
     const ticket = ticketState?.kind === "loaded" ? ticketState.ticket : null;
+    const conversationTicket = ticketState?.kind === "error" ? ticketState.unresolvedTicket : ticket;
     const error = ticketState?.kind === "error" ? ticketState.message : null;
     const loadedAtMs = ticketState?.kind === "loaded" ? ticketState.loadedAtMs : 0;
     const refreshError = ticketState?.kind === "loaded" ? ticketState.refreshError ?? null : null;
@@ -661,75 +709,79 @@ function LiffITTicketDetail({ ticketId }: { readonly ticketId: string }): ReactE
                 </div>
             ) : null}
             {ticket ? (
-                <>
-                    <article className="space-y-5 rounded-xl border border-border-neutral bg-surface-raised p-4">
-                        <header className="space-y-3">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <p className="text-sm font-semibold tabular-nums text-content-muted">คำขอ #{ticket.id}</p>
-                                <ITTicketStatusBadge status={ticket.status} />
-                            </div>
-                            <div className="space-y-1">
-                                <p className="text-sm text-content-secondary">{IT_TICKET_TYPE_LABELS[ticket.type]}</p>
-                                <h1 className="break-words text-xl font-bold leading-7 tracking-tight text-content-heading">{ticket.title}</h1>
-                            </div>
-                        </header>
-                        <section aria-labelledby="liff-it-ticket-description-heading" className="space-y-2 border-t border-border-neutral pt-4">
-                            <h2 id="liff-it-ticket-description-heading" className="text-sm font-semibold text-content-heading">รายละเอียด</h2>
-                            <p className="whitespace-pre-wrap break-words text-sm leading-7 text-content-body">{ticket.description}</p>
-                            <ITTicketInitialAttachments
-                                attachments={ticket.initialAttachments}
-                                loadBlob={fetchLiffITAttachment}
-                            />
-                        </section>
-                        <dl className="grid grid-cols-1 gap-3 border-t border-border-neutral pt-4 text-sm sm:grid-cols-2">
-                            <div className="space-y-1">
-                                <dt className="text-xs font-medium text-content-muted">สร้างเมื่อ</dt>
-                                <dd><time dateTime={ticket.createdAt}>{formatITTicketDate(ticket.createdAt)}</time></dd>
-                            </div>
-                            <div className="space-y-1">
-                                <dt className="text-xs font-medium text-content-muted">ปรับปรุงล่าสุด</dt>
-                                <dd><time dateTime={ticket.updatedAt}>{formatITTicketDate(ticket.updatedAt)}</time></dd>
-                            </div>
-                            {ticket.resolvedAt ? (
-                                <div className="space-y-1 sm:col-span-2">
-                                    <dt className="text-xs font-medium text-content-muted">ดำเนินการเสร็จสิ้น</dt>
-                                    <dd><time dateTime={ticket.resolvedAt}>{formatITTicketDate(ticket.resolvedAt)}</time></dd>
-                                </div>
-                            ) : null}
-                        </dl>
-                    </article>
-                    <section aria-labelledby="liff-it-conversation-heading" className="space-y-3">
-                        <header className="space-y-1">
-                            <h2 id="liff-it-conversation-heading" className="flex items-center gap-2 text-lg font-semibold text-content-heading">
-                                <MessageSquareText aria-hidden="true" className="size-5 text-brand-foreground" />
-                                การสนทนา
-                            </h2>
-                            <p className="text-sm leading-6 text-content-secondary">ข้อความระหว่างคุณกับเจ้าหน้าที่ IT</p>
-                        </header>
-                        <LiffITConversation
-                            key={ticket.id}
-                            ticketId={ticket.id}
-                            status={ticket.status}
-                            refreshVersion={refreshVersion}
-                            ticketRefreshing={refreshing || refreshError !== null}
-                            resolution={{ resolvedAt: ticket.resolvedAt, loadedAtMs }}
-                            onTicketRefresh={() => {
-                                setRefreshing(true);
-                                setRefreshVersion((value) => value + 1);
-                            }}
+                <article className="space-y-5 rounded-xl border border-border-neutral bg-surface-raised p-4">
+                    <header className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-sm font-semibold tabular-nums text-content-muted">คำขอ #{ticket.id}</p>
+                            <ITTicketStatusBadge status={ticket.status} />
+                        </div>
+                        <div className="space-y-1">
+                            <p className="text-sm text-content-secondary">{IT_TICKET_TYPE_LABELS[ticket.type]}</p>
+                            <h1 className="break-words text-xl font-bold leading-7 tracking-tight text-content-heading">{ticket.title}</h1>
+                        </div>
+                    </header>
+                    <section aria-labelledby="liff-it-ticket-description-heading" className="space-y-2 border-t border-border-neutral pt-4">
+                        <h2 id="liff-it-ticket-description-heading" className="text-sm font-semibold text-content-heading">รายละเอียด</h2>
+                        <p className="whitespace-pre-wrap break-words text-sm leading-7 text-content-body">{ticket.description}</p>
+                        <ITTicketInitialAttachments
+                            attachments={ticket.initialAttachments}
+                            loadBlob={fetchLiffITAttachment}
                         />
                     </section>
-                    <ITTicketActivity
-                        key={`activity:${ticket.id}`}
-                        ticketId={ticket.id}
-                        ticketCreatedAt={ticket.createdAt}
-                        audience="REQUESTER"
-                        surface="LIFF"
-                        revision={refreshVersion}
-                        collapsible
-                        pageLoader={fetchLiffITTicketActivity}
+                    <dl className="grid grid-cols-1 gap-3 border-t border-border-neutral pt-4 text-sm sm:grid-cols-2">
+                        <div className="space-y-1">
+                            <dt className="text-xs font-medium text-content-muted">สร้างเมื่อ</dt>
+                            <dd><time dateTime={ticket.createdAt}>{formatITTicketDate(ticket.createdAt)}</time></dd>
+                        </div>
+                        <div className="space-y-1">
+                            <dt className="text-xs font-medium text-content-muted">ปรับปรุงล่าสุด</dt>
+                            <dd><time dateTime={ticket.updatedAt}>{formatITTicketDate(ticket.updatedAt)}</time></dd>
+                        </div>
+                        {ticket.resolvedAt ? (
+                            <div className="space-y-1 sm:col-span-2">
+                                <dt className="text-xs font-medium text-content-muted">ดำเนินการเสร็จสิ้น</dt>
+                                <dd><time dateTime={ticket.resolvedAt}>{formatITTicketDate(ticket.resolvedAt)}</time></dd>
+                            </div>
+                        ) : null}
+                    </dl>
+                </article>
+            ) : null}
+            {conversationTicket ? (
+                <section aria-labelledby="liff-it-conversation-heading" className="space-y-3">
+                    <header className="space-y-1">
+                        <h2 id="liff-it-conversation-heading" className="flex items-center gap-2 text-lg font-semibold text-content-heading">
+                            <MessageSquareText aria-hidden="true" className="size-5 text-brand-foreground" />
+                            การสนทนา
+                        </h2>
+                        <p className="text-sm leading-6 text-content-secondary">ข้อความระหว่างคุณกับเจ้าหน้าที่ IT</p>
+                    </header>
+                    <LiffITConversation
+                        key={conversationTicket.id}
+                        ticketId={conversationTicket.id}
+                        status={conversationTicket.status}
+                        refreshVersion={refreshVersion}
+                        ticketRefreshing={refreshing || refreshError !== null}
+                        ticketUnavailable={ticket === null}
+                        resolution={{ resolvedAt: conversationTicket.resolvedAt, loadedAtMs }}
+                        onTicketRefresh={() => {
+                            setRefreshing(true);
+                            setRefreshVersion((value) => value + 1);
+                        }}
+                        onUnresolvedChange={handleUnresolvedChange}
                     />
-                </>
+                </section>
+            ) : null}
+            {ticket ? (
+                <ITTicketActivity
+                    key={`activity:${ticket.id}`}
+                    ticketId={ticket.id}
+                    ticketCreatedAt={ticket.createdAt}
+                    audience="REQUESTER"
+                    surface="LIFF"
+                    revision={refreshVersion}
+                    collapsible
+                    pageLoader={fetchLiffITTicketActivity}
+                />
             ) : null}
         </main>
     );

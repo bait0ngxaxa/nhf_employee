@@ -5,6 +5,7 @@ import {
     IT_TICKET_ATTACHMENT_MAX_TOTAL_BYTES,
 } from "../../contracts";
 import type { ITTicketType } from "@prisma/client";
+import { createIdempotencyKey } from "@/lib/client/idempotency-key";
 
 /** What a message does besides being sent; part of the attempt, so a retry repeats it. */
 export type ITTicketCommentMode = "MESSAGE" | "ASK_AND_WAIT" | "REOPEN";
@@ -88,12 +89,34 @@ export async function createITTicketCommentAttemptSignature(
     return JSON.stringify({ ticketId, operator, body, attachments, mode });
 }
 
-export async function createITTicketCreationAttemptSignature(
-    input: {
-        readonly type: ITTicketType;
-        readonly title: string;
-        readonly description: string;
-    },
+interface ITTicketCreationInput {
+    readonly type: ITTicketType;
+    readonly title: string;
+    readonly description: string;
+}
+
+/** Everything a retry of a new Ticket sends, so that it never reads the form again. */
+export interface ITTicketCreationAttempt {
+    readonly signature: string;
+    readonly key: string;
+    readonly input: ITTicketCreationInput;
+    readonly files: readonly File[];
+}
+
+/** Returns the previous attempt while the content is the same. Rejects when a file cannot be read. */
+export async function prepareITTicketCreationAttempt(
+    input: ITTicketCreationInput,
+    files: readonly File[],
+    previous: ITTicketCreationAttempt | null,
+): Promise<ITTicketCreationAttempt> {
+    const signature = await createITTicketCreationAttemptSignature(input, files);
+    return previous?.signature === signature
+        ? previous
+        : { signature, key: createIdempotencyKey(), input, files };
+}
+
+async function createITTicketCreationAttemptSignature(
+    input: ITTicketCreationInput,
     files: readonly File[],
 ): Promise<string> {
     const attachments = await Promise.all(files.map(async (file) => {
