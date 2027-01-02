@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -83,6 +83,20 @@ describe("StockBrowseCartBar", () => {
         expect(
             screen.getByRole("dialog", { name: "ตะกร้ารายการเบิก" }),
         ).toBeInTheDocument();
+    });
+
+    it("starts on the title, not on the button that clears the cart, and returns to the bar", async () => {
+        render(<StockBrowseCartBar {...createProps()} />);
+        const trigger = getTrigger();
+        trigger.focus();
+        fireEvent.click(trigger);
+
+        const title = screen.getByRole("heading", { name: "ตะกร้ารายการเบิก" });
+        expect(title).toHaveFocus();
+        expect(title).toHaveAttribute("tabindex", "-1");
+
+        fireEvent.click(screen.getByRole("button", { name: "ปิดตะกร้า" }));
+        await waitFor(() => expect(trigger).toHaveFocus());
     });
 
     it("keeps the Sheet open on Escape while submitting", () => {
