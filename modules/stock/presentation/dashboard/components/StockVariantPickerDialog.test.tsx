@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { StockVariantPickerDialog } from "./StockVariantPickerDialog";
@@ -190,14 +190,17 @@ describe("StockVariantPickerDialog", () => {
                     onConfirm={vi.fn()}
                 />,
             );
-            fireEvent.click(screen.getByRole("button", { name: "ดูรูป เสื้อกิจกรรม แบบพรีวิว" }));
+            fireEvent.click(screen.getByRole("button", { name: "เพิ่มจำนวน ขนาด: S" }));
+            const imageButton = screen.getByRole("button", { name: "ดูรูป เสื้อกิจกรรม แบบพรีวิว" });
+            imageButton.focus();
+            fireEvent.click(imageButton);
             // Radix attaches its outside pointerdown listener in a timeout.
             await new Promise((resolve) => setTimeout(resolve, 0));
-            return { onClose, preview: screen.getByRole("dialog", { name: "พรีวิวรูปวัสดุ" }) };
+            return { onClose, imageButton, preview: screen.getByRole("dialog", { name: "พรีวิวรูปวัสดุ" }) };
         }
 
-        function press(target: Element): void {
-            fireEvent.pointerDown(target);
+        function press(target: Element, pointerType = "mouse"): void {
+            fireEvent.pointerDown(target, { pointerType });
             fireEvent.click(target);
         }
 
@@ -210,13 +213,31 @@ describe("StockVariantPickerDialog", () => {
             expect(onClose).not.toHaveBeenCalled();
         });
 
-        it("closes alone when its backdrop is pressed", async () => {
-            const { onClose, preview } = await renderWithPreview();
+        it.each(["mouse", "touch"])("closes alone when its backdrop is pressed by %s", async (pointerType) => {
+            const { onClose, imageButton, preview } = await renderWithPreview();
 
-            press(preview);
+            press(preview, pointerType);
 
             expect(preview).not.toBeInTheDocument();
             expect(onClose).not.toHaveBeenCalled();
+            expect(screen.getByText("เลือกแล้ว 1 รายการ")).toBeInTheDocument();
+            await waitFor(() => expect(imageButton).toHaveFocus());
+        });
+
+        it("keeps the focus on its close button, which closes only the preview", async () => {
+            const { onClose, preview } = await renderWithPreview();
+            const close = within(preview).getByRole("button", { name: "ปิดพรีวิวรูป" });
+            expect(close).toHaveFocus();
+
+            expect(fireEvent.keyDown(close, { key: "Tab" })).toBe(false);
+            expect(close).toHaveFocus();
+            screen.getByRole("button", { name: "ยกเลิก", hidden: true }).focus();
+            expect(close).toHaveFocus();
+
+            fireEvent.click(close);
+            expect(preview).not.toBeInTheDocument();
+            expect(onClose).not.toHaveBeenCalled();
+            expect(screen.getByText("เลือกแล้ว 1 รายการ")).toBeInTheDocument();
         });
 
         it("closes the preview on the first Escape and the dialog on the second", async () => {

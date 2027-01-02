@@ -1,8 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { memo, useCallback, useRef, useState } from "react";
 import { Check, Package, Plus, ShoppingCart, ZoomIn } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -89,47 +88,14 @@ export function StockBrowseGrid({
             </div>
 
             {imagePreview && (
-                <ImagePreviewOverlay
+                <StockImagePreviewSurface
                     imageUrl={imagePreview.imageUrl}
                     itemName={imagePreview.itemName}
                     onClose={handleClosePreview}
+                    ariaLabel={`พรีวิวรูป ${imagePreview.itemName}`}
                 />
             )}
         </>
-    );
-}
-
-function ImagePreviewOverlay({
-    imageUrl,
-    itemName,
-    onClose,
-}: {
-    imageUrl: string;
-    itemName: string;
-    onClose: () => void;
-}) {
-    useEffect(() => {
-        function handleKeyDown(event: KeyboardEvent): void {
-            if (event.key === "Escape") {
-                onClose();
-            }
-        }
-
-        document.addEventListener("keydown", handleKeyDown);
-
-        return () => {
-            document.removeEventListener("keydown", handleKeyDown);
-        };
-    }, [onClose]);
-
-    return createPortal(
-        <StockImagePreviewSurface
-            imageUrl={imageUrl}
-            itemName={itemName}
-            onClose={onClose}
-            ariaLabel={`พรีวิวรูป ${itemName}`}
-        />,
-        document.body,
     );
 }
 

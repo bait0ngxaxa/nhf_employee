@@ -56,6 +56,7 @@ function DialogOverlay({
 
 function DialogContent({
     className,
+    overlayClassName,
     children,
     closeLabel = "Close",
     showCloseButton = true,
@@ -64,6 +65,7 @@ function DialogContent({
     onCloseAutoFocus,
     ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
+    overlayClassName?: string;
     closeLabel?: string;
     showCloseButton?: boolean;
     scrollMode?: "content" | "area";
@@ -77,7 +79,7 @@ function DialogContent({
 
     return (
         <DialogPortal data-slot="dialog-portal">
-            <DialogOverlay />
+            <DialogOverlay className={overlayClassName} />
             <DialogPrimitive.Content
                 data-slot="dialog-content"
                 data-scroll-owner={scrollMode}
