@@ -199,6 +199,34 @@ describe("LIFF Leave route adapters", () => {
         }));
     });
 
+    it("answers approvals with the known fields only, without the refusal reason", async () => {
+        const date = "2027-03-22T00:00:00.000Z";
+        const shown = {
+            id: "leave_1", leaveType: "VACATION", startDate: date, endDate: date, period: "FULL_DAY",
+            durationDays: 1, reason: "พักผ่อน", emergencyReason: null, specialReason: null, overQuotaDays: 0,
+            status: "PENDING", cancellationReason: null, cancellationRequestedAt: null, cancellationConfirmedAt: null,
+            notTakenReason: null, notTakenRequestedAt: null, notTakenConfirmedAt: null, createdAt: date, attachments: [],
+        };
+        const employee = { firstName: "มาลี", lastName: "ศรีสุข", nickname: null, position: "เจ้าหน้าที่", dept: null };
+        mocks.getLeaveApprovalList.mockResolvedValue({
+            pending: [{ ...shown, employeeId: 20, rejectReason: "เหตุผลที่ไม่อนุมัติ", employee: { ...employee, departmentId: 1 } }],
+            notTakenPending: [],
+            cancellationPending: [],
+            history: [],
+            metadata: {
+                pending: EMPTY_METADATA,
+                notTakenPending: EMPTY_METADATA,
+                cancellationPending: EMPTY_METADATA,
+                history: { ...EMPTY_METADATA, availableYears: [] },
+            },
+        });
+
+        const response = await getApprovals(request("/api/line/leave/approvals"));
+        const body = await response.json() as { pending: unknown[] };
+
+        expect(body.pending).toEqual([{ ...shown, employee, availableActions: expect.any(Array) }]);
+    });
+
     it("uses a dedicated participant-authorized detail query for deep links", async () => {
         mocks.getAuthorizedLeaveDetail.mockResolvedValueOnce({
             id: "leave_1",

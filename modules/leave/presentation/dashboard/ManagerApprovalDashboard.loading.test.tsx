@@ -46,7 +46,7 @@ function answerOf(decided: string[], waiting = "รอพิจารณา", pe
             pending: [leaveOf(waiting, "PENDING")],
             notTakenPending: [],
             cancellationPending: [],
-            history: decided.map((name) => leaveOf(name, "APPROVED")),
+            history: decided.map((name) => ({ ...leaveOf(name, "APPROVED"), rejectReason: null })),
             metadata: {
                 pending: { ...metadata, currentPage: pendingPage, totalPages: 2 },
                 notTakenPending: metadata,

@@ -1,5 +1,5 @@
 import { API_ROUTES } from "@/lib/ssot/routes";
-import type { LeaveApprovalItem } from "../../types";
+import type { LeaveApprovalHistoryItem, LeaveApprovalItem } from "../../types";
 import type { LeavePaginationMetadata as LeaveApprovalPaginationMetadata } from "../../types";
 import type { LeaveHistoryFilters, LeaveHistoryMetadata } from "../../../application/queries/history-filters";
 import { useBridgedLeaveQuery } from "./useBridgedLeaveQuery";
@@ -11,7 +11,7 @@ export type PendingLeave = LeaveApprovalItem;
 export interface LeaveApprovalsResponse {
     pending: PendingLeave[];
     notTakenPending: PendingLeave[];
-    history: PendingLeave[];
+    history: LeaveApprovalHistoryItem[];
     cancellationPending: PendingLeave[];
     metadata: {
         pending: LeaveApprovalPaginationMetadata;
@@ -35,7 +35,7 @@ export interface UseLeaveApprovalsOptions {
 export interface UseLeaveApprovalsResult {
     pending: PendingLeave[];
     notTakenPending: PendingLeave[];
-    history: PendingLeave[];
+    history: LeaveApprovalHistoryItem[];
     cancellationPending: PendingLeave[];
     metadata: LeaveApprovalsResponse["metadata"] | undefined;
     /** The first load: there is nothing to show yet. */
@@ -110,7 +110,7 @@ export function useLeaveApprovals({
         cancellationPending: isGroupFailed("cancellationPending"),
         history: isGroupFailed("history"),
     };
-    const itemsOf = (group: LeaveApprovalGroup): PendingLeave[] =>
+    const itemsOf = <Group extends LeaveApprovalGroup>(group: Group): LeaveApprovalsResponse[Group] | [] =>
         (failedGroups[group] ? undefined : last?.data[group]) ?? [];
     const metadata = last?.data.metadata;
 
