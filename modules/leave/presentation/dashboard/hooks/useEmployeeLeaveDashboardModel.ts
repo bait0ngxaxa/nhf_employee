@@ -37,6 +37,8 @@ export interface EmployeeLeaveDashboardModel {
     quotas: LeaveQuota[];
     history: LeaveRequest[];
     metadata: LeaveProfileResponse["metadata"] | undefined;
+    /** Undefined when it is not known: then the page stays as it is for `READY`. */
+    submissionState?: LeaveProfileResponse["submissionState"];
     page: number;
     isSubmitting: boolean;
     historyQuery: string;
@@ -101,6 +103,7 @@ export function useEmployeeLeaveDashboardModel(
         quotas,
         history,
         metadata,
+        submissionState,
         isLoading,
         isRefreshing,
         isFailed,
@@ -225,6 +228,7 @@ export function useEmployeeLeaveDashboardModel(
         quotas,
         history,
         metadata,
+        submissionState,
         page,
         isSubmitting,
         historyQuery,

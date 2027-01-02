@@ -40,6 +40,7 @@ export function LeaveManagementSection({ routeTab = "my-leave" }: LeaveManagemen
         leaveCapabilities,
         tabVisibility,
         hasApprovalRelationship,
+        onOpenApprovals: tabVisibility.approvals ? () => handleTabChange("approvals") : undefined,
     });
     const hasTabs = tabs.some((tab) => tab.visible !== false);
     const activeTabIsVisible = tabs.some((tab) => tab.value === routeTab && tab.visible !== false);
@@ -86,12 +87,14 @@ interface LeaveTabOptions {
     leaveCapabilities?: LeavePresentationCapabilities;
     tabVisibility: LeaveDashboardTabVisibility;
     hasApprovalRelationship: boolean;
+    onOpenApprovals?: () => void;
 }
 
 function getLeaveTabs({
     leaveCapabilities,
     tabVisibility,
     hasApprovalRelationship,
+    onOpenApprovals,
 }: LeaveTabOptions): SectionTabItem[] {
     return [
         {
@@ -102,6 +105,7 @@ function getLeaveTabs({
             content: (
                 <EmployeeLeaveDashboard
                     leaveCapabilities={leaveCapabilities}
+                    onOpenApprovals={onOpenApprovals}
                 />
             ),
             visible: tabVisibility["my-leave"],

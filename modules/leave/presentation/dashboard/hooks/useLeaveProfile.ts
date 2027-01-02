@@ -41,6 +41,7 @@ export interface UseLeaveProfileResult {
     quotas: LeaveQuota[];
     history: LeaveRequest[];
     metadata: LeaveProfileResponse["metadata"] | undefined;
+    submissionState?: LeaveSubmissionState;
     /** The first load: there is nothing to show yet. */
     isLoading: boolean;
     /** Another page or filter is loading and the previous rows are still shown. */
@@ -129,8 +130,9 @@ export function useLeaveProfile(
     };
 
     return {
-        // The quota and the years to choose from do not depend on the filter or the page.
+        // These, and the years to choose from, do not depend on the filter or the page.
         quotas: last?.data.quotas || [],
+        submissionState: last?.data.submissionState,
         history: data?.history || [],
         metadata: isFailed && last?.data.metadata
             ? { ...last.data.metadata, currentPage: normalizedPage }
