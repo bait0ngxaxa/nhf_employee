@@ -1,5 +1,6 @@
 import type { ITTicketPriority, ITTicketStatus, ITTicketType } from "@prisma/client";
 
+import { resolveITTicketOperatorAudience, type ITTicketOperatorAudience } from "./ticket-assignee";
 import { isActiveWorkITTicketStatus } from "./ticket-workflow";
 
 const INITIAL_PRIORITY_BY_TYPE: Readonly<Record<ITTicketType, ITTicketPriority>> = {
@@ -32,8 +33,6 @@ export function isITTicketPriorityEscalationAlertableStatus(
     return isActiveWorkITTicketStatus(status);
 }
 
-export type ITTicketPriorityEscalationAudience = "ASSIGNEE" | "OPERATOR_QUEUE";
-
 /**
  * P0 always alerts the eligible operator queue. P1 alerts the current
  * assignee only while that assignee is an eligible operator; otherwise it
@@ -44,16 +43,13 @@ export function resolveITTicketPriorityEscalationAudience(input: {
     readonly priority: "P0" | "P1";
     readonly assignedToUserId: number | null;
     readonly eligibleOperatorUserIds: ReadonlySet<number>;
-}): ITTicketPriorityEscalationAudience {
+}): ITTicketOperatorAudience {
     if (input.priority === "P0") return "OPERATOR_QUEUE";
-    return input.assignedToUserId !== null
-        && input.eligibleOperatorUserIds.has(input.assignedToUserId)
-        ? "ASSIGNEE"
-        : "OPERATOR_QUEUE";
+    return resolveITTicketOperatorAudience(input.assignedToUserId, input.eligibleOperatorUserIds);
 }
 
 export interface ITTicketPriorityEscalationRecipients {
-    readonly audience: ITTicketPriorityEscalationAudience;
+    readonly audience: ITTicketOperatorAudience;
     readonly recipientUserIds: readonly number[];
 }
 

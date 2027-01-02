@@ -1,3 +1,4 @@
+import { resolveITTicketOperatorAudience } from "../../domain/ticket-assignee";
 import { getITTicketNotificationContent } from "../../domain/ticket-notification-content";
 import {
     isITTicketPriorityEscalation,
@@ -248,9 +249,13 @@ async function isCurrentlyApplicable(
         );
     }
     if (payload.event === "REQUESTER_COMMENTED") {
-        return payload.audience === "ASSIGNEE"
-            ? ticket.assignedToUserId === payload.recipientUserId
-            : ticket.assignedToUserId === null;
+        const currentAudience = resolveITTicketOperatorAudience(
+            ticket.assignedToUserId,
+            eligibleOperatorUserIds,
+        );
+        return currentAudience === payload.audience
+            && (currentAudience === "OPERATOR_QUEUE"
+                || ticket.assignedToUserId === payload.recipientUserId);
     }
     return true;
 }

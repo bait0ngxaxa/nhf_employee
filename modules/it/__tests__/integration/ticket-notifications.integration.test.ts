@@ -26,6 +26,7 @@ import {
     type ITTicketNotificationPayloadV1,
 } from "../../domain/ticket-notification";
 import { moveITTicketStatus } from "./move-ticket-status";
+import { OPERATOR_ELIGIBILITY_LOSSES } from "./operator-eligibility";
 
 const TEST_PREFIX = "it6-ticket-notifications";
 const OUTBOX_FAILURE_TRIGGER = "it6_force_notification_outbox_failure";
@@ -1341,6 +1342,54 @@ describe.sequential("IT6/IT9D Ticket notifications with real MySQL", () => {
             const queueRow = rows[0] ?? failMissingOutboxRow();
             await expect(dispatchITTicketNotificationOutbox(queueRow.row)).resolves.toBe("SENT");
         }
+    });
+
+    it.each(OPERATOR_ELIGIBILITY_LOSSES)("sends the requester's message to the queue while the assignee has $reason", async ({ lose, restore }) => {
+        const fixture = await createTicketFixture("comment-fallback");
+        const assignee = await createOperator(fixture, "comment-fallback-assignee");
+        const peer = await createOperator(fixture, "comment-fallback-peer");
+        const { ticket } = await createTicket(fixture.requester, "comment-fallback");
+        await triageITTicket(peer.context, {
+            ticketId: ticket.id, expectedVersion: ticket.version, assigneeUserId: assignee.userId,
+        });
+        const comment = async (reopen = false): Promise<ParsedOutboxRow[]> => {
+            const { comment: { id } } = await postITRequesterTicketComment(
+                fixture.requester.context,
+                { ticketId: ticket.id, body: "ยังใช้งานไม่ได้ค่ะ", reopen },
+                { idempotencyKey: nextFixtureKey("comment-fallback") },
+            );
+            return (await getOutboxRows(ticket.id)).filter(({ payload }) => payload.source.id === id);
+        };
+        const move = async (targetStatus: "IN_PROGRESS" | "WAITING_REQUESTER" | "RESOLVED"): Promise<void> => {
+            const { version } = await latestTicket(ticket.id);
+            await moveITTicketStatus(peer.context, { ticketId: ticket.id, targetStatus, expectedVersion: version });
+        };
+        const target = (rows: readonly ParsedOutboxRow[]) =>
+            rows.map(({ payload }) => [payload.audience, payload.recipientUserId]);
+        const toAssignee = [["ASSIGNEE", assignee.userId]];
+        const toQueue = [["OPERATOR_QUEUE", peer.userId]];
+
+        expect(target(await comment())).toEqual(toAssignee);
+
+        await lose(assignee);
+        await move("IN_PROGRESS");
+        const plain = await comment();
+        await move("WAITING_REQUESTER");
+        const reply = await comment();
+        await move("RESOLVED");
+        const reopened = await comment(true);
+        for (const rows of [plain, reply, reopened]) expect(target(rows)).toEqual(toQueue);
+        expect(await latestTicket(ticket.id)).toMatchObject({
+            status: "IN_PROGRESS", assignedToUserId: assignee.userId,
+        });
+        await expect(dispatchITTicketNotificationOutbox((plain[0] ?? failMissingOutboxRow()).row))
+            .resolves.toBe("SENT");
+
+        // The permission comes back, so the Ticket is that person's again.
+        await restore(assignee);
+        await expect(dispatchITTicketNotificationOutbox((reply[0] ?? failMissingOutboxRow()).row))
+            .resolves.toBe("SUPERSEDED");
+        expect(target(await comment())).toEqual(toAssignee);
     });
 
     it("commits an escalation without intents when no eligible recipient remains", async () => {

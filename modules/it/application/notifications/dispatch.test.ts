@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     commentSource: vi.fn(),
     eventSource: vi.fn(),
     ticketResource: vi.fn(),
+    operatorAudience: vi.fn(),
 }));
 
 vi.mock("@/modules/employee", () => ({
@@ -22,7 +23,7 @@ vi.mock("@/lib/db/transaction", () => ({
     ) => operation({})),
 }));
 vi.mock("../operator-audience", () => ({
-    findITOperatorAudience: vi.fn(),
+    findITOperatorAudience: mocks.operatorAudience,
 }));
 vi.mock("../../infrastructure/persistence/ticket-notification-repository", () => ({
     findITTicketNotificationCommentSource: mocks.commentSource,
@@ -145,5 +146,34 @@ describe("IT Ticket notification dispatch payload boundary", () => {
             eventKey: "it:ticket:123:event:88:user:42:in-app",
         })).resolves.toBe(outcome);
         expect(mocks.createInbox).toHaveBeenCalledTimes(outcome === "SENT" ? 1 : 0);
+    });
+
+    it.each([
+        ["sends the queue row for an empty assignee", "OPERATOR_QUEUE", null, "SENT"],
+        ["sends the queue row for an ineligible assignee", "OPERATOR_QUEUE", 77, "SENT"],
+        ["drops the queue row once an eligible colleague took the Ticket", "OPERATOR_QUEUE", 43, "SUPERSEDED"],
+        ["drops the queue row once the recipient took the Ticket", "OPERATOR_QUEUE", 42, "SUPERSEDED"],
+        ["sends the assignee row while eligible", "ASSIGNEE", 42, "SENT"],
+        ["drops the assignee row after reassignment", "ASSIGNEE", 43, "SUPERSEDED"],
+        // Never re-routed to the queue: dispatch only sends to the stored recipient or drops.
+        ["drops the assignee row of a person who lost eligibility", "ASSIGNEE", 42, "SUPERSEDED", [43]],
+    ] as const)("%s", async (_rule, audience, assignedToUserId, outcome, eligible: readonly number[] = [42, 43]) => {
+        mocks.createInbox.mockClear();
+        mocks.commentSource.mockResolvedValueOnce({ ticketId: 123, kind: "REQUESTER", authorUserId: 7 });
+        mocks.ticketResource.mockReset().mockResolvedValueOnce({
+            requesterUserId: 7, assignedToUserId, status: "IN_PROGRESS",
+        });
+        mocks.operatorAudience.mockResolvedValueOnce(eligible.map((userId) => ({ userId })));
+
+        await expect(dispatchITTicketNotificationOutbox(buildOutbox(JSON.stringify({
+            version: 1,
+            event: "REQUESTER_COMMENTED",
+            ticketId: 123,
+            recipientUserId: 42,
+            audience,
+            source: { kind: "COMMENT", id: "cmr-comment" },
+        })))).resolves.toBe(outcome);
+        expect(mocks.createInbox.mock.calls.map(([inbox]) => inbox.userId))
+            .toEqual(outcome === "SENT" ? [42] : []);
     });
 });
