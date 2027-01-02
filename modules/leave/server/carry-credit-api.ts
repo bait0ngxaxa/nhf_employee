@@ -28,8 +28,13 @@ import {
     leaveCarryCreditUpdateSchema,
 } from "../schemas/carry-credit";
 
-function firstIssueMessage(issues: readonly { message: string }[]): string {
-    return issues[0]?.message ?? LEAVE_CARRY_CREDIT_ERROR_MESSAGES.failed;
+/**
+ * An unknown field comes from a page of an older release, where a wrong or missing
+ * field is often only the result of that, so it is answered first.
+ */
+function toIssueMessage(issues: readonly { code?: string; message: string }[]): string {
+    const issue = issues.find(({ code }) => code === "unrecognized_keys") ?? issues[0];
+    return issue?.message ?? LEAVE_CARRY_CREDIT_ERROR_MESSAGES.failed;
 }
 
 function toCarryCreditErrorResponse(
@@ -85,7 +90,7 @@ export async function handleLeaveCarryCreditPreview(
             Object.fromEntries(searchParams.entries()),
         );
         if (!parsed.success) {
-            return jsonError(firstIssueMessage(parsed.error.issues), 400);
+            return jsonError(toIssueMessage(parsed.error.issues), 400);
         }
         const preview = await previewLeaveCarryCredit(
             context.authorizationActor.employeeId,
@@ -108,7 +113,7 @@ export async function handleLeaveCarryCreditGrant(
         if (!body.ok) return body.response;
         const parsed = leaveCarryCreditGrantSchema.safeParse(body.body);
         if (!parsed.success) {
-            return jsonError(firstIssueMessage(parsed.error.issues), 400);
+            return jsonError(toIssueMessage(parsed.error.issues), 400);
         }
         const result = await grantLeaveCarryCredit(actor, parsed.data);
         return NextResponse.json({ success: true, data: result }, { status: 201 });
@@ -128,7 +133,7 @@ export async function handleLeaveCarryCreditUpdate(
         if (!body.ok) return body.response;
         const parsed = leaveCarryCreditUpdateSchema.safeParse(body.body);
         if (!parsed.success) {
-            return jsonError(firstIssueMessage(parsed.error.issues), 400);
+            return jsonError(toIssueMessage(parsed.error.issues), 400);
         }
         const result = await updateLeaveCarryCredit(actor, parsed.data);
         return NextResponse.json({ success: true, data: result });
