@@ -19,6 +19,9 @@ export const LEAVE_CARRY_CREDIT_MESSAGES = Object.freeze({
     days: `จำนวนวันต้องมากกว่า 0 ไม่เกิน ${LEAVE_CARRY_CREDIT_LIMITS.maxDays} วัน และเพิ่มทีละครึ่งวัน`,
     reason: `กรุณาระบุเหตุผล ${LEAVE_CARRY_CREDIT_LIMITS.reasonMinLength}–${LEAVE_CARRY_CREDIT_LIMITS.reasonMaxLength} ตัวอักษร`,
     correctionReason: `กรุณาระบุเหตุผลการแก้ไข ${LEAVE_CARRY_CREDIT_LIMITS.correctionReasonMinLength}–${LEAVE_CARRY_CREDIT_LIMITS.correctionReasonMaxLength} ตัวอักษร`,
+    carryCreditId: "รายการยอดลาสะสมเดิมไม่ถูกต้อง กรุณารีเฟรชหน้าแล้วลองใหม่",
+    invalidBody: "ข้อมูลที่ส่งมาไม่ถูกต้อง กรุณารีเฟรชหน้าแล้วลองใหม่",
+    outdatedPage: "หน้านี้เป็นรุ่นเก่า กรุณารีเฟรชหน้าแล้วลองใหม่",
 });
 
 export function isHalfDayStep(days: number): boolean {
@@ -56,31 +59,42 @@ const correctionReasonSchema = z
         error: LEAVE_CARRY_CREDIT_MESSAGES.correctionReason,
     });
 
+/** Messages of the object itself. The fields keep their own. */
+const OBJECT_ERROR = {
+    error: (issue: { code?: string }): string | undefined => {
+        if (issue.code === "unrecognized_keys") return LEAVE_CARRY_CREDIT_MESSAGES.outdatedPage;
+        if (issue.code === "invalid_type") return LEAVE_CARRY_CREDIT_MESSAGES.invalidBody;
+        return undefined;
+    },
+};
+
 /** The year and actor are never client input: the server derives both. */
 export const leaveCarryCreditGrantSchema = z.strictObject({
     employeeId: employeeIdSchema,
     leaveType: leaveCarryCreditLeaveTypeSchema,
     days: leaveCarryCreditDaysSchema,
     reason: reasonSchema,
-});
+}, OBJECT_ERROR);
 
 export const leaveCarryCreditUpdateSchema = z.strictObject({
     carryCreditId: z
-        .string()
+        .string({ error: LEAVE_CARRY_CREDIT_MESSAGES.carryCreditId })
         .trim()
-        .min(1)
-        .max(LEAVE_CARRY_CREDIT_LIMITS.carryCreditIdMaxLength),
+        .min(1, { error: LEAVE_CARRY_CREDIT_MESSAGES.carryCreditId })
+        .max(LEAVE_CARRY_CREDIT_LIMITS.carryCreditIdMaxLength, {
+            error: LEAVE_CARRY_CREDIT_MESSAGES.carryCreditId,
+        }),
     days: leaveCarryCreditDaysSchema,
     reason: reasonSchema,
     correctionReason: correctionReasonSchema,
-});
+}, OBJECT_ERROR);
 
 /** Query-string preview input; numbers arrive as strings. */
 export const leaveCarryCreditPreviewQuerySchema = z.strictObject({
     employeeId: z.coerce.number().pipe(employeeIdSchema),
     leaveType: leaveCarryCreditLeaveTypeSchema,
     days: z.coerce.number().pipe(leaveCarryCreditDaysSchema),
-});
+}, OBJECT_ERROR);
 
 export type LeaveCarryCreditGrantInput = z.infer<typeof leaveCarryCreditGrantSchema>;
 export type LeaveCarryCreditUpdateInput = z.infer<typeof leaveCarryCreditUpdateSchema>;

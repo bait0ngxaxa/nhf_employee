@@ -181,6 +181,7 @@ describe("leave attachment list controls", () => {
         const historyLeave = {
             ...createPendingLeave(),
             status: "APPROVED" as const,
+            rejectReason: null,
         };
 
         render(<ApprovalHistoryList history={[historyLeave]} />);

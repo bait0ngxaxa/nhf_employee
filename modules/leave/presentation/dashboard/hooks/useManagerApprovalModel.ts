@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { LeaveStatusValue as LeaveStatus, LeaveTypeValue as LeaveType } from "../../types";
+import type { LeaveApprovalHistoryItem, LeaveStatusValue as LeaveStatus, LeaveTypeValue as LeaveType } from "../../types";
 import { toast } from "sonner";
 import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import {
@@ -27,7 +27,7 @@ export interface UseManagerApprovalModelResult {
     canShowApprovalSurface: boolean;
     pending: PendingLeave[];
     notTakenPending: PendingLeave[];
-    history: PendingLeave[];
+    history: LeaveApprovalHistoryItem[];
     cancellationPending: PendingLeave[];
     metadata?: {
         pending: LeaveApprovalPaginationMetadata;

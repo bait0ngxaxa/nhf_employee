@@ -33,6 +33,8 @@ vi.mock("@/modules/leave/application/carry-credit/queries", () => ({
 }));
 
 const URL_BASE = "http://localhost/api/leave/carry-credits";
+const OUTDATED_PAGE = "หน้านี้เป็นรุ่นเก่า กรุณารีเฟรชหน้าแล้วลองใหม่";
+const INVALID_BODY = "ข้อมูลที่ส่งมาไม่ถูกต้อง กรุณารีเฟรชหน้าแล้วลองใหม่";
 const validGrant = {
     employeeId: 42,
     leaveType: "VACATION",
@@ -99,18 +101,33 @@ describe("POST /api/leave/carry-credits", () => {
     it.each([
         ["a non half-day step", { ...validGrant, days: 1.3 }, "เพิ่มทีละครึ่งวัน"],
         ["more than the 14-day maximum", { ...validGrant, days: 14.5 }, "ไม่เกิน 14 วัน"],
-        ["a removed referenceNo field (strict schema)", { ...validGrant, referenceNo: "HR-2027-001" }, null],
-        ["a client-supplied year", { ...validGrant, year: 2020 }, null],
+        ["a removed referenceNo field (strict schema)", { ...validGrant, referenceNo: "HR-2027-001" }, OUTDATED_PAGE],
+        ["a client-supplied year", { ...validGrant, year: 2020 }, OUTDATED_PAGE],
+        ["an unknown field together with a wrong one", { ...validGrant, referenceNo: "HR-2027-001", days: 1.3 }, OUTDATED_PAGE],
         ["sick leave", { ...validGrant, leaveType: "SICK" }, "เฉพาะลาพักร้อน"],
         ["personal leave", { ...validGrant, leaveType: "PERSONAL" }, "เฉพาะลาพักร้อน"],
-    ])("returns 400 for %s without calling the command", async (_label, body, messagePart) => {
+    ])("returns 400 for %s without calling the command", async (_label, body, message) => {
         const response = await POST(jsonRequest("POST", body));
         const payload = await response.json() as { error: string };
 
         expect(response.status).toBe(400);
-        if (messagePart) expect(payload.error).toContain(messagePart);
+        expect(payload.error).toContain(message);
         expect(grantLeaveCarryCredit).not.toHaveBeenCalled();
     });
+
+    it.each([["null", null], ["a list", [validGrant]], ["text", "VACATION"], ["a number", 5]])(
+        "returns 400 in Thai for a body that is %s",
+        async (_label, body) => {
+            for (const [method, handler] of [["POST", POST], ["PATCH", PATCH]] as const) {
+                const response = await handler(jsonRequest(method, body));
+
+                expect(response.status).toBe(400);
+                expect(await response.json()).toMatchObject({ error: INVALID_BODY });
+            }
+            expect(grantLeaveCarryCredit).not.toHaveBeenCalled();
+            expect(updateLeaveCarryCredit).not.toHaveBeenCalled();
+        },
+    );
 
     it("returns 403 with a Thai message when the capability is missing", async () => {
         vi.mocked(grantLeaveCarryCredit).mockRejectedValue(
@@ -175,17 +192,35 @@ describe("PATCH /api/leave/carry-credits", () => {
         expect(updateLeaveCarryCredit).toHaveBeenCalledWith(expect.anything(), validUpdate);
     });
 
-    it("rejects an update that still sends the removed referenceNo field", async () => {
-        const response = await PATCH(jsonRequest("PATCH", { ...validUpdate, referenceNo: "HR-2027-002" }));
+    it.each([
+        ["alone", {}],
+        ["together with a wrong field", { correctionReason: "" }],
+    ])("rejects an update that still sends the removed referenceNo field, %s", async (_label, wrong) => {
+        const response = await PATCH(jsonRequest("PATCH", { ...validUpdate, ...wrong, referenceNo: "HR-2027-002" }));
 
         expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ error: OUTDATED_PAGE });
         expect(updateLeaveCarryCredit).not.toHaveBeenCalled();
     });
+
+    it.each([["missing", undefined], ["empty", " "], ["too long", "x".repeat(65)], ["a number", 7]])(
+        "answers in Thai when the credit id is %s",
+        async (_label, carryCreditId) => {
+            const response = await PATCH(jsonRequest("PATCH", { ...validUpdate, carryCreditId }));
+
+            expect(response.status).toBe(400);
+            expect(await response.json()).toMatchObject({
+                error: "รายการยอดลาสะสมเดิมไม่ถูกต้อง กรุณารีเฟรชหน้าแล้วลองใหม่",
+            });
+            expect(updateLeaveCarryCredit).not.toHaveBeenCalled();
+        },
+    );
 
     it("requires a correction reason", async () => {
         const response = await PATCH(jsonRequest("PATCH", { ...validUpdate, correctionReason: "" }));
 
         expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ error: "กรุณาระบุเหตุผลการแก้ไข 5–500 ตัวอักษร" });
         expect(updateLeaveCarryCredit).not.toHaveBeenCalled();
     });
 });
@@ -218,6 +253,16 @@ describe("GET /api/leave/carry-credits and preview", () => {
 
         expect(response.status).toBe(200);
         expect(previewLeaveCarryCredit).toHaveBeenCalledWith(1, { employeeId: 1, leaveType: "VACATION", days: 5 });
+    });
+
+    it.each(["5", "0.3"])("rejects a preview with an unknown field and days=%s as an outdated page", async (days) => {
+        const response = await PREVIEW(
+            new Request(`${URL_BASE}/preview?employeeId=1&leaveType=VACATION&days=${days}&year=2026`),
+        );
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ error: OUTDATED_PAGE });
+        expect(previewLeaveCarryCredit).not.toHaveBeenCalled();
     });
 
     it("rejects an invalid preview query with 400", async () => {

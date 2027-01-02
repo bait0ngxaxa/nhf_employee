@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 
 import { Card } from "@/components/ui/card";
-import type { PendingLeave } from "../hooks/useLeaveApprovals";
+import type { LeaveApprovalHistoryItem } from "../../types";
 import { formatThaiDateTimeWithTimeWord } from "@/lib/helpers/date-helpers";
 import { getEmployeeDisplayName } from "@/modules/employee/client";
 import { LeaveAttachmentViewerButton } from "./LeaveAttachmentViewerButton";
@@ -12,7 +12,7 @@ import { formatLeaveRowDates, formatLeaveTitle } from "../../leave-request-row";
 import { LeaveFact, LeaveHistoryRow, LeaveNote } from "./LeaveHistoryRow";
 
 interface ApprovalHistoryListProps {
-    history: PendingLeave[];
+    history: LeaveApprovalHistoryItem[];
     isFiltered?: boolean;
     /** The previous result is still shown while the next one loads. */
     isRefreshing?: boolean;
@@ -74,7 +74,7 @@ export function ApprovalHistoryList({
     );
 }
 
-function ApprovalHistoryItem({ leave }: { leave: PendingLeave }): ReactElement {
+function ApprovalHistoryItem({ leave }: { leave: LeaveApprovalHistoryItem }): ReactElement {
     return (
         <LeaveHistoryRow
             status={leave.status}
@@ -95,6 +95,9 @@ function ApprovalHistoryItem({ leave }: { leave: PendingLeave }): ReactElement {
             </dl>
             <LeaveStoredDurationExplanation {...leave} />
             <div className="space-y-2 empty:hidden">
+                {leave.status === "REJECTED" && leave.rejectReason ? (
+                    <LeaveNote tone="danger" label="เหตุผลที่ไม่อนุมัติ" text={leave.rejectReason} />
+                ) : null}
                 {leave.emergencyReason ? (
                     <LeaveNote label="เหตุผลในการลาย้อนหลัง" text={leave.emergencyReason} />
                 ) : null}

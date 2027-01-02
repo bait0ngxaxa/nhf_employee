@@ -113,6 +113,11 @@ export interface LeaveApprovalItem {
     employee: LeaveEmployeeSummary;
 }
 
+/** A decided request on the Dashboard. LIFF has no history, so this stays out of the shared base. */
+export interface LeaveApprovalHistoryItem extends LeaveApprovalItem {
+    rejectReason: string | null;
+}
+
 export interface LeavePaginationMetadata {
     currentPage: number;
     totalPages: number;

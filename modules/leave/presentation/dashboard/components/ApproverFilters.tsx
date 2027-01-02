@@ -8,11 +8,13 @@ import {
 } from "@/components/ui/select";
 import { Search } from "lucide-react";
 import type { ApproverEmployeeItem } from "../api";
+import { UNUSABLE_APPROVER_FILTER } from "../hooks/useApproverManagementModel";
 
 interface ApproverFiltersProps {
     search: string;
     filterApprover: string;
     activeApprovers: ApproverEmployeeItem[];
+    hasUnusableApprovers: boolean;
     formatName: (employee: { firstName: string; lastName: string; nickname: string | null }) => string;
     onSearchChange: (value: string) => void;
     onFilterChange: (value: string) => void;
@@ -22,6 +24,7 @@ export function ApproverFilters({
     search,
     filterApprover,
     activeApprovers,
+    hasUnusableApprovers,
     formatName,
     onSearchChange,
     onFilterChange,
@@ -45,6 +48,9 @@ export function ApproverFilters({
                 <SelectContent>
                     <SelectItem value="all">ทั้งหมด</SelectItem>
                     <SelectItem value="unassigned">ยังไม่กำหนด</SelectItem>
+                    {hasUnusableApprovers || filterApprover === UNUSABLE_APPROVER_FILTER ? (
+                        <SelectItem value={UNUSABLE_APPROVER_FILTER}>ผู้อนุมัติใช้งานไม่ได้</SelectItem>
+                    ) : null}
                     {activeApprovers.map((approver) => (
                         <SelectItem key={approver.id} value={String(approver.id)}>
                             {formatName(approver)}
